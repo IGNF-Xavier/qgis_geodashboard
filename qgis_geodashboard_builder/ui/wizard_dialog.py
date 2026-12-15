@@ -18,6 +18,7 @@ from qgis.PyQt.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -29,6 +30,7 @@ from qgis.PyQt.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -182,7 +184,7 @@ class WizardDialog(QDialog):
         self.cancel_button.setVisible(False)
         for build in (self._page_data, self._page_fields, self._page_map, self._page_cards,
                       self._page_charts, self._page_layout, self._page_export):
-            self.pages.addWidget(build())
+            self.pages.addWidget(self._scrolling(build()))
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
         body.addWidget(self.status_label)
@@ -597,6 +599,15 @@ class WizardDialog(QDialog):
             on_error=self.read_failed,
         )
         QgsApplication.taskManager().addTask(self.task)
+
+    @staticmethod
+    def _scrolling(page: QWidget) -> QScrollArea:
+        """Une page plus haute que l'écran défile au lieu d'agrandir la fenêtre."""
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidget(page)
+        return area
 
     def _if_layer_alive(self, layer: QgsVectorLayer, callback, payload, failed=None) -> None:
         """Une lecture en tâche peut finir après que la couche a quitté le projet : on n'y touche plus."""

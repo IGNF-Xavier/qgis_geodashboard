@@ -53,7 +53,7 @@ Non couvert : une couche où chaque entité occupe plusieurs lignes (une ligne p
 ```
 
 
-# Curation d'un pays
+# Curation d'un pays {#curation}
 
 La proposition automatique lit les libellés tels que la livraison les donne. La curation y met le jugement
 éditorial, sans code. Deux fichiers, côte à côte, dans le dossier de sortie (ou `<profil QGIS>/geodashboard/`) :

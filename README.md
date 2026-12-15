@@ -33,6 +33,8 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 
 - **Éditeur** : menu **Extensions > GeoDashboard Builder**, choisissez une couche et suivez les sections.
   L'aide intégrée s'ouvre avec la touche F1.
+- **Tutoriel** : [premier dashboard en 20 minutes](https://ignf-xavier.github.io/qgis_geodashboard/tutoriel-premier-dashboard)
+  avec une couche fournie, puis [tables statistiques, profil et curation](https://ignf-xavier.github.io/qgis_geodashboard/tutoriel-tables-statistiques).
 - **Essai rapide** : *Copier le jeu d'exemple (données fictives)…* crée un dossier avec des couches, un profil,
   une curation et des traductions. Pas à pas : [Jeu d'exemple](https://ignf-xavier.github.io/qgis_geodashboard/exemple).
 

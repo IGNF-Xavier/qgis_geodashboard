@@ -16,3 +16,5 @@ données : quatre couches, un profil, une curation et des traductions française
    Modifiez-la puis exportez le dossier HTML.
 
 Pour faire de même avec vos données, voir [Profils, curation et traductions](profils.md).
+
+Un pas-à-pas illustré est dans le [tutoriel 2](tutoriel-tables-statistiques.md).

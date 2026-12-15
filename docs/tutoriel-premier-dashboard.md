@@ -1,0 +1,178 @@
+---
+title: "Tutoriel 1 : premier dashboard"
+---
+
+# Tutoriel 1 : construire un premier dashboard
+
+**Durée** : 20 minutes. **Prérequis** : le plugin est [installé](installation.md).
+**Résultat** : un dossier HTML avec une carte, des chiffres clés, trois graphiques, une page de présentation et
+une page de sources, qui s'ouvre par double-clic.
+
+On part d'une couche de **24 communes imaginaires** (la « Vallée de Valdoré », chiffres inventés) :
+population en 2014 et 2024, superficie, revenu médian, taux de chômage, part des 65 ans et plus.
+
+![Le dashboard terminé](assets/img/t1-10-dashboard-main.png)
+
+## 0. Récupérer la couche
+
+1. Téléchargez [communes_exemple.gpkg](assets/data/communes_exemple.gpkg) (clic droit, « Enregistrer le lien sous »).
+2. Dans QGIS : **Couche > Ajouter une couche > Ajouter une couche vectorielle**, choisissez le fichier, puis
+   la couche `communes_exemple`.
+3. Ouvrez la table d'attributs pour voir les champs : `CODE`, `NOM`, `REGION`, `POP_2014`, `POP_2024`,
+   `SUPERFICIE_KM2`, `REVENU_MEDIAN`, `TAUX_CHOMAGE`, `PART_65_PLUS`.
+
+## 1. Ouvrir l'éditeur et lire les données
+
+Menu **Extensions > GeoDashboard Builder > GeoDashboard Builder** (ou le bouton de la barre d'outils).
+L'éditeur est organisé en **sept sections**, listées à gauche. Vous pouvez les consulter dans l'ordre que vous
+voulez ; l'ordre ci-dessous est le plus naturel.
+
+La section **1. Données** propose les couches du projet. Choisissez `communes_exemple` puis cliquez
+sur **Lire les données**.
+
+![Section Données avant la lecture](assets/img/t1-01-donnees-avant.png)
+
+L'extension lit les valeurs en arrière-plan et indique le résultat : ici 24 entités, 10 champs. Votre couche
+n'est jamais modifiée.
+
+![Section Données après la lecture](assets/img/t1-02-donnees-lues.png)
+
+## 2. Vérifier les champs
+
+La section **2. Champs et nettoyage** donne à chaque champ un **rôle** déduit de son nom et de ses valeurs :
+identifiant, code, nom, catégorie, effectif, taux, mesure, date. La colonne « Pourquoi » explique chaque choix.
+Les rôles peu sûrs sont marqués « à confirmer ».
+
+![Section Champs au premier affichage](assets/img/t1-03-champs.png)
+
+Deux choses à faire ici :
+
+- **Donner des libellés lisibles** : double-cliquez dans la colonne « Libellé du dashboard » et tapez par exemple
+  `Taux de chômage (%)` pour `TAUX_CHOMAGE`. Ce libellé remplace le nom du champ dans tout le dashboard (titres,
+  légende, filtres, en-têtes de tableau).
+- **Confirmer les rôles** : cochez « Confirmé » quand le rôle vous convient. Ici `POP_2014` et `POP_2024` sont
+  des **effectifs**, `SUPERFICIE_KM2` et `REVENU_MEDIAN` des **mesures**, `TAUX_CHOMAGE` et `PART_65_PLUS` des
+  **taux**, `REGION` une **catégorie**. Un champ « à confirmer » ne peut pas être cartographié tant qu'il n'est pas
+  confirmé : c'est volontaire, l'extension ne devine jamais une unité.
+
+![Champs confirmés et libellés renseignés](assets/img/t1-04-champs-confirmes.png)
+
+Si vos données contiennent des codes de valeur manquante (`-9999`, `99999`…) ou des textes comme « inconnu »,
+saisissez-les dans les deux zones au-dessus du tableau : ils seront traités comme des valeurs absentes.
+
+## 3. Choisir la carte
+
+La section **3. Carte et dashboard** règle le titre, la page de présentation et la carte.
+
+![Section Carte et dashboard](assets/img/t1-05-carte.png)
+
+Pour ce tutoriel :
+
+| Réglage | Valeur |
+|---|---|
+| Titre | `Vallée de Valdoré : 24 communes` |
+| Onglet d'accueil : intitulé | `Présentation` |
+| Informations clés | une par ligne : `Territoire : 24 communes`, `Régions : 4`… |
+| Texte | quelques lignes de présentation (`# titre`, `**gras**`, `- liste` sont reconnus) |
+| Variable à cartographier | `Taux de chômage (%)` |
+| Représentation | `Carte choroplèthe (recommandé)` |
+| Classification | `Quantiles`, 4 classes |
+| Filtres du dashboard | cochez `Région` |
+
+La liste « Représentation » ne propose que les cartes que les données permettent : une mesure absolue (population)
+sur des polygones est déconseillée en choroplèthe, car la couleur suivrait la taille des communes ; l'extension
+suggère alors de la rapporter à la superficie ou à un autre champ (« Rapporter à »). Voir
+[Représentations de la carte](reference-editeur.md#representations-carte).
+
+En bas de la page, le style de la couche QGIS peut être repris (couleurs, classes) et la disposition choisie
+(« une seule page, plus l'onglet Sources », ou un onglet de présentation en plus).
+
+![Bas de la section Carte](assets/img/t1-05b-carte-bas.png)
+
+## 4. Ajuster les cartes d'indicateurs
+
+La section **4. Cartes d'indicateurs** liste les chiffres affichés en tête du dashboard. Trois cartes sont
+proposées (nombre d'entités, population 2014, population 2024). Ajoutez-en deux avec **Ajouter une carte** :
+
+1. `Revenu médian moyen` : calcul **Moyenne**, champ `REVENU_MEDIAN`, unité `€`, 0 décimale.
+2. `Taux de chômage moyen` : calcul **Moyenne**, champ `TAUX_CHOMAGE`, unité `%`, 1 décimale.
+
+![Section Cartes d'indicateurs](assets/img/t1-06-indicateurs.png)
+
+Chaque carte est recalculée quand on filtre ou qu'on sélectionne une commune. Le catalogue d'indicateurs
+(bouton du même nom) propose des calculs prêts à l'emploi : somme, moyenne, médiane, minimum, maximum, rapport
+entre deux champs, part d'une catégorie…
+
+## 5. Ajouter des graphiques
+
+La section **5. Graphiques** démarre vide ou avec une proposition. Cliquez sur **Ajouter un graphique**, choisissez
+un **type**, puis les champs.
+
+**Graphique 1, barres par catégorie** : type `Barres par catégorie`, catégorie `Région`, indicateur
+`Population 2024 (total)`, titre `Population 2024 par région`, unité `hab.`
+
+![Un graphique en barres](assets/img/t1-07-graphique.png)
+
+**Graphique 2, histogramme** : type `Histogramme (distribution)`, champ `Taux de chômage (%)`, 6 classes.
+
+![Un histogramme](assets/img/t1-07b-histogramme.png)
+
+**Graphique 3, nuage de points** : type `Nuage de points (deux champs)`, X = `Revenu médian`, Y = `Taux de chômage`,
+étiquette de point = `Commune`. Il montre en un coup d'œil la relation entre les deux.
+
+Le texte sous le formulaire dit si le graphique est réalisable (« 24 catégories × 2 séries ») ou ce qui manque ;
+un graphique incomplet est marqué ⚠ dans la liste : corrigez-le ou supprimez-le avant l'export.
+Les quatorze types disponibles sont décrits dans [Types de graphiques](reference-editeur.md#types-graphiques).
+
+## 6. Mettre en page
+
+La section **6. Mise en page** affiche les tuiles sur une grille de 12 colonnes, telles qu'elles apparaîtront.
+Le menu **Onglet** choisit la page à disposer (Présentation, Tableau de bord, Sources).
+
+![Section Mise en page](assets/img/t1-08-mise-en-page.png)
+
+- **Glisser** une tuile pour la déplacer, tirer son **coin** pour la redimensionner.
+- **Ajouter** pose un filtre, un tableau, un groupe, un titre, un texte, une image ou une carte à comparer.
+- **Onglets** crée, renomme ou supprime des pages.
+- **Disposition par défaut** reprend la disposition proposée.
+- **Mode consultation** essaie la carte, le filtre et la sélection sans quitter QGIS.
+- **Annuler / Rétablir** défont les déplacements.
+
+Pour ce tutoriel, la disposition par défaut convient.
+
+## 7. Exporter
+
+La section **7. Export** choisit le dossier de destination (vide ou à créer : rien n'est jamais écrasé).
+
+![Section Export](assets/img/t1-09-export.png)
+
+Plusieurs réglages utiles :
+
+- **Page « Sources »** : une mention par ligne (producteur, date, adresse).
+- **Champs diffusés** : seuls les champs utilisés par le dashboard quittent votre poste. Ici `fid`, `CODE`,
+  `SUPERFICIE_KM2` et `PART_65_PLUS` restent dans QGIS car aucun graphique ni filtre ne s'en sert.
+- **Créer aussi une copie ZIP** : pratique pour l'envoyer par courriel.
+- **Impression** : format et orientation du bouton « Imprimer » du dashboard.
+
+Cliquez sur **Exporter**. Le message « Export terminé : 24 entité(s)… » apparaît ; **Ouvrir dans le navigateur**
+affiche le résultat. Le dashboard est aussi **enregistré dans le projet QGIS** : en rouvrant le projet, le bouton
+« Ouvrir un dashboard… » de la section 1 le reprend où vous l'aviez laissé.
+
+## 8. Le résultat
+
+Ouvrez `index.html` dans le dossier exporté. Trois onglets : la présentation, le tableau de bord et les sources.
+
+![Onglet Présentation](assets/img/t1-10-dashboard-about.png)
+
+![Onglet Sources](assets/img/t1-10-dashboard-sources.png)
+
+Cliquez sur une commune de la carte : les chiffres et les graphiques se recalculent. Le filtre « Région »
+restreint tout d'un coup. La suite est décrite dans [Utiliser le dashboard exporté](dashboard-exporte.md).
+
+## Pour aller plus loin
+
+- Réutiliser cette mise en forme sur une autre couche : bouton **Enregistrer comme modèle…** (section 7), puis
+  **Appliquer un modèle…** (section 1).
+- Reprendre le travail plus tard : **Enregistrer le dossier de travail…** conserve dashboard et réglages.
+- Votre jeu de données est une série de tables statistiques (une ligne par pays, des centaines de colonnes
+  « statistique n°1, n°2… ») : voir le [tutoriel 2](tutoriel-tables-statistiques.md).

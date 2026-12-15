@@ -12,14 +12,19 @@ filtres, graphiques et tableau, à ouvrir par double-clic, sans QGIS ni connexio
 ## 🚀 Pour commencer
 
 1. [Installer le plugin](installation.md)
-2. [Essayer avec le jeu d'exemple](exemple.md) (données fictives, tout est fourni)
-3. [Lire le guide](guide.md)
+2. [Tutoriel 1 : construire un premier dashboard](tutoriel-premier-dashboard.md) (20 minutes, couche fournie)
+3. [Tutoriel 2 : des tables statistiques, avec un profil et une curation](tutoriel-tables-statistiques.md)
+   (jeu d'exemple fictif fourni)
 
-## 🧩 Aller plus loin
+## 📖 Documentation
 
+- [Guide utilisateur](guide.md) : tous les réglages, section par section.
+- [Référence de l'éditeur](reference-editeur.md) : index illustré des sept sections, rôles, représentations,
+  types de graphiques.
+- [Utiliser le dashboard exporté](dashboard-exporte.md) : carte, filtres, exports, ce qui quitte votre poste.
 - [Profils, curation et traductions](profils.md) : décrire vos propres tables statistiques par des fichiers
   JSON et CSV, sans programmer.
-- [Questions fréquentes](faq.md)
+- [Jeu d'exemple](exemple.md) et [questions fréquentes](faq.md).
 
 ## 🛠️ Conception du projet
 
