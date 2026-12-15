@@ -10,16 +10,16 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 
 ## ✨ Ce que fait le plugin
 
-- 🧭 **Un éditeur en sept sections** : données, champs et nettoyage, carte, chiffres clés, graphiques, mise en
+-  **Un éditeur en sept sections** : données, champs et nettoyage, carte, chiffres clés, graphiques, mise en
   page sur une grille, export. Les choix sont conservés dans le projet.
-- 🗺️ **Cartes** : choroplèthe, symboles proportionnels ou catégories, avec classes calculées par QGIS et
+-  **Cartes** : choroplèthe, symboles proportionnels ou catégories, avec classes calculées par QGIS et
   reproduites à l'identique dans la page.
-- 📊 **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre ou une sélection sur la carte
+-  **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre ou une sélection sur la carte
   met tout à jour.
-- 🔗 **Tables complémentaires** jointes à la couche, et **modèles réutilisables** pour d'autres données de même
+-  **Tables complémentaires** jointes à la couche, et **modèles réutilisables** pour d'autres données de même
   structure.
-- 📦 **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).
-- 🧩 **Couches statistiques décrites par des fichiers** : un *profil* JSON dit comment lire vos tables, une
+-  **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).
+-  **Couches statistiques décrites par des fichiers** : un *profil* JSON dit comment lire vos tables, une
   *curation* règle titres, onglets et graphiques, un CSV traduit les libellés. Le plugin peut alors **proposer
   un dashboard complet** (voir ci-dessous).
 
