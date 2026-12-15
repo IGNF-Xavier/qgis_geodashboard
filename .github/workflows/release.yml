@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests sans QGIS
+        run: |
+          pip install pytest
+          python -m pytest -q tests/unit
+      - name: Construire le ZIP du plugin
+        run: python tools/package.py --out dist
+      - name: Publier la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --title "GeoDashboard Builder ${GITHUB_REF_NAME#v} (version de test)" \
+            --notes-file ".github/release-notes/${GITHUB_REF_NAME}.md" \
+            --prerelease
