@@ -1,0 +1,26 @@
+name: Notes des versions
+
+# Recopie .github/release-notes/<étiquette>.md dans la version GitHub déjà publiée du même nom.
+on:
+  push:
+    branches: [main]
+    paths: [".github/release-notes/*.md", ".github/workflows/release-notes.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mettre à jour les notes des versions existantes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in .github/release-notes/v*.md; do
+            tag="$(basename "$file" .md)"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --notes-file "$file"
+            fi
+          done

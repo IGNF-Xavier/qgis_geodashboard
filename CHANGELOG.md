@@ -1,9 +1,11 @@
 # Journal des modifications
 
-## Non publié
+## 0.20.2 — version de test
 
-- Documentation : pages de conception remises à jour ; limites et plafonds corrigés dans le guide et la référence
-  (60 graphiques, 24 cartes de chiffres, seuils manuels et reprise d'un dashboard disponibles).
+- Aide intégrée et documentation : limites et plafonds corrigés (60 graphiques, 24 cartes de chiffres ; seuils
+  saisis à la main, reprise d'un dashboard et données temporelles sont disponibles).
+- Profil d'exemple : la note de diffusion indique que les données sont inventées.
+- Documentation : pages de conception remises à jour, menu latéral, exemples en ligne.
 
 ## 0.20.1 — version de test
 
