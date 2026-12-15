@@ -1,10 +1,12 @@
 # Journal des modifications
 
-## 0.20.0 — version de test (non publiée)
+## 0.20.1 — version de test
 
 - Chaque section de l'éditeur défile quand elle est plus haute que l'écran, au lieu d'agrandir la fenêtre.
 - Documentation : deux tutoriels illustrés (couche fournie, jeu d'exemple), référence de l'éditeur, usage du
   dashboard exporté ; `tools/make_tutorial_data.py` fabrique la couche du tutoriel.
+
+## 0.20.0 — version de test
 - Dépôt guidé des fichiers de profil, de curation et de traductions : menu « Déposer des fichiers… »
   (reconnaissance par le contenu, validation, copie au bon endroit, sauvegarde `.bak`, profils pris en compte
   sans redémarrer QGIS), « Copier le jeu d'exemple (données fictives)… » (couches, profil, curation et
