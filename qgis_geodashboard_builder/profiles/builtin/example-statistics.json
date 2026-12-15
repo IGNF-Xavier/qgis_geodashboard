@@ -1,0 +1,82 @@
+{
+  "id": "example-statistics",
+  "description": "Profil d'exemple (noms de champs fictifs) : des statistiques rangées en emplacements numérotés ITEM, ITEM_2… ITEM_30, chacun avec un libellé, une valeur, un pourcentage et une source. Copiez ce fichier dans <profil QGIS>/geodashboard/profiles/, changez id et les noms de champs pour décrire un autre modèle (voir docs/profils.md). Un fichier de même id surcharge celui-ci clé par clé ; fieldPattern (expression régulière avec les groupes (?P<n>…) et (?P<role>…)) reconnaît d'autres noms de champs.",
+  "sourceName": "livraison de données",
+  "deliveryNote": "Diffusion non établie : ne pas publier.",
+  "slotPrefix": "ITEM",
+  "slotSuffixes": {
+    "label": "LBL",
+    "count": "COUNT",
+    "percent": "PERCENT",
+    "estimate": "ESTIMATE",
+    "source": "SRC_ID",
+    "citation": "SRC_TEXT"
+  },
+  "collectionField": "META_SERIES",
+  "minSlots": 5,
+  "nameFields": [
+    "AREA_NAME"
+  ],
+  "identifierFields": [
+    "OBJECTID"
+  ],
+  "metadataFields": [
+    "META_A",
+    "META_B",
+    "META_C"
+  ],
+  "metadataPrefixes": [
+    "META_",
+    "SRC_",
+    "ITEM_"
+  ],
+  "missingNumbers": [
+    -999999,
+    -32768
+  ],
+  "suggestedNumbers": [
+    -998,
+    -999
+  ],
+  "missingTexts": [
+    "No data",
+    "Not applicable"
+  ],
+  "percentMax": 100,
+  "layout": "slots",
+  "alsoMissing": [
+    -9999
+  ],
+  "maxFields": 58,
+  "sources": {
+    "prefix": "SRC",
+    "id": "ID",
+    "citation": "TEXT"
+  },
+  "themes": {
+    "separator": ": ",
+    "totalWords": [
+      "total"
+    ],
+    "dominantShare": 0.6,
+    "minGroup": 3,
+    "maxGroups": 4,
+    "maxBars": 20,
+    "pairs": [
+      {
+        "left": "^(male|men)\\s+(.*)$",
+        "right": "^(female|women)\\s+(.*)$",
+        "leftLabel": "Hommes",
+        "rightLabel": "Femmes",
+        "strip": "\\s*years?\\s*old\\s*$"
+      },
+      {
+        "left": "^(homme|hommes)\\s+(.*)$",
+        "right": "^(femme|femmes)\\s+(.*)$",
+        "leftLabel": "Hommes",
+        "rightLabel": "Femmes",
+        "strip": "\\s*ans\\s*$"
+      }
+    ]
+  }
+}

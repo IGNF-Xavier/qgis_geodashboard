@@ -1,0 +1,419 @@
+# Guide utilisateur
+
+Version 0.20, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+ses limites. Il n'a pas été relu par une personne extérieure au projet.
+
+**Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
+droite, qui affiche le chapitre de la section ouverte. Le sommaire permet de changer de chapitre, et la
+zone de recherche trouve un mot dans tout le guide. Le volet reste ouvert ou fermé d'une session à l'autre.
+
+## À quoi sert l'extension
+
+À partir d'**une couche** de polygones ou de points de votre projet QGIS, elle produit un
+**dossier** que vous ouvrez par double-clic dans un navigateur : une carte, des indicateurs,
+un filtre, un graphique et un tableau. Le dossier fonctionne hors ligne et n'a besoin ni de
+QGIS ni d'internet. Il n'y a pas de fond de carte.
+
+Ne sont pas pris en charge : plusieurs couches ou jointures, lignes, rasters, PDF, images,
+publication en ligne, données temporelles.
+
+## Installation
+
+1. Télécharger le ZIP de la dernière version sur la page des
+   [versions](https://github.com/IGNF-Xavier/qgis_geodashboard/releases) du projet (ou le construire avec
+   `python tools/package.py`).
+2. Dans QGIS : menu Extensions, Installer/Gérer les extensions, onglet « Installer depuis un
+   ZIP », choisir le fichier.
+3. Une action « GeoDashboard Builder » apparaît dans le menu Extensions et la barre d'outils.
+
+Versions visées : QGIS 3.44 LTR et QGIS 4.4. Si l'extension n'apparaît pas, vérifiez dans les paramètres du
+gestionnaire d'extensions l'affichage des extensions expérimentales.
+
+## Utilisation
+
+L'éditeur a sept sections listées à gauche, avec un résumé de chacune ; on les ouvre dans l'ordre voulu et
+les choix sont conservés (rôles, nettoyage, carte, filtre, graphique, pages). Si un changement rend un choix
+impossible, une note l'explique. Le bouton « Aperçu dans le navigateur » exporte dans un dossier temporaire
+(supprimé à la fermeture). « Enregistrer dans le projet » garde la configuration ; la section Données propose
+ensuite de la reprendre. « Suivant » reste grisé tant que la section n'est pas complète.
+
+**Modèles réutilisables.** « Enregistrer comme modèle… » (section Export) écrit la configuration dans un
+fichier `.geodashboard.json`. Pour d'autres données de même structure (par exemple la même base statistique sur un
+autre territoire), lisez la nouvelle couche puis « Appliquer un modèle… » (section Données) : titre, rôles,
+nettoyage, carte, filtres, cartes de chiffres, graphiques et tables complémentaires (retrouvées par leur nom
+dans le projet) sont repris. Ce qui s'appuie sur un champ ou une table absents est retiré et listé :
+« non restitué », ou « restitué en partie » quand un graphique perd seulement certaines séries ou tranches.
+Si le champ de la carte manque, une autre variable est proposée.
+
+**Bibliothèque de modèles.** « Enregistrer dans la bibliothèque… » (section Export) garde le dashboard
+comme modèle, avec un nom et une description, dans le dossier de modèles de votre profil QGIS. « Bibliothèque
+de modèles… » (section Données) liste ces modèles avec leur description et leur taille, et applique celui
+que l'on choisit (double-clic), avec le même rapport « restitué / non restitué » qu'un modèle fichier. Un
+modèle existant n'est remplacé qu'après confirmation. « Changer de dossier… » désigne un dossier partagé
+(un lecteur réseau, par exemple) pour mutualiser les modèles d'une équipe ; « Supprimer » retire un modèle de
+la bibliothèque, après confirmation.
+
+**Rouvrir un dashboard déjà fait.** « Enregistrer le dossier de travail… » (section Export) écrit dans un
+dossier vide les **données complètes** (GeoPackage), le style QGIS des couches, les images et la
+configuration. Plus tard, même dans un projet vide, « Ouvrir un dashboard… » (section Données) : choisissez
+le fichier `travail.json` de ce dossier. Les couches sont ajoutées au projet et l'assistant reprend là où
+vous en étiez ; modifiez, exportez, puis enregistrez à nouveau dans le même dossier. Ce dossier contient
+aussi les champs non diffusés : **ne le publiez pas** (le dossier à publier est celui de l'export).
+
+### 1. Données
+
+Choisissez la couche. L'extension indique le nombre d'entités, de champs, le système de
+coordonnées et les problèmes bloquants (couche invalide, sans géométrie, de lignes, vide).
+« Lire les données » charge les valeurs en arrière-plan (60 champs au plus). Votre couche
+n'est jamais modifiée.
+
+### 2. Champs
+
+Chaque champ reçoit un **rôle** proposé, avec la raison : identifiant, code, nom, catégorie,
+effectif, taux, mesure, date ou « ignorer ». Les propositions peu sûres sont marquées « à
+confirmer ». Les unités ne sont jamais devinées.
+
+Cochez « Confirmé » quand le rôle vous convient ; modifier le rôle coche la case. Un champ à
+confirmer ne peut pas être cartographié tant qu'il n'est pas confirmé.
+
+Les identifiants, codes, noms et dates ne sont jamais proposés comme variable de carte.
+
+**Libellé du dashboard.** Le tableau montre, pour chaque champ, son **alias existant** (celui que la couche
+QGIS lui donne, vide s'il n'en a pas) et une colonne **Libellé du dashboard** que vous remplissez
+(double-clic), par exemple pour traduire un nom anglais. Sans saisie, le libellé de l'adaptateur puis
+l'alias de la couche sont repris ; retaper le nom du champ revient au nom. Le libellé remplace le nom du
+champ dans l'éditeur, le titre et la légende de la carte, les cartes d'indicateurs proposées, les graphiques
+créés ensuite, les filtres et les en-têtes des tableaux (CSV compris). Il est enregistré avec le dashboard et
+retrouvé à la reprise. Les cartes et graphiques déjà modifiés à la main gardent leur titre.
+
+**Couche à 1 ou 2 entités.** Une couche de pays ou de totaux nationaux n'a qu'une ou deux surfaces :
+une carte n'a rien à comparer. L'assistant l'écrit dès le choix de la couche, et toutes les
+représentations possibles passent à « déconseillée » avec ce motif. Vous pouvez quand même exporter
+(les indicateurs, le tableau et la fiche restent utiles). Avec une seule entité, les représentations
+fondées sur une valeur restent « impossibles » : une valeur unique est constante.
+
+**Nettoyage proposé.** Au-dessus du tableau, l'extension signale deux cas :
+
+- des **codes de valeur manquante** (par exemple `-999999`, ou toute valeur en 9 hors de la plage
+  des autres valeurs) : cochée par défaut si le code est négatif ou a au moins cinq chiffres,
+  sinon laissée décochée. Les valeurs concernées deviennent « sans donnée » partout :
+  classes, totaux, graphique, tableau et fichiers exportés ;
+- des **champs texte ne contenant que des nombres** (`'1352.0'`, `12,5`, `1 352`) : convertis
+  en nombres. Les codes à zéros initiaux (`007`) et les écritures ambiguës (`1,234`) restent en
+  texte.
+
+- des **textes « sans information »** : `noInformation`, `No Information`, `Not Applicable`,
+  `n/a`. La comparaison ignore la casse, les espaces, les tirets et les soulignés (les deux
+  premières graphies forment un seul choix) ; `NA`, souvent un code pays, n'est jamais touché. Ces
+  textes deviennent « sans donnée » au lieu d'apparaître comme une catégorie.
+
+- des **libellés camelCase** (`manufacturingProcessing`) : affichés « Manufacturing processing »
+  dans la légende, les filtres, le graphique et le tableau. Seuls les champs faits uniquement
+  d'identifiants à minuscule initiale (les mots seuls comme `intact` sont admis), avec au moins un
+  vrai camelCase et au plus 50 valeurs distinctes, sont proposés : noms propres, phrases, codes et
+  champs presque uniques ne sont jamais touchés, ni ceux dont deux valeurs donneraient le même
+  libellé. Le texte est seulement remis en forme, jamais traduit : un mot tronqué dans la source
+  (`beverageManufac`) le reste.
+
+Sous les cases, une zone de saisie permet d'ajouter d'autres codes à traiter comme manquants
+(`-9999, 99999` ; séparés par virgule, point-virgule ou espace). Un texte qui n'est pas un nombre
+est refusé avec un message. Une seconde zone accepte des textes séparés par « ; » (par exemple
+`inconnu; non renseigné`). Quand la couche est reconnue par un adaptateur, ses codes documentés
+sont cochés d'office, et ses codes possibles mais ambigus sont proposés décochés. Les adaptateurs
+sont fournis par des extensions séparées (voir `docs/04-architecture-code.md`).
+
+Décocher une case rétablit les valeurs d'origine. Le choix est enregistré avec le dashboard et
+rejoué à l'export ; l'export indique combien de valeurs ont été traitées. La couche source n'est
+jamais modifiée. Attention : une année écrite en texte (`2026`) devient aussi un nombre, son
+rôle reste à confirmer.
+
+### 3. Carte et dashboard
+
+- **Variable à cartographier** : un effectif, un taux, une mesure ou une catégorie.
+- **Rapporter à** : un dénominateur facultatif. Un effectif divisé par un autre champ devient un
+  taux, calculé comme rapport de sommes (jamais moyenne de taux).
+- **Représentation** : l'extension classe les cartes (recommandé, possible, déconseillé) et
+  explique pourquoi. Exemple : un effectif brut en choroplèthe est déconseillé, car les grandes
+  surfaces dominent ; les symboles proportionnels ou un taux conviennent mieux. Les cartes
+  impossibles ne sont pas proposées, leur raison s'affiche.
+- **Style de la couche QGIS** (dans Représentation) : la carte reprend ce que vous avez réglé
+  dans la symbologie de la couche (symbole unique, catégories, gradué, ensemble de règles) :
+  classes, libellés, couleurs de remplissage, contours et, pour les points, taille. Ce choix est
+  proposé en premier quand la couche est classée. Le style est relu à chaque export. La variable
+  choisie au-dessus sert toujours aux chiffres et au tableau. Limites : motifs, dégradés et
+  symboles composés sont réduits à un remplissage et un contour ; les rendus sans classes (carte
+  de chaleur, aucun symbole) ne sont pas repris ; une entité que QGIS ne dessine pas (valeur hors
+  classe, catégorie décochée) est grisée ; les couleurs calculées par expression et les règles
+  limitées à une plage d'échelles ne sont pas prises en charge (non testé) ; 100 classes au plus.
+- **Autres représentations** (dans Représentation, après les choix recommandés ; elles ne sont pas
+  jugées par l'extension, et les seuils saisis à la main ne s'y appliquent pas) :
+  - *Cercles proportionnels colorés par un taux* : la surface suit la variable, la couleur suit les
+    classes d'une seconde variable (« Couleur selon », rapportée au besoin à un dénominateur) ;
+  - *Camemberts* et *Barres sur la carte* : 2 à 8 champs cochés ; camemberts de surface
+    proportionnelle au total ou de même taille ; valeurs négatives ou absentes comptées pour zéro ;
+  - *Densité de points* (polygones) : un point pour une quantité, choisie ou automatique ; la place
+    des points dans l'entité est tirée au hasard (20 000 points au plus) ;
+  - *Aplats bivariés* (polygones) : deux variables, trois classes chacune, neuf couleurs.
+  Les cartes à comparer placées à côté de l'une d'elles sont des choroplèthes ou des catégories à
+  leur propre échelle.
+- **Onglet d'accueil** : première page du dashboard, présentant le projet en quelques mots. On y saisit un
+  titre d'onglet (« Accueil » par défaut), des **informations clés** (une par ligne, « Libellé : valeur » :
+  « Territoire : 129 districts »), affichées en cartes, et un **texte mis en forme** : `# titre`,
+  `## sous-titre`, `**gras**`, `*italique*`, listes à tirets, liens. Aucun HTML n'est accepté : il est
+  affiché comme du texte. « Pré-remplir d'après les métadonnées de la couche » reprend le résumé, la
+  licence et les mots-clés de la couche (sans rien écraser). Laissés vides, l'onglet n'est pas créé.
+  Dans la Mise en page, les styles de texte « Texte mis en forme » et « Informations clés » permettent
+  de placer les mêmes éléments ailleurs.
+- **Sources de chaque table** : sous la liste des tables complémentaires (section Données), une zone
+  « Sources de la table choisie » reçoit une mention par ligne. La page Sources les range sous le
+  titre de chaque table, après celles de la couche principale.
+- **Classification** (choroplèthe) : quantiles, intervalles égaux ou seuils naturels (Jenks),
+  de 2 à 9 classes, ou seuils saisis à la main (« 10 ; 20,5 ; 30 » : limites entre les classes,
+  strictement croissantes ; la première classe part du minimum, la dernière va au maximum). Les bornes sont calculées par QGIS sur les valeurs renseignées. Les entités
+  sans donnée forment une classe grise à part.
+- **Filtre** et **graphique par** : un champ de catégories (2 à 12 valeurs).
+- **Disposition** : « Une seule page » met la carte, la légende, le graphique et le tableau
+  ensemble ; « Onglets » les répartit en Carte, Analyse (graphique et tableau) et Sources. Dans les
+  deux cas, un onglet Sources existe. Les noms des onglets sont modifiables. C'est un point de
+  départ : dans la section Mise en page, ajoutez autant d'onglets que voulu (20 au plus), avec
+  leurs éléments et leurs filtres. Choisir un autre préréglage ici remplace ces onglets. Les
+  filtres choisis ici sont dans l'en-tête et s'appliquent à tout le dashboard.
+
+Le dashboard contient toujours le nombre d'entités, le total des champs de type effectif ou
+mesure (deux au plus), la carte, la légende et les sources.
+
+Dans « Filtres du dashboard », cochez jusqu'à 5 champs. Une catégorie devient une liste à cocher avec
+les effectifs (plusieurs valeurs possibles) ; un champ numérique devient deux curseurs min/max. Les filtres
+sont dans une barre sous l'en-tête, visibles sur toutes les pages ; « Réinitialiser » les efface. Les
+effectifs d'une liste tiennent compte des autres filtres.
+
+### 4. Cartes d'indicateurs
+
+**Catalogue d'indicateurs.** « Catalogue d'indicateurs… » propose des cartes toutes prêtes d'après vos champs
+numériques : nombre d'entités, totaux, moyennes, médianes, extrêmes, densités (un effectif rapporté à un
+champ de surface), parts d'un effectif dans un autre, et évolutions entre deux années (champs terminés par
+une année, comme `REV_2009` et `REV_2019`). Cochez ce que vous voulez, « Ajouter les cartes cochées » les met
+à la suite des vôtres. Un rapport est toujours somme sur somme, jamais une moyenne de taux. « Garder cette
+carte dans mon catalogue » enregistre la carte choisie dans un catalogue personnel (rubrique « Mes
+indicateurs ») : elle est proposée dans les prochains dashboards dont les champs portent les mêmes noms.
+
+Chaque carte affiche un chiffre en haut du dashboard. Au départ l'éditeur en propose (nombre d'entités,
+totaux des effectifs, rapport de la carte). Vous pouvez en ajouter (8 au plus), en supprimer ou les
+modifier : titre, calcul (nombre, somme, moyenne, médiane, minimum, maximum, rapport somme / somme),
+champ, unité, décimales, sous-titre et source affichée. La valeur actuelle est montrée pour contrôle. Les
+valeurs absentes sont écartées ; les cartes suivent le filtre et la sélection. Une carte dont le champ n'est
+plus numérique est marquée ⚠ et bloque l'aperçu et l'export jusqu'à correction.
+
+### 5. Graphiques
+
+Un graphique n'a pas besoin de carte. « Ajouter un graphique » propose un type selon vos champs ; vous
+pouvez en mettre 6. Types :
+
+- **Barres par catégorie** : une carte d'indicateur (ou le nombre d'entités) pour chaque valeur d'un
+  champ de catégorie, triée de la plus grande à la plus petite ;
+- **Répartition entre plusieurs champs** : par exemple les activités par domaine (un champ par domaine) ;
+- **Barres empilées** ou **groupées** : une catégorie (région…) découpée par plusieurs champs ;
+- **Pyramide** : deux côtés (hommes, femmes). Soit la table a une ligne par classe d'âge (champ de
+  classe + un champ par côté), soit chaque classe a son couple de champs (« H_0_9 », « F_0_9 »…) ;
+- **Histogramme** : distribution d'un champ, ou d'un taux (« Rapporté à »), en 3 à 40 classes de même
+  largeur. Les classes sont fixées sur toutes les entités : l'axe ne bouge pas quand on filtre.
+  « Afficher en part du total » donne la part des entités par classe ;
+- **Boîtes à moustaches** : médiane, quartiles et moustaches (à 1,5 écart interquartile) d'un champ
+  ou d'un taux, une boîte par catégorie (30 au plus) ou une seule. Les valeurs extrêmes sont
+  dessinées à part et nommées au survol (« Nom des points ») ;
+- **Diagramme triangulaire** : cochez trois champs (secteurs d'activité, classes d'âge) ; chaque
+  entité est un point placé selon leurs parts, coloré au besoin par une catégorie ;
+- **Courbe de Lorenz** : concentration d'un champ, avec l'indice de Gini. « Rapporté à » sert de
+  pondération : par exemple le revenu total, pondéré par la population ;
+- **Rang-taille** : valeurs classées de la plus grande à la plus petite, axes logarithmiques, avec
+  la pente ajustée (valeurs positives seulement).
+
+**Flux** : à partir d'une table de flux (une ligne par origine, destination et valeur), souvent
+ajoutée comme table complémentaire. « Diagramme de Sankey » relie les origines aux destinations par
+des rubans proportionnels ; « Matrice origine-destination » les croise dans un tableau coloré. Les
+valeurs sont sommées par couple ; au-delà de 12 origines ou destinations, les plus petites sont
+réunies en « Autres » ; les lignes sans valeur positive sont écartées. Les flux ne sont pas dessinés
+sur la carte.
+
+**Deux pyramides superposées** (la seconde en contour noir) : « Comparer deux valeurs de » un champ
+(deux territoires, deux années en lignes), ou, pour une pyramide à une ligne par classe, deux autres
+champs (deux années en colonnes). En part du total, chaque pyramide est rapportée à son propre total.
+
+« Afficher en part du total » donne des pourcentages (par barre pour l'empilé). Les valeurs sont des
+sommes sur les entités visibles : le graphique suit le filtre et la sélection. Un graphique dont un
+champ n'est plus numérique est marqué ⚠ et bloque l'export.
+
+**Table complémentaire** : dans la section Données, « Ajouter la table » lit une autre couche du projet
+(souvent une table sans géométrie, par exemple une pyramide des âges par région) à côté de la couche
+principale. Avec une **jointure** (un champ de la table qui correspond à un champ de la couche, par
+exemple le code de région), ses graphiques et cartes de chiffres suivent le filtre et la sélection de la
+carte ; sans jointure, ils montrent toujours toute la table. Dans les sections Cartes d'indicateurs et
+Graphiques, la liste « Données » choisit la table. Les champs numériques d'une table complémentaire sont
+traités comme des mesures, sans confirmation.
+
+**Table sans géométrie** (classeur, CSV) : le dashboard n'a pas de carte, seulement chiffres,
+graphiques et tableau. Pour une couche spatiale, « Pas de carte » dans Représentation fait de même ;
+aucune géométrie n'est alors exportée.
+
+### 6. Mise en page
+
+La page du dashboard telle qu'elle sera exportée, dessinée dans QGIS, sans navigateur. Les tuiles
+(carte, cartes de chiffres, graphiques, tableau, sources) sont posées sur une grille de 12 colonnes.
+
+- **Onglets** (menu « Onglets ») : un dashboard est une page web ; il contient autant d'onglets que
+  voulu. Ajouter, renommer, déplacer vers la gauche ou la droite, supprimer un onglet ; envoyer
+  les tuiles choisies vers un autre onglet ou les retirer de l'onglet ; placer ici un élément non
+  placé. Un élément retiré n'est pas perdu : il attend dans « Placer ici un élément non placé ».
+  Un élément nouveau (graphique, carte de chiffres) arrive dans le premier onglet.
+- **Filtre dans un onglet** (« Ajouter » > « Filtre… ») : une tuile avec ses listes ou ses
+  curseurs, posée où vous voulez. Par défaut, elle filtre tout son onglet ; « Ce que filtre ce
+  filtre… » la limite à des graphiques, cartes, chiffres ou tableau choisis. Chaque élément ne
+  suit que les filtres qui le visent, plus ceux de l'en-tête ; les choix d'un onglet restent quand
+  on en change. Avec une table complémentaire, on choisit d'abord les données filtrées : un filtre
+  sur la table complémentaire filtre ses tableaux et graphiques, et la carte ou les graphiques de
+  la couche principale par la jointure (une entité reste si une de ses lignes jointes passe).
+- **Tableau dans un onglet** (« Ajouter » > « Tableau… ») : un tableau de lignes de la couche
+  principale ou d'une table complémentaire, avec les colonnes choisies (12 au plus, « Champs… »
+  pour les changer). Il suit les filtres de son onglet et la sélection sur la carte (par la
+  jointure pour une table complémentaire), et s'exporte en CSV.
+- **Groupe** (« Ajouter » > « Groupe (cadre titré)… ») : un cadre avec un titre, posé sous les
+  tuiles. Placez des tuiles entièrement dedans : quand on déplace le groupe, elles suivent.
+- **Mode édition** : glissez une tuile pour la déplacer, son coin inférieur droit pour la
+  redimensionner ; flèches du clavier pour déplacer d'une case, Maj + flèches pour la taille.
+  « Annuler » / « Rétablir » (Ctrl+Z / Ctrl+Y) et « Disposition par défaut ». Une note signale
+  les tuiles qui se chevauchent.
+- **Plusieurs tuiles** : Ctrl + clic, ou un cadre tracé à la souris sur la page, pour en choisir
+  plusieurs ; Ctrl+A pour toutes. Elles se déplacent ensemble (souris ou flèches) ; « Aligner »
+  les aligne à gauche, à droite, en haut ou en bas, leur donne la même largeur ou la même hauteur
+  (celle de la dernière tuile cliquée), ou les répartit (trois tuiles au moins). Chaque opération
+  s'annule d'un coup.
+- **Verrouiller** : une tuile verrouillée (cadenas) ne se déplace plus et ne se redimensionne plus,
+  ni à la souris, ni au clavier, ni par « Aligner » ou « Disposition par défaut ».
+- **Ajouter** un titre, un texte ou une image (logo, illustration : PNG, JPEG, GIF, WebP ou SVG,
+  2 Mo au plus) sur la page affichée. La tuile choisie montre ses propriétés : style (titre ou
+  texte), alignement et texte, ou image et description (lue par les lecteurs d'écran) ; « Supprimer
+  la tuile » la retire. Le texte est affiché tel quel, sans mise en forme. À l'export, l'image est
+  copiée dans `assets/img/` sous un numéro : ni son nom ni son emplacement sur votre poste ne sont
+  diffusés. Une image déplacée ou supprimée depuis bloque l'export, avec son nom. Ajout et
+  suppression s'annulent par Ctrl+Z. Dans un modèle, le chemin des images est noté par rapport au
+  fichier du modèle : copiez les images avec le modèle (même dossier ou sous-dossier) pour les
+  retrouver sur un autre poste ; une image introuvable est listée dans le rapport.
+- **Mode consultation** : faites glisser la carte, molette pour zoomer, double-clic pour
+  recentrer ; un clic sur une entité la sélectionne et les chiffres, graphiques et tableau se
+  recalculent, comme dans la page exportée. La barre « Filtres » reprend les filtres de la page :
+  liste à cocher avec effectifs, ou intervalle (de… à…) pour un champ numérique de plus de 12
+  valeurs. Les entités écartées disparaissent de la carte. Revenir au mode édition efface filtres
+  et sélection.
+- Une liste choisit la page (onglet) à disposer.
+
+La page exportée reprend la disposition : colonnes proportionnelles à la largeur de la fenêtre,
+hauteurs identiques. Sur un écran étroit, les tuiles s'empilent dans l'ordre de lecture.
+
+#### Comparer des cartes
+
+Pour mettre côte à côte deux années ou deux variables : « Ajouter » > « Carte à comparer… »,
+choisissez la variable et, au besoin, un dénominateur. La carte se place comme les autres tuiles
+(8 cartes à comparer au plus) ; elle porte sa propre légende.
+
+- **Même échelle que la carte principale** (coché par défaut) : mêmes classes et mêmes couleurs,
+  calculées sur les valeurs de toutes les cartes à cette échelle ; même surface maximale pour les
+  symboles proportionnels ; mêmes catégories. Avec un style QGIS gradué, ses classes sont
+  appliquées à l'autre variable. Décoché : la carte est classée seule.
+- Chaque carte a son propre zoom ; dans la page exportée, « Lier les vues » les déplace ensemble.
+- La sélection d'une entité vaut pour toutes les cartes et les éléments de son onglet, pas pour les
+  autres onglets.
+- Un filtre posé dans l'onglet peut ne viser qu'une des cartes.
+- Il faut une carte principale. Les valeurs comparées sont des champs de la même couche : deux
+  années doivent être dans deux colonnes (ou filtrez chaque carte par un champ d'année).
+
+### 7. Export
+
+Avant d'écrire, la page affiche les **champs diffusés**, ceux qui **restent sur votre poste** et
+le volume des attributs. Choisissez un dossier vide ou à créer : un dossier non vide est
+refusé, rien n'est écrasé. Une copie ZIP peut être ajoutée. « Impression » fixe le format (A4, A3, A5, Lettre US) et
+l'orientation utilisés par le bouton « Imprimer » du dashboard.
+
+Après l'export, l'extension relit le dossier et le compare au manifeste. En cas d'écart, elle
+retire ce qu'elle vient d'écrire et le signale. Le dashboard est aussi enregistré dans le
+projet QGIS (`.qgz`).
+
+**Affichage** : barres (par défaut), camembert (parts d'un tout : barres par catégorie ou
+répartition entre champs ; au-delà de 15 parts, les plus petites sont regroupées en « Autres »)
+ou courbe (catégories dans leur ordre, par exemple des années ; une ligne par série).
+
+**Nuage de points** (type « Nuage de points ») : un point par entité, placé selon deux champs
+numériques (axe horizontal, axe vertical) ; « Nom des points » donne le texte affiché au survol.
+Les entités sans l'une des deux valeurs sont écartées ; 5 000 points au plus.
+
+**Série temporelle** (type « Série temporelle ») : une valeur (carte de chiffres ou nombre
+d'entités) par année, mois ou jour d'un champ de dates, dans l'ordre du temps, dessinée en
+courbe. Le champ doit avoir le rôle « date » (section Champs et nettoyage).
+
+**Filtre temporel** : un filtre sur un champ de dates, en en-tête ou posé dans un onglet, propose
+une plage « du … au … » au lieu d'une liste ; les dates sont comparées au jour près.
+
+## Utiliser le dossier exporté
+
+Ouvrez `index.html` par double-clic. Les **onglets** (flèches gauche et droite au clavier) changent
+de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Le **clic sur une entité** la sélectionne : indicateurs et
+tableau suivent. Le **filtre** restreint tout. « Réinitialiser » rétablit la vue. Le tableau
+affiche 100 lignes au plus.
+
+Chaque bloc est une **tuile** avec son titre, sa ligne de source et ses actions : « SVG » (la vue de la carte affichée, avec sa légende, en image vectorielle), « Recentrer » et
+« Agrandir » pour la carte (Échap pour réduire), « Tableau » pour lire un graphique en tableau, « CSV »
+pour télécharger les données d'un graphique ou de toutes les lignes du tableau (séparateur « ; »,
+lisible par un tableur), « SVG » et « PNG » pour enregistrer l'image d'un graphique. « Agrandir » redessine
+un graphique à la taille de l'écran. Les unités se renseignent dans l'assistant : champ « Unité » d'une carte de
+chiffres ou d'un graphique. La légende est posée sur la carte. « Imprimer » produit une version papier
+sans filtres ni boutons.
+
+Pour partager, copiez le dossier entier (ou le ZIP) : tout est dedans. Le fichier
+`geodashboard-export.json` liste chaque fichier avec son empreinte SHA-256.
+
+## Ce qui quitte votre poste
+
+Seuls les champs listés avant l'export sont écrits, avec les géométries (reprojetées en WGS 84
+et simplifiées). Le texte de vos données est affiché comme du texte, jamais exécuté. Les
+chemins locaux ne sont pas écrits. Le dossier contient la bibliothèque Leaflet (BSD-2,
+licence incluse) et aucune requête réseau.
+
+Attention : les géométries sont simplifiées (tolérance d'un cinq-millième de la diagonale de
+l'emprise, réglage non exposé). Les limites sont conservées entre voisines, mais le tracé n'est
+plus celui de la source.
+
+## Limites connues
+
+- La section Mise en page n'empile pas les tuiles comme sur un écran étroit : seule la page
+  exportée le fait.
+- Les seuils de classification saisis à la main existent dans le format de configuration, pas
+  dans l'assistant.
+- Rouvrir un dashboard enregistré dans le projet n'est pas encore proposé.
+- L'export se fait en arrière-plan avec une barre de progression et un bouton « Annuler l'export » ; une annulation
+  ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
+  mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
+  arrière pendant l'export, et sa fermeture annule l'export.
+- Mesures de performance faites sur données synthétiques (10 000 entités : interface prête en
+  moins de 2 s sur Edge), pas sur vos données.
+- Le rendu de l'assistant n'a pas été vérifié visuellement sur un poste réel.
+- Chaînes en français uniquement.
+
+## En cas de problème
+
+| Message | Cause probable |
+|---|---|
+| « couche sans géométrie » / « lignes hors du MVP » | Couche non cartographiable ici |
+| « Confirmez d'abord le rôle de … » | Cochez « Confirmé » à l'étape 2 |
+| « le dossier … existe et n'est pas vide » | Choisissez un dossier vide ou nouveau |
+| « modalités : au plus 12 » | Trop de catégories pour une carte par catégories |
+| « classe(s) vide(s) » | Valeurs trop répétées pour ce nombre de classes : en demander moins |
+| « contrôle de l'export en échec » | Le dossier ne correspond pas au manifeste ; rien n'est conservé |
+
+
+## Couches statistiques décrites par un profil
+
+Menu GeoDashboard Builder > « Normaliser des couches statistiques… » et « Proposer un dashboard à partir de
+couches statistiques… ». Un profil JSON (dossier `geodashboard/profiles/` de votre profil QGIS) dit comment lire
+les champs d'un modèle ; une curation (`curation.json`) et une table de traductions (`curation_libelles.csv`)
+règlent titres, onglets, graphiques, cartes d'indicateurs et libellés. Format détaillé : `docs/profils.md`.
+
+Le menu propose aussi « Copier le profil d'exemple… » et « Déposer des fichiers de profil, curation ou traductions… » (validation, copie au bon endroit, pris en compte sans redémarrer).

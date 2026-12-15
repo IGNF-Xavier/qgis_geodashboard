@@ -1,0 +1,35 @@
+{
+ "qgis": "3.44.16-Solothurn",
+ "null_feature_has_symbol": [
+  true,
+  false,
+  true
+ ],
+ "jenks_deterministic": {
+  "3000": true,
+  "20000": true
+ },
+ "cases": 306,
+ "failed_in_qgis": 8,
+ "per_candidate": {
+  "atLeast": {
+   "cases_with_mismatch": 96,
+   "values_wrong": 92148,
+   "values_wrong_on_a_bound": 73566
+  },
+  "firstMatch": {
+   "cases_with_mismatch": 0,
+   "values_wrong": 0,
+   "values_wrong_on_a_bound": 0
+  },
+  "firstMatchRounded": {
+   "cases_with_mismatch": 152,
+   "values_wrong": 33625,
+   "values_wrong_on_a_bound": 202
+  }
+ },
+ "nulls_shift_first_bound": 18,
+ "cases_with_empty_classes": 54,
+ "cases_with_fewer_classes_than_requested": 52,
+ "cases_with_unclassified_values": 8
+}

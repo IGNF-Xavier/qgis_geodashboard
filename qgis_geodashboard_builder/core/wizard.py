@@ -1,0 +1,364 @@
+"""Logique de l'assistant, sans interface : variables proposées, recommandations, dashboard."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .cleaning import Cleaning
+from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Role, Source
+from .profiler import TableProfile
+from .rules import IMPOSSIBLE, Recommendation, recommend
+from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
+from .thematic import THEMATIC_TEMPLATES
+
+NUMERIC_ROLES = (Role.COUNT, Role.MEASURE, Role.RATE)
+MAX_CARD_FIELDS = 2
+
+NO_MAP = "none"                     # dashboard sans carte : graphiques, chiffres, tableau
+QGIS_STYLE = "qgis"                 # carte au style de la couche, repris tel quel
+
+
+@dataclass
+class MapChoice:
+    variable: str | None
+    template: str
+    denominator: str | None = None
+    classification: str = "quantile"
+    classes: int = 5
+    palette: str | None = None
+    thresholds: list[float] | None = None
+    color: str | None = None
+    color_denominator: str | None = None
+    series: list[str] | None = None
+    dot_value: float | None = None
+    fixed_size: bool = False
+
+
+ABOUT_TITLE = "Accueil"
+
+
+@dataclass
+class Saved:
+    """Ce que l'éditeur retrouve d'un dashboard enregistré dans le projet."""
+
+    title: str
+    layer_name: str
+    choice: MapChoice | None
+    filter_fields: list[str]
+    chart_category: str | None
+    layout: str
+    page_titles: dict[str, str]
+    notes: list[str]
+    citation_field: str | None
+    cleaning: Cleaning
+    roles: dict[str, Role]
+    confirmed: set[str]
+    cards: list[Indicator] | None = None
+    charts: list[dict] = field(default_factory=list)
+    tables: list[dict] = field(default_factory=list)      # id, name, join_field, join_to
+    frames: dict[str, dict[str, Frame]] = field(default_factory=dict)   # par page, par composant
+    decor: list[dict] = field(default_factory=list)       # titres, textes, images : id, type, options, page
+    description: str = ""                                  # page « À propos » du projet
+    tabs: list[dict] = field(default_factory=list)         # onglets : id, title, components
+    unplaced: list[str] = field(default_factory=list)      # éléments retirés de tout onglet
+    print_format: dict = field(default_factory=dict)       # impression : size, orientation
+    table_fields: list[str] = field(default_factory=list)  # colonnes du tableau principal
+    about_title: str = ABOUT_TITLE                          # intitulé de l'onglet d'accueil
+    about_facts: str = ""                                   # informations clés (une par ligne)
+    labels: dict[str, str] = field(default_factory=dict)   # libellés (alias) des champs, par nom de champ
+
+    @property
+    def filter_field(self) -> str | None:
+        return self.filter_fields[0] if self.filter_fields else None
+
+
+CARD_CALCS = {"count": "Nombre d'entités", "sum": "Somme", "mean": "Moyenne", "median": "Médiane",
+              "min": "Minimum", "max": "Maximum", "ratio": "Rapport somme / somme"}
+
+
+def default_cards(table: TableProfile, roles: dict[str, Role], variable: str | None = None,
+                  denominator: str | None = None, labels: dict[str, str] | None = None) -> list[Indicator]:
+    """Cartes proposées au départ : nombre d'entités, totaux des effectifs/mesures, rapport de la carte."""
+    labels = labels or {}
+    cards = [Indicator("n", "Entités", "count")]
+    names = [c.name for c in table.columns if roles.get(c.name) in (Role.COUNT, Role.MEASURE)]
+    for name in names[:MAX_CARD_FIELDS]:
+        cards.append(Indicator(f"sum-{name}", f"{labels.get(name, name)} (total)", "sum", field=name))
+    if variable and denominator:
+        label = f"{labels.get(variable, variable)} / {labels.get(denominator, denominator)}"
+        cards.append(Indicator("ratio", label, "ratio", numerator=variable, denominator=denominator))
+    return cards
+
+
+def card_problem(card: Indicator, table: TableProfile, roles: dict[str, Role]) -> str:
+    """Pourquoi une carte est inutilisable (texte vide si elle l'est)."""
+    if not card.label.strip():
+        return "titre manquant"
+    if card.type not in CARD_CALCS:
+        return f"calcul « {card.type} » inconnu"
+    numeric = {c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES}
+    if card.type == "count":
+        return ""
+    if card.type == "ratio":
+        for what, name in (("numérateur", card.numerator), ("dénominateur", card.denominator)):
+            if not name or name not in numeric:
+                return f"{what} « {name or '?'} » absent ou non numérique"
+        return ""
+    if not card.field or card.field not in numeric:
+        return f"champ « {card.field or '?'} » absent ou non numérique"
+    return ""
+
+
+def restore(dashboard: Dashboard) -> Saved:
+    """Inverse de `build_dashboard` : choix de carte, filtre, graphique, disposition, nettoyage, rôles."""
+    spec = dashboard.map
+    choice = MapChoice(None, NO_MAP) if spec is None else None
+    if spec is not None:
+        indicators = {i.id: i for i in dashboard.indicators}
+        ratio = indicators.get(spec.indicator) if spec.indicator else None
+        variable = ratio.numerator if ratio else spec.field
+        if variable or spec.template == QGIS_STYLE or spec.series:
+            choice = MapChoice(variable, spec.template, ratio.denominator if ratio else None,
+                               spec.classification or "quantile", spec.classes or 5, spec.palette,
+                               list(spec.thresholds) if spec.thresholds else None, spec.color,
+                               spec.color_denominator, list(spec.series) if spec.series else None,
+                               spec.dot_value, spec.fixed_size)
+    options = {c.type: c.options for c in dashboard.components
+               if c.type != "filter" and (c.type != "table" or c.id == "table")}
+    options["filter"] = next((c.options for c in dashboard.components if c.id == "filter"), {})
+    layout = "tabs" if any(p.id in ("map", "analysis") for p in dashboard.pages) else "single"
+    titles = {p.id: p.title for p in dashboard.pages if p.title != DEFAULT_PAGE_TITLES.get(p.id)}
+    source = dashboard.sources[0] if dashboard.sources else None
+    return Saved(
+        dashboard.title, source.layer_name if source else "", choice,
+        _filter_fields(options.get("filter", {})), options.get("chart", {}).get("category"),
+        layout, titles, list(source.notes) if source else [], source.citation_field if source else None,
+        Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
+                 tuple(dashboard.missing_texts), tuple(dashboard.humanize)),
+        {f.name: f.role for f in dashboard.fields},
+        {f.name for f in dashboard.fields if f.confirmed_by_user}, shown_cards(dashboard),
+        [dict(c.options, kind=c.options.get("kind") or "bar") for c in dashboard.components
+         if c.type == "chart"],
+        [{"id": t.id, "name": t.layer_name, "join_field": t.join_field, "join_to": t.join_to,
+          "notes": list(t.notes)}
+         for t in dashboard.sources[1:]],
+        {p.id: dict(p.frames) for p in dashboard.pages if p.frames},
+        [{"id": c.id, "type": c.type, "options": dict(c.options),
+          "page": next((p.id for p in dashboard.pages if c.id in p.components), None)}
+         for c in dashboard.components
+         if c.type in DECOR_TYPES and c.id not in (ABOUT_TEXT, ABOUT_FACTS, "filter", "table", "map")],
+        next((c.options.get("text", "") for c in dashboard.components if c.id == ABOUT_TEXT), ""),
+        [{"id": p.id, "title": p.title, "components": list(p.components)} for p in dashboard.pages],
+        [c.id for c in dashboard.components if c.id != "filter"
+         and not any(c.id in p.components for p in dashboard.pages)],
+        dict(dashboard.metadata.get("print") or {}),
+        table_fields=list(options.get("table", {}).get("fields", [])),
+        about_title=next((p.title for p in dashboard.pages if p.id == "about"), ABOUT_TITLE),
+        about_facts=next((c.options.get("text", "") for c in dashboard.components
+                          if c.id == ABOUT_FACTS), ""),
+        labels={f.name: f.label for f in dashboard.fields if f.label},
+    )
+
+
+def _filter_fields(options: dict) -> list[str]:
+    fields = options.get("fields") or ([options["field"]] if options.get("field") else [])
+    return [f for f in fields if isinstance(f, str)]
+
+
+def shown_cards(dashboard: Dashboard) -> list[Indicator]:
+    by_id = {i.id: i for i in dashboard.indicators}
+    return [by_id[c.options["indicator"]] for c in dashboard.components
+            if c.type == "indicator" and c.options.get("indicator") in by_id]
+
+
+def map_variables(table: TableProfile, roles: dict[str, Role]) -> list[str]:
+    """Champs cartographiables. Identifiants, codes, noms, dates : jamais proposés."""
+    ok = (*NUMERIC_ROLES, Role.NOMINAL)
+    return [c.name for c in table.columns if roles.get(c.name) in ok]
+
+
+def denominator_candidates(table: TableProfile, roles: dict[str, Role], variable: str) -> list[str]:
+    """Dénominateurs possibles d'un effectif ou d'une mesure : d'autres champs numériques."""
+    if roles.get(variable) not in (Role.COUNT, Role.MEASURE):
+        return []
+    return [c.name for c in table.columns
+            if c.name != variable and roles.get(c.name) in (Role.COUNT, Role.MEASURE)]
+
+
+def nominal_fields(table: TableProfile, roles: dict[str, Role], max_categories: int = 12) -> list[str]:
+    """Champs utilisables comme filtre ou catégorie de graphique."""
+    return [c.name for c in table.columns
+            if roles.get(c.name) is Role.NOMINAL and 1 < c.distinct <= max_categories]
+
+
+def filter_candidates(table: TableProfile, roles: dict[str, Role], max_categories: int = 12) -> list[str]:
+    """Champs filtrables : catégories (liste à cocher) et champs numériques (curseur)."""
+    nominal = nominal_fields(table, roles, max_categories)
+    numeric = [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES and c.distinct > 1]
+    return [*nominal, *numeric]
+
+
+def chart_categories(table: TableProfile, roles: dict[str, Role], max_categories: int = 30) -> list[str]:
+    """Champs utilisables comme catégories ou classes d'un graphique (classes d'âge, régions...)."""
+    return [c.name for c in table.columns
+            if roles.get(c.name) not in NUMERIC_ROLES and 1 < c.distinct <= max_categories]
+
+
+def temporal_fields(table: TableProfile, roles: dict[str, Role]) -> list[str]:
+    """Champs de dates : axe d'une série temporelle, filtre temporel."""
+    return [c.name for c in table.columns if roles.get(c.name) == Role.TEMPORAL]
+
+
+def numeric_fields(table: TableProfile, roles: dict[str, Role]) -> list[str]:
+    return [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES]
+
+
+def effective_role(roles: dict[str, Role], variable: str, denominator: str | None) -> Role:
+    return Role.RATE if denominator else roles[variable]
+
+
+def recommendations(table: TableProfile, roles: dict[str, Role], geometry: Geometry,
+                    variable: str, denominator: str | None = None) -> list[Recommendation]:
+    profile = next(c for c in table.columns if c.name == variable)
+    return recommend(profile, effective_role(roles, variable, denominator), geometry,
+                     denominator=denominator)
+
+
+def usable_templates(items: list[Recommendation]) -> list[str]:
+    return [r.template for r in items if r.verdict != IMPOSSIBLE]
+
+
+def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dict[str, Role],
+                    confirmed: set[str], choice: MapChoice, *, filter_field: str | None = None,
+                    chart_category: str | None = None,
+                    filter_fields: list[str] | None = None,
+                    cleaning: Cleaning | None = None, layout: str = "single",
+                    page_titles: dict[str, str] | None = None,
+                    cards: list[Indicator] | None = None,
+                    charts: list[dict] | None = None,
+                    labels: dict[str, str] | None = None) -> Dashboard:
+    variable, denominator = choice.variable, choice.denominator
+    if choice.template in (NO_MAP, QGIS_STYLE, "pie", "bars", "dots", "colored_symbols"):
+        denominator = None
+    shown = list(cards) if cards is not None else default_cards(table, roles, variable, denominator, labels)
+    indicators = list(shown)
+    if denominator and choice.template != NO_MAP:     # indicateur de la carte, distinct des cartes
+        indicators.append(Indicator("map-ratio", f"{variable} / {denominator}", "ratio",
+                                    numerator=variable, denominator=denominator))
+
+    if choice.template == QGIS_STYLE:           # classes et couleurs : celles de la couche
+        spec = MapSpec(QGIS_STYLE, field=variable or None)
+    elif choice.template in THEMATIC_TEMPLATES:
+        spec = MapSpec(choice.template, classification=choice.classification, classes=choice.classes,
+                       palette="sequential")
+        if choice.template not in ("pie", "bars"):
+            spec.field = variable
+            if denominator:
+                spec.indicator, spec.field = "map-ratio", None
+        if choice.template in ("colored_symbols", "bivariate"):
+            spec.color, spec.color_denominator = choice.color, choice.color_denominator or None
+        if choice.template in ("pie", "bars"):
+            spec.series = list(choice.series or [])
+            spec.fixed_size = choice.fixed_size and choice.template == "pie"
+        if choice.template == "dots":
+            spec.dot_value = choice.dot_value
+    elif choice.template == NO_MAP or not variable:
+        spec = None
+    elif roles[variable] is Role.NOMINAL:
+        spec = MapSpec("categorical", field=variable, palette="qualitative")
+    else:
+        spec = MapSpec(choice.template, classification=choice.classification,
+                       classes=choice.classes, palette=choice.palette or "sequential",
+                       thresholds=choice.thresholds)
+        if denominator:
+            spec.indicator = "map-ratio"
+        else:
+            spec.field = variable
+        if choice.template != "choropleth":
+            spec.classification = spec.classes = spec.thresholds = None
+
+    label = next((c.name for c in table.columns if roles.get(c.name) is Role.NAME), None)
+    table_fields = [f for f in (label, variable, denominator) if f]
+    if spec is not None and spec.template in THEMATIC_TEMPLATES:
+        extra = [spec.color, spec.color_denominator, *(spec.series or [])]
+        table_fields = [f for f in (label, spec.field or (variable if denominator else None),
+                                    denominator, *extra) if f]
+        table_fields = list(dict.fromkeys(table_fields))
+    chart_pool = [c for c in shown if c.type != "count"] or shown
+    if charts is not None:                   # graphiques définis dans l'éditeur
+        chart_category = None
+    if chart_category and not chart_pool or any(
+            c.get("kind", "bar") == "bar" and c.get("indicator") == "n" for c in charts or ()):
+        if not any(i.id == "n" for i in indicators):
+            indicators.append(Indicator("n", "Entités", "count"))
+    chart_indicator = chart_pool[0].id if chart_pool else "n"
+    dashboard = territorial_dashboard(
+        title, Source("s1", layer_name), spec, indicators, filter_field=filter_field,
+        filter_fields=filter_fields or (),
+        chart_category=chart_category, chart_indicator=chart_indicator if chart_category else None,
+        table_fields=table_fields, layout=layout, page_titles=page_titles,
+        cards=[c.id for c in shown], charts=charts or ())
+    if cleaning is not None:
+        dashboard.missing_values = list(cleaning.missing_values)
+        dashboard.numeric_text = list(cleaning.numeric_text)
+        dashboard.missing_texts = list(cleaning.missing_texts)
+        dashboard.humanize = list(cleaning.humanize)
+    labels = labels or {}
+    dashboard.fields = [FieldSpec("s1", name, role, None, name in confirmed, labels.get(name, ""))
+                        for name, role in roles.items()]
+    return dashboard
+
+
+def parse_thresholds(text: str) -> tuple[list[float] | None, str]:
+    """Seuils saisis à la main : « 10 ; 20,5 ; 30 » (point-virgule ou espace entre les seuils, virgule
+    ou point décimal). Renvoie (seuils, problème) ; les seuils séparent les classes, du plus petit au plus
+    grand, et le minimum et le maximum des données ferment la première et la dernière classe."""
+    parts = [p for p in text.replace(";", " ").split() if p]
+    if not parts:
+        return None, "Saisissez au moins un seuil (par exemple « 10 ; 20 ; 30 »)."
+    values = []
+    for part in parts:
+        try:
+            value = float(part.replace(",", "."))
+        except ValueError:
+            return None, f"Seuil illisible : « {part} »."
+        if value != value or value in (float("inf"), float("-inf")):
+            return None, f"Seuil illisible : « {part} »."
+        values.append(value)
+    if values != sorted(set(values)):
+        return None, "Les seuils doivent être strictement croissants."
+    if len(values) > 8:
+        return None, "Huit seuils au plus (neuf classes)."
+    return values, ""
+
+
+def format_thresholds(values: list[float] | None) -> str:
+    return " ; ".join(f"{v:g}".replace(".", ",") for v in values or [])
+
+
+ABOUT_PAGE, ABOUT_TEXT, ABOUT_FACTS = "about", "about-text", "about-facts"
+DECOR_TYPES = ("text", "image", "filter", "table", "group", "map")   # posés dans la Mise en page
+
+
+def add_about(dashboard: Dashboard, text: str, title: str = ABOUT_TITLE, facts: str = "") -> None:
+    """Onglet d'accueil, placé en premier : informations clés puis texte mis en forme."""
+    from .decor import MAX_TEXT
+    from .model import Component, Frame, Page
+    text, facts = text.strip(), facts.strip()
+    if not text and not facts:
+        return
+    components, frames, y = [], {}, 0
+    lines = [ln for ln in facts.splitlines() if ln.strip()]
+    if lines:
+        dashboard.components.append(Component(
+            ABOUT_FACTS, "text", {"style": "facts", "text": facts[:MAX_TEXT], "align": "left"}))
+        components.append(ABOUT_FACTS)
+        frames[ABOUT_FACTS] = Frame(0, 0, 12, 2 * (-(-len(lines) // 4)))
+        y = frames[ABOUT_FACTS].h
+    if text:
+        dashboard.components.append(Component(
+            ABOUT_TEXT, "text", {"style": "markdown", "text": text[:MAX_TEXT], "align": "left"}))
+        components.append(ABOUT_TEXT)
+        frames[ABOUT_TEXT] = Frame(0, y, 12, 10)
+    page = Page(ABOUT_PAGE, title.strip() or ABOUT_TITLE, components, frames)
+    dashboard.pages.insert(0, page)

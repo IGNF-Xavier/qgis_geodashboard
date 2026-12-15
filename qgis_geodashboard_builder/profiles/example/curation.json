@@ -1,0 +1,25 @@
+{
+  "title": "Freedonie : population et travail (exemple)",
+  "intro": "Exemple fictif livré avec GeoDashboard Builder : six districts, une table nationale de population et une table du marché du travail sur deux années. Les chiffres sont inventés.",
+  "words": {
+    "Demography": "Démographie",
+    "Labour": "Travail",
+    "Districts": "Districts",
+    "Country": "Pays"
+  },
+  "tabs": [
+    {"title": "Population", "layers": ["Demography"]},
+    {"title": "Travail et économie", "layers": ["Labour"]}
+  ],
+  "limits": ["Données fictives : ne pas citer."],
+  "maxChartsPerPage": 10,
+  "mainCharts": 4,
+  "charts": [
+    {"title": "Taux de chômage", "match": ["unemployment rate"], "layers": ["Labour"]}
+  ],
+  "cards": [
+    {"match": ["^Gross domestic product"], "layers": ["Labour"], "page": "Travail et économie"},
+    {"match": ["^Total population", "^Urban population", "^Rural population"], "layers": ["Demography Country"]}
+  ],
+  "map": {"size": "^Population totale$", "color": "^Taux de chômage"}
+}

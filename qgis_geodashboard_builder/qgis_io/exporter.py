@@ -1,0 +1,279 @@
+"""Export d'un dashboard : lit la couche (sans la modifier), classe, écrit le dossier HTML."""
+
+from __future__ import annotations
+
+import datetime
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from qgis.core import Qgis, QgsTask, QgsVectorLayer
+
+from ..core import config
+from ..core.classification import ClassificationResult
+from ..core.cleaning import Cleaning, apply_cleaning
+from ..core.decor import image_problem
+from ..core.issues import errors
+from ..core.maps import MAIN_MAP
+from ..core.model import Dashboard, Geometry
+from ..core.rules import DEFAULT_RULES
+from ..core.templates import required_fields
+from ..core.thematic import ANCHORED, THEMATIC_TEMPLATES, geometry_points
+from ..exporters.html_folder import write_export
+from ..exporters.manifest import (
+    ExportCancelled,
+    ExportError,
+    build_payload,
+    classification_needs,
+    distinct_citations,
+)
+from ..exporters.verify import verify_export
+from ..exporters.zip_export import zip_folder
+from .classification import classify_values
+from .geometry_export import (
+    DEFAULT_TOLERANCE_RATIO,
+    GeometryExportError,
+    GeometryResult,
+    anchor_points,
+    prepare_geometries,
+)
+from .layer_reader import (
+    check_layer,
+    describe_layer,
+    feature_source,
+    read_features_from,
+    volume_message,
+)
+from .layer_style import read_layer_style
+
+FAILURES = (ExportError, FileExistsError, GeometryExportError, ValueError, OSError)
+
+
+@dataclass(frozen=True)
+class ExportReport:
+    target: Path
+    count: int
+    fields: tuple[str, ...]
+    size_bytes: int
+    simplified: bool
+    warnings: tuple[str, ...] = field(default=())
+    zip_path: Path | None = None
+
+
+class ExportJob:
+    """Un export en deux temps. Le constructeur travaille dans le fil principal (contrôles, source des
+    entités, système de coordonnées) ; `run` ne touche plus à la couche et peut tourner dans un fil de
+    travail. Rien n'est écrit avant la dernière étape : une annulation ne laisse aucun fichier."""
+
+    def __init__(self, dashboard: Dashboard, layer: QgsVectorLayer, target: str | Path, *,
+                 tolerance_ratio: float = DEFAULT_TOLERANCE_RATIO, make_zip: bool = False,
+                 tables: Mapping[str, QgsVectorLayer] | None = None) -> None:
+        problems = errors(config.validate(config.to_dict(dashboard)))
+        if problems:
+            raise ExportError("; ".join(f"{p.where}: {p.message}" for p in problems))
+        info = describe_layer(layer)
+        blocking = errors(check_layer(info))
+        if blocking:
+            raise ExportError("; ".join(p.message for p in blocking))
+        if dashboard.map is not None and info.geometry is None:
+            raise ExportError("une carte demande une couche avec géométrie : choisissez « Pas de carte »")
+        self.target = Path(target)
+        if self.target.exists() and (not self.target.is_dir() or any(self.target.iterdir())):
+            raise FileExistsError(f"le dossier {self.target} existe et n'est pas vide")
+        names = required_fields(dashboard)
+        unknown = [n for n in names if info.field(n) is None]
+        if unknown:
+            raise ExportError(f"champ(s) absent(s) de la couche : {', '.join(unknown)}")
+        citation_field = dashboard.sources[0].citation_field
+        if citation_field and info.field(citation_field) is None:
+            raise ExportError(f"champ de citation absent de la couche : {citation_field}")
+        self.style = None
+        if dashboard.map is not None and dashboard.map.template == "qgis":
+            try:
+                self.style = read_layer_style(layer)          # dans le fil principal
+            except ValueError as error:
+                raise ExportError(f"style de la couche : {error}") from error
+        self.dashboard = dashboard
+        self.info = info
+        self.names = names
+        self.citation_field = citation_field
+        self.extra = [citation_field] if citation_field and citation_field not in names else []
+        self.tolerance_ratio = tolerance_ratio
+        self.make_zip = make_zip
+        self.total = int(layer.featureCount())
+        self.fields = layer.fields()
+        self.crs = layer.crs()
+        self.source = feature_source(layer)
+        for component in dashboard.components:
+            if component.type == "image":
+                problem = image_problem(component.options.get("file", ""))
+                if problem:
+                    raise ExportError(f"image : {problem}")
+        self.tables = []                     # (identifiant, nom, source des entités, champs, nombre)
+        for source in dashboard.sources[1:]:
+            table = (tables or {}).get(source.id)
+            if table is None or not table.isValid():
+                raise ExportError(f"table complémentaire « {source.layer_name} » introuvable")
+            wanted = required_fields(dashboard, source.id)
+            absent = [n for n in wanted if table.fields().indexOf(n) < 0]
+            if absent:
+                raise ExportError(f"table « {source.layer_name} » : champ(s) absent(s) : {', '.join(absent)}")
+            self.tables.append((source.id, source.layer_name, feature_source(table), table.fields(), wanted,
+                                int(table.featureCount())))
+
+    def run(self, is_canceled: Callable[[], bool] = lambda: False,
+            progress: Callable[[int], None] | None = None) -> ExportReport:
+        """Lève ExportError, ExportCancelled ou une erreur de géométrie."""
+        dashboard, info = self.dashboard, self.info
+
+        def report(percent: float) -> None:
+            if progress:
+                progress(int(percent))
+
+        columns, geometries = read_features_from(
+            self.source, self.fields, self.names + self.extra, self.total, is_canceled,
+            lambda p: report(p * 0.3), with_geometry=dashboard.map is not None)
+        citations = distinct_citations(columns[self.citation_field]) if self.citation_field else []
+        cleaning = Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
+                            tuple(dashboard.missing_texts), tuple(dashboard.humanize))
+        tables = {}
+        for sid, _name, source, fields, wanted, total in self.tables:
+            read, _ = read_features_from(source, fields, wanted, total, is_canceled, with_geometry=False)
+            tables[sid], _report = apply_cleaning(read, cleaning)
+        columns = {k: v for k, v in columns.items() if k not in self.extra}
+        columns, cleaning_report = apply_cleaning(
+            columns, Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
+                              tuple(dashboard.missing_texts), tuple(dashboard.humanize)))
+        report(32)
+        if is_canceled():
+            raise ExportCancelled()
+
+        spec = dashboard.map
+        results = classify_maps(dashboard, columns, self.style)
+        classification: ClassificationResult | None = results.get(MAIN_MAP)
+
+        as_points = (spec is not None and spec.template == "proportional_symbols"
+                     and info.geometry is Geometry.POLYGON)
+        if spec is None:             # sans carte : aucune géométrie ne quitte le poste
+            rows = len(next(iter(columns.values()))) if columns else self.total
+            geometry_result = GeometryResult("[]", rows, 0, 0, 0, False)
+        else:
+            geometry_result = prepare_geometries(
+                geometries, self.crs, as_points=as_points, tolerance_ratio=self.tolerance_ratio,
+                is_canceled=is_canceled, progress=lambda p: report(32 + p * 0.55))
+        payload = build_payload(
+            dashboard, columns, geometry_result.count, classification,
+            environment={"generatedAt": datetime.date.today().isoformat(),
+                         "qgis": Qgis.version().split("-")[0]},
+            citations=citations, tables=tables, style=self.style, own=results)
+        main_block = payload["dashboard"]["map"]
+        if main_block and main_block["template"] in ANCHORED:       # où poser chaque symbole
+            main_block["anchors"] = anchor_points(geometries, self.crs)
+        if main_block and main_block["template"] == "dots":
+            shapes = json.loads(geometry_result.json_text)
+            main_block["points"] = [geometry_points(shape, count, i)
+                                    for i, (shape, count) in enumerate(zip(shapes, main_block["dots"],
+                                                                          strict=True))]
+        if is_canceled():
+            raise ExportCancelled()
+        report(90)
+        target = self.target
+        written = write_export(target, payload, geometry_result.json_text)      # point de non-retour
+        findings = verify_export(target)
+        blocking = errors(findings)
+        if blocking:
+            _remove_written(target, written)
+            raise ExportError("contrôle de l'export en échec : "
+                              + "; ".join(f"{p.where}: {p.message}" for p in blocking))
+        warnings = ([f"{p.where}: {p.message}" for p in findings] + cleaning_report.messages()
+                    + list(geometry_result.warnings) + volume_warnings(geometry_result))
+        zip_path = zip_folder(target) if self.make_zip else None
+        if classification is not None:
+            warnings += classification.warnings
+        report(100)
+        return ExportReport(target, geometry_result.count, tuple(payload["attributes"]),
+                            sum(p.stat().st_size for p in written), geometry_result.simplified,
+                            tuple(warnings), zip_path)
+
+
+def export_dashboard(dashboard: Dashboard, layer: QgsVectorLayer, target: str | Path, *,
+                     tolerance_ratio: float = DEFAULT_TOLERANCE_RATIO,
+                     make_zip: bool = False,
+                     tables: Mapping[str, QgsVectorLayer] | None = None) -> ExportReport:
+    """Écrit le dossier `target` (vide ou absent). Lève ExportError ou FileExistsError."""
+    return ExportJob(dashboard, layer, target, tolerance_ratio=tolerance_ratio,
+                     make_zip=make_zip, tables=tables).run()
+
+
+class ExportTask(QgsTask):
+    """Export en arrière-plan. `on_done(report)` et `on_error(message)` sont appelés dans le fil
+    principal ; `on_cancel()` aussi, sans qu'aucun fichier n'ait été écrit."""
+
+    def __init__(self, job: ExportJob, on_done: Callable[[ExportReport], None] | None = None,
+                 on_error: Callable[[str], None] | None = None,
+                 on_cancel: Callable[[], None] | None = None) -> None:
+        super().__init__("Export du dashboard", QgsTask.Flag.CanCancel)
+        self._job = job
+        self._on_done, self._on_error, self._on_cancel = on_done, on_error, on_cancel
+        self.report: ExportReport | None = None
+        self.error: str | None = None
+
+    def run(self) -> bool:
+        try:
+            self.report = self._job.run(self.isCanceled, lambda percent: self.setProgress(percent))
+        except ExportCancelled:
+            return False
+        except Exception as error:  # noqa: BLE001 - une tâche ne doit jamais lever
+            self.error = str(error) if isinstance(error, FAILURES) else f"{type(error).__name__}: {error}"
+            return False
+        return True
+
+    def finished(self, result: bool) -> None:
+        if result and self.report is not None:
+            if self._on_done:
+                self._on_done(self.report)
+        elif self.error:
+            if self._on_error:
+                self._on_error(self.error)
+        elif self._on_cancel:
+            self._on_cancel()
+
+
+def classify_maps(dashboard: Dashboard, columns: Mapping, style=None) -> dict[str, ClassificationResult]:
+    """Classes calculées par QGIS pour chaque carte qui en a besoin."""
+    spec = dashboard.map
+    if spec is None:
+        return {}
+    main = spec.template == "choropleth"
+    method, classes = (spec.classification, spec.classes) if main else (None, None)
+    if spec.template in THEMATIC_TEMPLATES:         # bivarié : trois classes ; taux des cercles : au choix
+        method = spec.classification
+        classes = 3 if spec.template == "bivariate" else spec.classes
+    return {key: classify_values(values, method or "quantile", classes or 5,
+                                 spec.thresholds if main else None)
+            for key, values in classification_needs(dashboard, columns, style).items()
+            if any(v is not None for v in values)}
+
+
+def volume_warnings(result) -> list[str]:
+    """Avertit quand le dossier risque d'être lent : trop d'entités ou de sommets exportés."""
+    notes = []
+    if result.count > DEFAULT_RULES.max_entities:
+        notes.append(volume_message(result.count))
+    if result.vertices > DEFAULT_RULES.max_vertices:
+        notes.append(f"{result.vertices:,} sommets exportés".replace(",", " ")
+                     + f" : au-delà de {DEFAULT_RULES.max_vertices:,}".replace(",", " ")
+                     + ", la carte peut être lente ; réduisez la couche (sélection, emprise)")
+    return notes
+
+
+def _remove_written(target: Path, written: list[Path]) -> None:
+    """Retire ce que cet export vient d'écrire, rien d'autre : le dossier était vide ou absent."""
+    for path in written:
+        path.unlink(missing_ok=True)
+    for folder in sorted({p.parent for p in written}, key=lambda p: len(p.parts), reverse=True):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass

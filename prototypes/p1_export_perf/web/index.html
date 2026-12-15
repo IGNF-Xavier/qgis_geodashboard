@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype P1 (données synthétiques)</title>
+<link rel="stylesheet" href="assets/vendor/leaflet.css">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header>
+  <strong>Prototype P1 — données synthétiques</strong>
+  <label>Zone <select id="zone"><option value="">Toutes</option></select></label>
+  <button id="reset" type="button">Réinitialiser</button>
+  <span id="status">Chargement…</span>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <div class="cards">
+      <div><span>Communes</span><b id="kpi-count"></b></div>
+      <div><span>Population</span><b id="kpi-pop"></b></div>
+      <div><span>Densité (hab./km²)</span><b id="kpi-density"></b></div>
+    </div>
+    <h2>Population par zone</h2>
+    <div id="chart"></div>
+    <h2>Tableau (100 premières lignes)</h2>
+    <table>
+      <thead><tr><th>Nom</th><th>Zone</th><th>Population</th><th>Densité</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </aside>
+</main>
+<script>window.GD = {};</script>
+<script src="assets/vendor/leaflet.js"></script>
+<script src="data/dashboard.js"></script>
+<script src="data/attributes.js"></script>
+<script src="data/geometry.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

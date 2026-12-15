@@ -1,0 +1,15 @@
+Exemple fictif de GeoDashboard Builder (pays imaginaire « Freedonie », chiffres inventés)
+
+donnees_exemple.gpkg      4 couches au modèle du profil `example-statistics` : districts (avec géométrie),
+                          démographie nationale, marché du travail 2019 et 2024
+curation.json             titres, onglets, graphiques, cartes d'indicateurs et choix de la carte
+curation_libelles.csv     traductions françaises des libellés (texte d'origine ; traduction)
+
+Pour l'essayer :
+1. Ajoutez les 4 couches de donnees_exemple.gpkg au projet QGIS.
+2. Menu GeoDashboard Builder > « Proposer un dashboard à partir de couches statistiques… ».
+3. Choisissez un dossier de sortie VIDE : copiez-y d'abord curation.json et curation_libelles.csv, ils sont
+   repris automatiquement. L'assistant s'ouvre sur la proposition ; modifiez-la puis exportez.
+
+Pour faire la même chose avec vos données : copiez le profil d'exemple, adaptez-le, puis déposez vos fichiers
+avec « Déposer des fichiers de profil, curation ou traductions… » (voir docs/profils.md).

@@ -1,0 +1,304 @@
+"""Profilage de colonnes : type, distribution, rôle proposé, diagnostic de qualité.
+
+Le profileur ne reçoit que des valeurs Python. Il ne devine jamais une unité et ne
+décide jamais seul : tout rôle incertain est marqué « à confirmer ».
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import statistics
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import Enum
+
+from .issues import ERROR, INFO, WARNING, Issue
+from .model import Role
+
+
+class Kind(str, Enum):
+    NUMERIC = "numeric"
+    TEXT = "text"
+    DATE = "date"
+    BOOLEAN = "boolean"
+    EMPTY = "empty"
+
+
+@dataclass(frozen=True)
+class ColumnProfile:
+    name: str
+    kind: Kind
+    count: int                      # lignes, valeurs manquantes comprises
+    nulls: int
+    distinct: int
+    minimum: float | None = None
+    maximum: float | None = None
+    q1: float | None = None
+    median: float | None = None
+    q3: float | None = None
+    outliers: int = 0
+    all_integers: bool = False
+    sequential: bool = False        # entiers distincts formant une suite continue
+    leading_zero_codes: bool = False
+    mixed_types: bool = False
+    non_finite: int = 0
+    top_values: tuple[tuple[object, int], ...] = ()
+
+    @property
+    def non_null(self) -> int:
+        return self.count - self.nulls
+
+    @property
+    def null_share(self) -> float:
+        return self.nulls / self.count if self.count else 0.0
+
+
+@dataclass(frozen=True)
+class RoleProposal:
+    role: Role
+    confidence: str                 # "high", "medium", "low"
+    reasons: tuple[str, ...] = ()
+
+    @property
+    def needs_confirmation(self) -> bool:
+        return self.confidence != "high" or self.role is Role.UNKNOWN
+
+
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
+
+_ID_HINTS = {"id", "fid", "gid", "oid", "objectid", "uuid", "pk", "identifiant"}
+_CODE_HINTS = {"code", "cod", "insee", "iso", "siren", "siret"}
+_NAME_HINTS = {"nom", "name", "libelle", "lib", "label", "intitule", "title"}
+_RATE_HINTS = {"taux", "pct", "pourcent", "pourcentage", "part", "ratio", "densite", "density",
+               "rate", "percent"}
+_COUNT_HINTS = {"pop", "population", "nb", "nbre", "nombre", "effectif", "count", "total",
+                "habitants", "hab", "menages"}
+
+
+def _tokens(name: str) -> set[str]:
+    # « CODE_COM », « codeCom », « nom-commune » -> {"code", "com"}, {"code", "com"}, ...
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    return {t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t}
+
+
+def _is_missing(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, float) and math.isnan(value):
+        return True
+    return isinstance(value, str) and value.strip() == ""
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def profile_column(name: str, values: Sequence[object]) -> ColumnProfile:
+    """Décrit une colonne. Une chaîne vide ou NaN compte comme valeur manquante."""
+    present = [v for v in values if not _is_missing(v)]
+    count, nulls = len(values), len(values) - len(present)
+    if not present:
+        return ColumnProfile(name, Kind.EMPTY, count, nulls, 0)
+
+    non_finite = sum(1 for v in present if isinstance(v, float) and math.isinf(v))
+    if non_finite:
+        present = [v for v in present if not (isinstance(v, float) and math.isinf(v))]
+
+    kinds = {_kind_of(v) for v in present}
+    mixed = len(kinds) > 1
+    if mixed:
+        kind = Kind.TEXT
+    elif not kinds:
+        return ColumnProfile(name, Kind.EMPTY, count, nulls + non_finite, 0, non_finite=non_finite)
+    else:
+        kind = next(iter(kinds))
+    if kind is Kind.TEXT and not mixed and all(_ISO_DATE.match(str(v).strip()) for v in present):
+        kind = Kind.DATE
+
+    distinct_values = set(map(_hashable, present))
+    top: tuple[tuple[object, int], ...] = ()
+    if kind in (Kind.TEXT, Kind.BOOLEAN):
+        top = tuple(Counter(map(_hashable, present)).most_common(5))
+
+    leading_zero = False
+    if kind is Kind.TEXT:
+        digits = [str(v) for v in present if str(v).isdigit()]
+        leading_zero = bool(digits) and len(digits) >= len(present) * 0.5 and any(
+            len(d) > 1 and d.startswith("0") for d in digits)
+
+    stats: dict = {}
+    all_integers = sequential = False
+    if kind is Kind.NUMERIC and not mixed:
+        numbers = sorted(float(v) for v in present)
+        stats = {"minimum": numbers[0], "maximum": numbers[-1]}
+        all_integers = all(n.is_integer() for n in numbers)
+        if len(numbers) >= 2:
+            q1, median, q3 = statistics.quantiles(numbers, n=4, method="inclusive")
+            stats.update(q1=q1, median=median, q3=q3)
+            spread = q3 - q1
+            if spread > 0:
+                low, high = q1 - 1.5 * spread, q3 + 1.5 * spread
+                stats["outliers"] = sum(1 for n in numbers if n < low or n > high)
+        else:
+            stats.update(q1=numbers[0], median=numbers[0], q3=numbers[0])
+        sequential = (all_integers and len(distinct_values) == len(numbers)
+                      and numbers[-1] - numbers[0] + 1 == len(numbers))
+
+    return ColumnProfile(
+        name=name, kind=kind, count=count, nulls=nulls + non_finite,
+        distinct=len(distinct_values), all_integers=all_integers, sequential=sequential,
+        leading_zero_codes=leading_zero, mixed_types=mixed, non_finite=non_finite,
+        top_values=top, **stats)
+
+
+def _kind_of(value: object) -> Kind:
+    if isinstance(value, bool):
+        return Kind.BOOLEAN
+    if _is_number(value):
+        return Kind.NUMERIC
+    if isinstance(value, (date, datetime)):
+        return Kind.DATE
+    return Kind.TEXT
+
+
+def _hashable(value: object) -> object:
+    return value if isinstance(value, (str, int, float, bool, date, datetime)) else str(value)
+
+
+# --------------------------------------------------------------------- rôles
+
+
+def propose_role(profile: ColumnProfile) -> RoleProposal:
+    """Propose un rôle avec ses raisons. Jamais d'unité, jamais de certitude abusive."""
+    tokens = _tokens(profile.name)
+    has_id, has_code = bool(tokens & _ID_HINTS), bool(tokens & _CODE_HINTS)
+    has_name, has_rate = bool(tokens & _NAME_HINTS), bool(tokens & _RATE_HINTS)
+    has_count = bool(tokens & _COUNT_HINTS)
+
+    if profile.kind is Kind.EMPTY:
+        return RoleProposal(Role.UNKNOWN, "low", ("toutes les valeurs sont manquantes",))
+    if profile.kind is Kind.DATE:
+        return RoleProposal(Role.TEMPORAL, "high", ("dates reconnues",))
+    if profile.kind is Kind.BOOLEAN:
+        return RoleProposal(Role.NOMINAL, "high", ("valeurs vrai / faux",))
+    if profile.kind is Kind.NUMERIC:
+        return _numeric_role(profile, has_id, has_code, has_rate, has_count)
+    return _text_role(profile, has_id, has_code, has_name)
+
+
+def _numeric_role(p: ColumnProfile, has_id: bool, has_code: bool, has_rate: bool,
+                  has_count: bool) -> RoleProposal:
+    if has_id:
+        return RoleProposal(Role.IDENTIFIER, "high" if p.all_integers else "medium",
+                            ("le nom évoque un identifiant",))
+    if has_code:
+        return RoleProposal(Role.CODE, "high", ("le nom évoque un code",))
+    distinct_ints = p.all_integers and p.distinct == p.non_null
+    if distinct_ints and p.sequential and not has_count:
+        return RoleProposal(Role.IDENTIFIER, "medium",
+                            ("entiers distincts formant une suite continue",))
+    if has_rate:
+        return RoleProposal(Role.RATE, "medium", (
+            "le nom évoque un taux, une part ou une densité", "unité à renseigner"))
+    if has_count and p.all_integers and (p.minimum or 0) >= 0:
+        return RoleProposal(Role.COUNT, "medium", (
+            "le nom évoque un effectif", "entiers positifs ou nuls"))
+    if distinct_ints and p.non_null > 1:
+        return RoleProposal(Role.UNKNOWN, "low", (
+            "entiers tous distincts : identifiant ou effectif ?",))
+    if p.all_integers and p.distinct <= 7 and p.non_null >= 10 * p.distinct:
+        return RoleProposal(Role.NOMINAL, "low", (
+            "peu de valeurs entières répétées : catégories codées ?",))
+    if p.all_integers:
+        return RoleProposal(Role.MEASURE, "low", ("entiers sans indice sur leur nature",))
+    return RoleProposal(Role.MEASURE, "medium", ("valeurs décimales continues",))
+
+
+def _text_role(p: ColumnProfile, has_id: bool, has_code: bool, has_name: bool) -> RoleProposal:
+    share = p.distinct / p.non_null if p.non_null else 0.0
+    if p.leading_zero_codes:
+        return RoleProposal(Role.CODE, "high", ("chiffres avec zéros initiaux : code, pas nombre",))
+    if has_code:
+        return RoleProposal(Role.CODE, "high", ("le nom évoque un code",))
+    if has_id:
+        return RoleProposal(Role.IDENTIFIER, "high", ("le nom évoque un identifiant",))
+    if has_name:
+        return RoleProposal(Role.NAME, "high" if share >= 0.9 else "medium",
+                            ("le nom évoque un libellé",))
+    if p.distinct <= 20 and share <= 0.5:
+        return RoleProposal(Role.NOMINAL, "high", (f"{p.distinct} modalités répétées",))
+    if share >= 0.9:
+        return RoleProposal(Role.NAME, "low", ("texte presque unique : nom ou identifiant ?",))
+    return RoleProposal(Role.NOMINAL, "low", (f"{p.distinct} modalités nombreuses",))
+
+
+# ----------------------------------------------------------------- diagnostic
+
+
+@dataclass(frozen=True)
+class DiagnosticConfig:
+    null_warning_share: float = 0.2
+    outlier_info_share: float = 0.0
+
+
+DEFAULT_DIAGNOSTICS = DiagnosticConfig()
+
+
+def diagnose(profile: ColumnProfile, role: Role | None = None,
+             config: DiagnosticConfig = DEFAULT_DIAGNOSTICS) -> list[Issue]:
+    """Contrôles de qualité d'une colonne. Ne modifie rien."""
+    name, issues = profile.name, []
+
+    def add(code: str, severity: str, message: str) -> None:
+        issues.append(Issue(code, severity, message, name))
+
+    if profile.kind is Kind.EMPTY:
+        add("all_missing", ERROR, "toutes les valeurs sont manquantes")
+        return issues
+    if profile.null_share > config.null_warning_share:
+        add("many_missing", WARNING,
+            f"{profile.null_share:.0%} de valeurs manquantes ({profile.nulls} sur {profile.count})")
+    elif profile.nulls:
+        add("some_missing", INFO, f"{profile.nulls} valeur(s) manquante(s)")
+    if profile.mixed_types:
+        add("mixed_types", WARNING, "types de valeurs mélangés : traité comme du texte")
+    if profile.non_finite:
+        add("non_finite", WARNING, f"{profile.non_finite} valeur(s) infinie(s), traitées comme manquantes")
+    if profile.distinct == 1 and profile.non_null > 1:
+        add("constant", INFO, "colonne constante")
+    if role is Role.IDENTIFIER and profile.distinct < profile.non_null:
+        add("duplicate_identifier", ERROR,
+            f"{profile.non_null - profile.distinct} doublon(s) dans un identifiant")
+    if role is Role.COUNT and profile.minimum is not None and profile.minimum < 0:
+        add("negative_count", WARNING, "valeurs négatives dans un effectif")
+    if role is Role.RATE and profile.minimum is not None and profile.minimum < 0:
+        add("negative_rate", WARNING, "valeurs négatives dans un taux")
+    if profile.outliers and profile.non_null and (
+            profile.outliers / profile.non_null > config.outlier_info_share):
+        add("outliers", INFO, f"{profile.outliers} valeur(s) extrême(s) (règle de l'écart interquartile)")
+    return issues
+
+
+@dataclass
+class TableProfile:
+    columns: list[ColumnProfile] = field(default_factory=list)
+    roles: dict[str, RoleProposal] = field(default_factory=dict)
+    issues: list[Issue] = field(default_factory=list)
+
+
+def profile_table(columns: dict[str, Sequence[object]],
+                  confirmed_roles: dict[str, Role] | None = None) -> TableProfile:
+    """Profil de toutes les colonnes. Un rôle confirmé par l'utilisateur prime."""
+    result, confirmed = TableProfile(), confirmed_roles or {}
+    for name, values in columns.items():
+        column = profile_column(name, values)
+        proposal = propose_role(column)
+        role = confirmed.get(name, proposal.role)
+        result.columns.append(column)
+        result.roles[name] = (RoleProposal(role, "high", ("confirmé par l'utilisateur",))
+                              if name in confirmed else proposal)
+        result.issues.extend(diagnose(column, role))
+    return result

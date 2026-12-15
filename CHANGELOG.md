@@ -1,0 +1,269 @@
+# Journal des modifications
+
+## 0.20.0 — version de test (non publiée)
+
+- Dépôt guidé des fichiers de profil, de curation et de traductions : menu « Déposer des fichiers… »
+  (reconnaissance par le contenu, validation, copie au bon endroit, sauvegarde `.bak`, profils pris en compte
+  sans redémarrer QGIS), « Copier le jeu d'exemple (données fictives)… » (couches, profil, curation et
+  traductions d'un pays imaginaire, `tools/make_example.py`), « Copier le profil d'exemple… » et « Ouvrir le dossier des profils et curations ».
+
+- Les entrées « statistiques » prennent les couches reconnues de la sélection, ou de tout le projet si aucune
+  n'est reconnue dans la sélection (une couche sélectionnée par hasard ne bloque plus la proposition).
+
+## 0.19.0 — version de test (non publiée)
+
+- Modèles de données décrits par des fichiers : les profils (JSON), la curation par pays et la table de
+  traductions, sont intégrés au plugin. Un profil d'exemple (champs
+  fictifs) est livré ; tout modèle propre à une organisation se dépose dans
+  `<profil QGIS>/geodashboard/profiles/` (voir `docs/profils.md`) et n'est jamais dans le plugin.
+- Menu « Normaliser des couches statistiques… » et « Proposer un dashboard à partir de couches
+  statistiques… » : lecture d'emplacements numérotés ou de colonnes, onglets par thème, comparaison d'années,
+  cartes d'indicateurs et traductions par curation.
+
+## 0.18.0 — version de test (non publiée)
+
+- Libellés des champs : l'étape « Champs et nettoyage » affiche l'alias que la couche donne à chaque champ et
+  permet de saisir un libellé (en français, par exemple). Il remplace le nom du champ dans l'éditeur, le titre
+  et la légende de la carte, les cartes d'indicateurs proposées, les graphiques, les filtres et les en-têtes
+  des tableaux de l'export, y compris dans le CSV. Il est enregistré avec le dashboard (clé facultative
+  `label` de `fields`) et retrouvé à la reprise ; une configuration sans libellé reste valide.
+
+## 0.17.1 — version de test (non publiée)
+
+- Aide : poignée verticale « Aide » sur le bord droit de l'éditeur pour déplier ou replier le volet d'un clic ;
+  le volet est ouvert par défaut la première fois.
+- Application d'un modèle : les graphiques restants gardent leur onglet et leur cadre (ils étaient renumérotés
+  quand d'autres disparaissaient, donc parfois placés dans le mauvais onglet) ; un onglet que le modèle laisse
+  vide est retiré et signalé dans le rapport.
+
+## 0.17.0 — version de test (non publiée)
+
+- Aide intégrée : volet « Aide » à droite de l'éditeur (touche F1), qui affiche le chapitre du guide de la
+  section ouverte, avec sommaire et recherche ; entrée « Aide de GeoDashboard Builder » dans le menu du plugin.
+  Le guide est livré avec le plugin (`help/guide.md`) et mis à jour.
+- Catalogue d'indicateurs : cartes toutes prêtes proposées d'après les champs (totaux, moyennes, médianes,
+  extrêmes, densités, parts, évolutions entre deux années) et catalogue personnel (`catalogue.json` du profil).
+- Bibliothèque de modèles : enregistrer un dashboard comme modèle nommé et décrit, parcourir, appliquer et
+  supprimer ; dossier modifiable pour un partage d'équipe.
+
+## 0.16.0 — version de test (non publiée)
+
+- Graphiques redessinés à la taille réelle de leur tuile : « Agrandir » les refait en grand, les textes restent lisibles.
+- Échelles graduées (1, 2, 5 × 10ⁿ) sur le nuage de points, l'histogramme, la boîte à moustaches et le rang-taille ;
+  les axes du nuage ne bougent plus quand on filtre (les entités écartées restent en gris, un point isolé est nommé).
+- Diagramme triangulaire : graduations sur les trois côtés, agrandi sur la zone occupée.
+- Boutons « SVG » et « PNG » sur chaque graphique.
+- Barres groupées : toutes les barres partent du même bord, pour comparer d'un coup d'œil.
+- Onglet d'accueil (anciennement « À propos ») : placé en premier, intitulé et texte au choix de l'auteur, bouton
+  « Pré-remplir d'après les métadonnées de la couche » ; la ligne de source sous le titre du dashboard disparaît
+  (la date d'export passe en pied de la page Sources) ; jusqu'à 120 lignes de sources.
+- Accueil : informations clés (« Libellé : valeur », une par ligne, affichées en cartes) et texte mis en forme
+  (# titres, **gras**, *italique*, listes, liens) ; ces deux styles existent aussi dans la Mise en page.
+- Page Sources : chaque table complémentaire porte ses propres sources (saisies dans l'assistant, sous la liste
+  des tables).
+- Barres groupées : valeurs négatives prises en compte (origine commune au milieu).
+- Jusqu'à 24 cartes de chiffres (8 auparavant) et 30 indicateurs.
+
+## 0.15.0 — version de test (non publiée)
+
+- « Enregistrer le dossier de travail… » : données complètes, style des couches, images et
+  configuration ; « Ouvrir un dashboard… » les recharge pour rejouer ou modifier le dashboard.
+- Jusqu'à 60 graphiques (6 auparavant) et 8 cartes à comparer (5 auparavant) ; les colonnes de tableau d'un dashboard repris sont gardées.
+
+## 0.14.0 — version de test (non publiée)
+
+- Cartes à comparer : chaque carte garde son zoom ; « Lier les vues » les déplace ensemble.
+- La sélection d'une entité sur la carte ne vaut plus que dans l'onglet de cette carte.
+
+## 0.13.0 — version de test (non publiée)
+
+- Flux d'une table origine, destination, valeur : diagramme de Sankey (`kind: sankey`) et matrice
+  origine-destination (`matrix`), 12 nœuds au plus de chaque côté.
+
+## 0.12.0 — version de test (non publiée)
+
+- Diagramme triangulaire (`kind: ternary`), courbe de Lorenz avec indice de Gini (`lorenz`),
+  rang-taille en échelles logarithmiques (`rank`).
+- Deux pyramides superposées : `split` et `splitValues`, ou `left2` et `right2`.
+
+## 0.11.0 — version de test (non publiée)
+
+- Cercles proportionnels colorés par un taux (`map.template = "colored_symbols"`, `color`,
+  `colorDenominator`).
+- Camemberts (proportionnels ou de taille fixe) et barres sur la carte (`pie`, `bars`, `series`,
+  `fixedSize`).
+- Densité de points (`dots`, `dotValue`) et aplats bivariés 3 × 3 (`bivariate`).
+
+## 0.10.0 — version de test (non publiée)
+
+- Histogramme (`kind: histogram`, `bins`) et boîtes à moustaches (`kind: box`, `category`,
+  `label`) d'un champ `x` ou d'un taux `x` / `denominator`, avec les valeurs extrêmes nommées.
+
+## 0.9.0 — version de test (non publiée)
+
+- Plusieurs cartes par onglet pour comparer (« Ajouter » > « Carte à comparer… ») : même échelle
+  que la carte principale ou échelle propre, déplacement et zoom communs, sélection commune,
+  filtres pouvant viser une seule carte, export SVG par carte. Format : composants `map`
+  supplémentaires (`field`, `denominator`, `shared`, `title`), 5 au plus.
+
+## 0.8.0 — version de test (non publiée)
+
+- Carte au « Style de la couche QGIS » : symbole unique, catégories, gradué et règles sont repris
+  (classes, libellés, couleurs, contours, taille des points), l'affectation des entités étant faite
+  par QGIS. Proposé en premier quand la couche est classée. Format : `map.template = "qgis"`.
+
+## 0.7.0 — version de test (non publiée)
+
+- Formats d'impression : A4, A3, A5 ou Lettre US, portrait ou paysage (section Export), appliqués
+  par le bouton « Imprimer » du dashboard. Format : `metadata.print` (`size`, `orientation`).
+- Groupement de tuiles : « Ajouter » > « Groupe (cadre titré)… », un cadre posé sous les tuiles ;
+  le déplacer emmène les tuiles posées dedans (annulable). Format : composant `group`
+  (`options.title`). Une tuile entièrement dans un groupe ne compte pas comme chevauchement.
+
+## 0.6.0 — version de test (non publiée)
+
+- Nuage de points : type de graphique `scatter` (`x`, `y`, `label` facultatif), un point par
+  entité, 5 000 au plus.
+- Série temporelle : type de graphique `time` (`date`, `indicator`, `period` : year, month, day),
+  une valeur par période dans l'ordre du temps, dessinée en courbe.
+- Filtre temporel : un filtre sur un champ de dates devient une plage « du … au … », comparée au
+  jour près, dans la page exportée et dans le mode consultation de l'éditeur.
+
+## 0.5.0 — version de test (non publiée)
+
+- Tableaux de lignes ajoutés dans un onglet (« Ajouter » > « Tableau… »), sur la couche
+  principale ou sur une table complémentaire, colonnes au choix, export CSV. Format : composants
+  `table` supplémentaires, `options.dataset` (optionnel).
+- Filtres sur une table complémentaire : `options.dataset` sur une tuile filtre. Ils agissent sur
+  les éléments de cette table et, par la jointure, sur ceux de la couche principale.
+- Seuls les champs utilisés d'une table complémentaire sont exportés (graphiques, tableaux, filtres).
+- Correction : la première tuile filtre d'un onglet était prise pour le filtre d'en-tête dans le
+  canevas quand ce dernier n'existait pas.
+
+## 0.4.0 — version de test (non publiée)
+
+- Onglets libres : autant que voulu (20 au plus), ajoutés, renommés, déplacés, supprimés dans la
+  section Mise en page ; tuiles envoyées d'un onglet à l'autre ; éléments retirés puis replacés.
+- Filtres posés dans un onglet : tuile filtre placée sur la grille, qui agit sur tout son onglet
+  ou seulement sur des graphiques, cartes, chiffres ou tableau choisis. Chaque élément de la page
+  exportée est calculé avec ses propres filtres. Format : composants `filter` placés sur une page,
+  `options.targets` (optionnel) ; le composant `filter` (en-tête) reste commun.
+
+## 0.3.0 — version de test (non publiée)
+
+- Mise en page : verrouillage des tuiles (cadenas, annulable) ; tuiles de présentation titre,
+  texte et image ou logo, posées sur la grille, modifiables dans le canevas et reprises dans
+  l'export (image copiée sous un numéro dans `assets/img/`, chemin local jamais diffusé). Format :
+  composants `text` et `image`, `frames[].locked` (optionnels).
+- Ajout et suppression d'une tuile titre / texte / image annulables (Ctrl+Z), sans vider l'historique.
+- Modèles : chemins des images enregistrés relativement au fichier du modèle ; à l'application,
+  image cherchée à côté du modèle, sinon signalée dans le rapport (la tuile est gardée).
+- Carte choroplèthe : classification « Seuils saisis à la main » (ex. « 10 ; 20,5 ; 30 »), contrôlée
+  dans l'éditeur (seuils lisibles et strictement croissants, huit au plus).
+- Dashboard exporté : bouton « SVG » sur la carte, qui enregistre la vue affichée (entités
+  filtrées, titre, légende) en image vectorielle `carte.svg`.
+- Page « À propos » : description du projet saisie dans la section Carte et dashboard, affichée
+  telle quelle dans un onglet avant Sources ; enregistrée, reprise et disposable comme les autres.
+- Graphiques : option « Affichage » — camembert (barres par catégorie, répartition entre champs ;
+  au-delà de 15 parts, regroupement en « Autres ») ou courbe (barres par catégorie, répartition,
+  barres groupées : une ligne par série). Format : `options.display` (optionnel).
+
+- Mise en page : filtres en mode consultation (mêmes règles que la page exportée, `core/filters.py`) ;
+  sélection de plusieurs tuiles (Ctrl + clic, cadre, Ctrl+A), déplacement groupé, menu « Aligner »
+  (bords, même largeur ou hauteur, répartition), chaque opération annulable d'un coup.
+
+- Section « Mise en page » : le dashboard dessiné nativement dans QGIS (sans moteur web), tuiles
+  déplaçables et redimensionnables sur une grille de 12 colonnes, annuler / rétablir, mode
+  consultation (carte navigable, sélection d'une entité suivie par chiffres, graphiques et tableau).
+  La page exportée reprend la disposition (grille CSS ; empilement sur écran étroit). Format :
+  `pages[].frames` (optionnel). L'aperçu intégré par vue web est abandonné.
+
+- Modèles réutilisables : « Enregistrer comme modèle… » écrit la configuration dans un fichier ;
+  « Appliquer un modèle… » la reprend sur d'autres données de même structure. Les éléments qui
+  s'appuient sur un champ ou une table absents sont retirés et listés (non restitués ou restitués en
+  partie). Module `core/reuse.py`.
+
+- Tables complémentaires : une ou plusieurs tables lues à côté de la couche principale (section
+  Données), avec jointure facultative par code. Cartes de chiffres et graphiques choisissent leurs
+  « Données » ; avec jointure, ils suivent le filtre et la sélection de la carte. Seuls les champs
+  utilisés sont diffusés (`data/tables.js`, listé dans le manifeste). Format : `sources[].joinField`,
+  `sources[].joinTo`, `indicators[].dataset`, `components[].options.dataset` (optionnels).
+
+- Données non géolocalisées : une table sans géométrie donne un dashboard sans carte ; « Pas de carte »
+  est aussi proposé pour une couche spatiale (aucune géométrie exportée).
+- Graphiques multiples (6 au plus), section « Graphiques » de l'éditeur : barres par catégorie,
+  répartition entre plusieurs champs, barres empilées ou groupées, pyramide (une ligne par classe, ou
+  un couple de champs par classe) ; part du total, unité, décimales, source ; chaque graphique a sa
+  tuile, sa bascule Tableau et son CSV, et suit filtres et sélection. Format :
+  `components[].options.kind|series|bands|left|right|leftLabel|rightLabel|percent` (optionnels ;
+  sans `kind`, c'est l'ancien graphique en barres).
+
+- Mise en page en tuiles : bandeau (titre, source, état, Réinitialiser, Imprimer), tuiles titrées avec
+  ligne de source et actions (Recentrer, Agrandir/Échap, bascule Graphique/Tableau, CSV), légende posée
+  sur la carte, cartes de chiffres en tuiles, page sans carte en grille pleine largeur, mise en page
+  d'impression. Le CSV (séparateur « ; », UTF-8) neutralise les cellules commençant par =, +, -, @.
+
+- Filtres dans la page exportée : barre sous l'en-tête, jusqu'à 5 filtres ; liste à cocher avec effectifs
+  (multi-sélection) pour une catégorie, curseurs min/max pour un champ numérique ; les effectifs tiennent
+  compte des autres filtres. Format : `filter.options.fields` (optionnel, `field` reste le premier).
+
+- Cartes d'indicateurs définissables (section dédiée de l'éditeur) : titre, calcul (nombre, somme, moyenne,
+  médiane, min, max, rapport), champ, unité, décimales, sous-titre, source affichée ; valeur de contrôle,
+  cartes en erreur signalées. Format : `indicators[].decimals|subtitle|source` (optionnels).
+
+- Éditeur à sections (navigation libre, état conservé, notes quand un choix devient impossible), reprise
+  d'un dashboard enregistré dans le projet, enregistrement sans export, aperçu dans le navigateur.
+
+- Dossier d'analyse et de conception (points A à I du cahier des charges).
+- Prototype P1 : performance de l'export HTML.
+- Prototype P3 : classification QGIS et navigateur.
+- Prototype P2 : chargement du plugin sur QGIS 3.44 et 4.4.
+- Cœur du plugin : modèle et format de configuration versionné, profilage des colonnes, règles
+  cartographiques explicables, indicateurs, attribution des classes (92 tests).
+- Accès à QGIS : description et lecture des couches (tâche d'arrière-plan annulable), classes
+  calculées par QGIS sur valeurs non nulles, sauvegarde dans le projet, recherche des couches.
+- Export HTML en dossier autonome : géométries réparées, simplifiées sans trous entre voisines et
+  reprojetées en WGS 84, moteur Leaflet (3 cartes, indicateurs, filtre, sélection, graphique,
+  tableau, légende), seuls les champs utilisés sont diffusés, texte des données jamais exécuté,
+  aucune requête réseau, politique CSP. Contrôle navigateur en `file://`.
+- Assistant en quatre pages (couche, rôles des champs à confirmer, carte recommandée avec ses
+  raisons, export), logique dans `core/wizard.py`, branché sur l'extension.
+- Export contrôlé : manifeste avec empreintes SHA-256, vérification après écriture (fichiers,
+  champs diffusés, bibliothèques, réseau, chemins locaux), nettoyage en cas d'échec, plan avant
+  export, copie ZIP. Interface d'adaptateur, registre tolérant aux pannes, adaptateur factice.
+- Empaquetage (`tools/package.py`) : ZIP installable de 113 ko, refus des valeurs de remplacement
+  avec `--release`, installation et chaîne complète testées dans un dossier neuf sur QGIS 3.44 et 4.4.
+- Guide utilisateur.
+- Nettoyage générique (`core/cleaning.py`) : codes de valeur manquante (-999999…) et nombres écrits
+  en texte, proposés dans l'assistant, enregistrés dans le dashboard (`missingValues`,
+  `numericText`, champs facultatifs du format 1) et rejoués à l'export. 256 tests.
+- Contrat d'adaptateur étendu : les adaptateurs reçoivent les colonnes lues (nettoyées), fournissent des
+  libellés de champ affichés dans l'assistant et des codes de valeur manquante (`MissingSpec`), cochés
+  d'office (documentés) ou décochés (possibles) ; saisie manuelle d'autres codes dans l'assistant.
+  Les adaptateurs de données spécialisés sont des extensions séparées, hors de ce dépôt.
+- Page « Sources » du dashboard exporté (bouton en en-tête, Échap pour fermer) : couche source, mentions
+  libres saisies à l'export et valeurs distinctes d'un champ de citation (non diffusé, 50 au plus).
+  Aucune licence ni mention de diffusion n'est gérée. Format 1 : `sources[].notes`, `citationField`. 339 tests.
+- Pages à onglets : clé facultative `pages` (format 1 inchangé), onglets accessibles (rôles ARIA, flèches
+  du clavier, ancre `#id`, précédent/suivant), carte recadrée à l'affichage, filtre commun dans l'en-tête.
+  L'assistant propose « une seule page » ou « Onglets : Carte, Analyse, Sources » et leurs noms ;
+  la page Sources devient un onglet. Vérifié dans le navigateur de l'application. 365 tests.
+- Export en tâche de fond (`ExportJob` + `ExportTask`) : barre de progression, annulation sans fichier écrit
+  (rien n'est écrit avant l'étape finale), interface réactive. Contrôles et source des entités dans le fil
+  principal, le reste dans le fil de travail. 12 000 entités : 6,7 s, annulation prise en compte à la
+  prochaine étape. 349 tests.
+- Avertissement de volume : plus de 10 000 entités (à la lecture de la couche et à l'export) ou de 500 000
+  sommets exportés (à l'export), jamais bloquant ; seuils `RuleConfig.max_entities` et `max_vertices`.
+  Essai 12 000 entités : ouverture 1,0 s, filtre 18 ms. 342 tests.
+- Légende des catégories : l'entrée « Sans donnée (n) » n'apparaît que si des entités en relèvent.
+- Textes « sans information » : `noInformation`, `No Information`, `Not Applicable`, `n/a` (sans casse ni
+  séparateurs) proposés cochés, enregistrés (`missingTexts`) et rejoués à l'export ; saisie manuelle
+  de textes ; textes documentés par l'adaptateur. `NA` (code pays) n'est pas touché.
+  298 tests.
+- Couches à 1 ou 2 entités : avertissement dès le choix de la couche, et toutes les cartes possibles
+  passent à « déconseillée » avec la mention « n'a rien à comparer » (jamais interdites ; seuil
+  `RuleConfig.min_entities`, 3 par défaut). 313 tests.
+- Libellés camelCase lisibles : les champs texte faits de modalités `maCategorie` (identifiants à
+  minuscule initiale, au moins un vrai camelCase, au plus 50 valeurs distinctes, sans collision)
+  affichent « Ma categorie » partout (légende, filtres, graphique, tableau). Proposé coché,
+  enregistré (`humanizeLabels`), rejoué à l'export. 344 tests.

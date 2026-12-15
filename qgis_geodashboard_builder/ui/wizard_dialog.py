@@ -1,0 +1,2665 @@
+"""Éditeur de dashboard : quatre sections accessibles dans n'importe quel ordre, état conservé."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+from qgis.core import QgsApplication, QgsProject, QgsSettings, QgsVectorLayer
+from qgis.PyQt.QtCore import Qt, QUrl
+from qgis.PyQt.QtGui import QDesktopServices, QKeySequence, QShortcut
+from qgis.PyQt.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import compat
+from ..adapters.base import FieldSchema, LayerSchema
+from ..adapters.registry import apply_hints, default_registry
+from ..core import catalogue, config, library, reuse, wizard
+from ..core.charts import (
+    CHART_KINDS,
+    DEFAULT_BINS,
+    DISPLAY_KINDS,
+    DISPLAYS,
+    DISTRIBUTIONS,
+    FLOWS,
+    MAX_BANDS,
+    MAX_BINS,
+    MAX_CHARTS,
+    MIN_BINS,
+    OWN_DRAWING,
+    PERIODS,
+    chart_problem,
+    compute_chart,
+    default_title,
+)
+from ..core.classification import ClassificationError
+from ..core.cleaning import Cleaning, analyze, apply_cleaning, carry_over, parse_codes, parse_texts
+from ..core.config import MAX_NOTES, PRINT_ORIENTATIONS, PRINT_SIZES, ConfigError
+from ..core.indicators import compute
+from ..core.maps import MAIN_MAP
+from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
+from ..core.profiler import Kind, profile_table
+from ..core.templates import DEFAULT_PAGE_TITLES, MAX_CARDS, MAX_FILTERS, required_fields
+from ..core.thematic import MAX_PARTS, THEMATIC_LABELS, THEMATIC_TEMPLATES
+from ..exporters.manifest import ExportError, extra_map_blocks, map_block, plan_export
+from ..qgis_io import layer_metadata, project_store, workspace
+from ..qgis_io.exporter import ExportJob, ExportTask, classify_maps
+from ..qgis_io.geometry_export import GeometryExportError
+from ..qgis_io.layer_reader import (
+    LayerError,
+    ReadColumnsTask,
+    ReadShapesTask,
+    check_layer,
+    describe_layer,
+    field_names,
+)
+from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
+from .catalogue_dialog import CatalogueDialog, user_catalogue_path
+from .help_panel import HelpPanel, handle_text, toggle_text
+from .layout_canvas import Content, LayoutCanvas, shape_of
+from .library_dialog import LibraryDialog, library_folder
+
+TITLE = "GeoDashboard Builder"
+MAX_FIELDS = 60
+ROLE_LABELS = {
+    Role.IDENTIFIER: "Identifiant", Role.CODE: "Code", Role.NAME: "Nom", Role.NOMINAL: "Catégorie",
+    Role.COUNT: "Effectif", Role.RATE: "Taux", Role.MEASURE: "Mesure", Role.TEMPORAL: "Date",
+    Role.UNKNOWN: "Ignorer",
+}
+TEMPLATE_LABELS = {"choropleth": "Carte choroplèthe", "proportional_symbols": "Symboles proportionnels",
+                   "categorical": "Carte par catégories",
+                   "qgis": "Style de la couche QGIS"}
+THEMATIC_ADVICE = {
+    "colored_symbols": "la surface du cercle montre un effectif, sa couleur les classes d'un taux.",
+    "pie": "la répartition entre plusieurs champs par entité ; au-delà de quelques secteurs, les "
+           "angles se comparent mal.",
+    "bars": "les champs côte à côte par entité, plus faciles à comparer que des secteurs.",
+    "dots": "un point pour une quantité donnée, placé au hasard dans l'entité : la position d'un "
+            "point n'a pas de sens.",
+    "bivariate": "deux variables croisées en trois classes chacune (neuf couleurs).",
+}
+VERDICT_LABELS = {"recommended": "recommandé", "possible": "possible", "discouraged": "déconseillé",
+                  "impossible": "impossible"}
+CLASSIFICATION_LABELS = {"quantile": "Quantiles", "equal_interval": "Intervalles égaux",
+                         "jenks": "Seuils naturels (Jenks)", "manual": "Seuils saisis à la main"}
+SECTIONS = ("Données", "Champs et nettoyage", "Carte et dashboard", "Cartes d'indicateurs", "Graphiques",
+            "Mise en page", "Export")
+CHARTS = 4
+LAYOUT = 5
+EXPORT = 6
+FAILURES = (ExportError, FileExistsError, ClassificationError, GeometryExportError, LayerError, OSError)
+
+
+def _combo(parent: QWidget | None = None) -> QComboBox:
+    return QComboBox(parent)
+
+
+class WizardDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None, project: QgsProject | None = None) -> None:
+        super().__init__(parent)
+        self.project = project or QgsProject.instance()
+        self.setWindowTitle(TITLE)
+        self.resize(1040, 640)
+        self.layer: QgsVectorLayer | None = None
+        self.table = None
+        self.roles: dict[str, Role] = {}
+        self.confirmed: set[str] = set()
+        self.user_labels: dict[str, str] = {}           # libellés saisis à l'étape « Champs et nettoyage »
+        self.recommendation_items: list = []
+        self.task: ReadColumnsTask | None = None
+        self.exported: Path | None = None
+        self.export_task: ExportTask | None = None
+        self.export_dashboard_built: Dashboard | None = None
+
+        self.proposal = None
+        self.charts: list[dict] = []
+        self.layout_frames: dict = {}       # page → composant → cadre (section Mise en page)
+        self.decor: list[dict] = []         # titres, textes, images posés dans la section Mise en page
+        self.tabs: list[dict] | None = None   # onglets de la section Mise en page (sinon préréglage)
+        self.unplaced: set[str] = set()       # éléments retirés de tout onglet
+        self.shapes: list | None = None     # géométries de l'aperçu natif, et leur couche
+        self.shapes_layer: str | None = None
+        self.shapes_task = None
+        self.extra: list[dict] = []        # tables complémentaires : id, couche, colonnes, profil, jointure
+        self.extra_tasks: list = []
+        self.cards: list[Indicator] | None = None      # None : cartes proposées, qui suivent la carte
+        self.cleaning: Cleaning | None = None
+        self.pending_saved: wizard.Saved | None = None
+        self.saved_dashboard: Dashboard | None = None
+        self.saved_layer: QgsVectorLayer | None = None
+        self.map_notes: list[str] = []
+        self.export_mode = "export"
+        self.message_label: QLabel | None = None
+        self.preview_dirs: list[Path] = []
+        self._keep: dict | None = None
+        self.table_columns: list[str] | None = None   # colonnes du tableau, si reprises d'un dashboard
+        self.opened_layers: dict[str, QgsVectorLayer] = {}   # dossier de travail ouvert : couche par source
+
+        root = QHBoxLayout(self)
+        self.sidebar = QListWidget()
+        self.sidebar.setFixedWidth(230)
+        self.sidebar.setWordWrap(True)
+        self.sidebar.setSpacing(2)
+        for name in SECTIONS:
+            self.sidebar.addItem(QListWidgetItem(name))
+        root.addWidget(self.sidebar)
+        body = QVBoxLayout()
+        root.addLayout(body, 1)
+        self.pages = QStackedWidget()
+        body.addWidget(self.pages, 1)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setVisible(False)
+        self.cancel_button = QPushButton("Annuler l'export")
+        self.cancel_button.setVisible(False)
+        for build in (self._page_data, self._page_fields, self._page_map, self._page_cards,
+                      self._page_charts, self._page_layout, self._page_export):
+            self.pages.addWidget(build())
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        body.addWidget(self.status_label)
+        buttons = QHBoxLayout()
+        self.preview_button = QPushButton("Aperçu dans le navigateur")
+        self.back_button, self.next_button = QPushButton("Précédent"), QPushButton("Suivant")
+        self.close_button = QPushButton("Fermer")
+        buttons.addWidget(self.preview_button)
+        buttons.addWidget(self.progress, 1)
+        buttons.addWidget(self.cancel_button)
+        buttons.addStretch(1)
+        for button in (self.back_button, self.next_button, self.close_button):
+            buttons.addWidget(button)
+        body.addLayout(buttons)
+        self.help_button = QPushButton()
+        self.help_button.setToolTip("Aide : le guide, au chapitre de la section ouverte (F1).")
+        buttons.insertWidget(1, self.help_button)
+        self.help_panel = HelpPanel()
+        self.help_panel.setMinimumWidth(320)
+        self.help_panel.setMaximumWidth(460)
+        root.addWidget(self.help_panel)
+        self.help_handle = QToolButton()
+        self.help_handle.setAutoRaise(True)
+        self.help_handle.setFixedWidth(24)
+        self.help_handle.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        self.help_handle.setToolTip("Déplier ou replier l'aide (F1)")
+        root.addWidget(self.help_handle)
+        self.help_handle.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
+        self.help_button.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
+        QShortcut(QKeySequence("F1"), self, activated=lambda: self.show_help(self.help_panel.isHidden()))
+        self.show_help(QgsSettings().value("geodashboard/help_open", True, type=bool))
+        self.sidebar.currentRowChanged.connect(self.sidebar_row)
+        self.back_button.clicked.connect(lambda: self.go(self.pages.currentIndex() - 1))
+        self.next_button.clicked.connect(lambda: self.go(self.pages.currentIndex() + 1))
+        self.close_button.clicked.connect(self.close)
+        self.preview_button.clicked.connect(self.preview)
+        self.fill_layers()
+        self.check_saved()
+        self.go(0)
+
+    # ---- navigation
+    def go(self, index: int) -> None:
+        index = max(0, min(index, self.pages.count() - 1))
+        if index == 3:
+            self.fill_cards()
+        if index == CHARTS:
+            self.fill_charts()
+        if index == LAYOUT:
+            self.refresh_layout()
+        if index == EXPORT:
+            self.show_plan()
+        self.pages.setCurrentIndex(index)
+        self.help_panel.show_section(index)
+        self.back_button.setEnabled(index > 0)
+        self.update_buttons()
+
+    def show_help(self, visible: bool) -> None:
+        """Ouvre ou ferme le volet d'aide à droite ; le choix est gardé d'une session à l'autre."""
+        self.help_panel.setVisible(visible)
+        self.help_button.setText(toggle_text(visible))
+        self.help_handle.setText(handle_text(visible))
+        if visible:
+            self.help_panel.show_section(self.pages.currentIndex())
+        QgsSettings().setValue("geodashboard/help_open", visible)
+
+    def sidebar_row(self, row: int) -> None:
+        if row >= 0 and row != self.pages.currentIndex():
+            self.go(row)
+
+    def update_buttons(self) -> None:
+        index = self.pages.currentIndex()
+        ready = {0: self.table is not None, 1: self.table is not None, 2: self.map_problem() == "",
+                 3: self.map_problem() == "", CHARTS: self.map_problem() == "",
+                 LAYOUT: self.map_problem() == "", EXPORT: False}[index]
+        self.next_button.setEnabled(ready)
+        self.model_button.setEnabled(self.table is not None and self.export_task is None)
+        self.library_button.setEnabled(self.table is not None and self.export_task is None)
+        self.preview_button.setEnabled(self.export_task is None and self.table is not None
+                                       and self.map_problem() == "")
+        self.update_sidebar()
+
+    def section_summaries(self) -> list[str]:
+        if self.table is None:
+            return ["aucune donnée lue", "", "", "", "", "", ""]
+        total = len(self.table.columns)
+        fields = f"{len(self.confirmed)} champ(s) confirmé(s) sur {total}"
+        if self.cleaning is not None and not self.cleaning.is_empty:
+            fields += ", nettoyage actif"
+        problem = self.map_problem()
+        variable = self.variable_box.currentData()
+        template = self.template_box.currentText().split(" (")[0]
+        carte = problem or (template if self.no_map() else f"{template} · {variable}")
+        exported = "exporté" if self.exported is not None else "prêt à exporter"
+        cards = f"{len(self.current_cards())} carte(s)" + (" · à corriger" if self.cards_problem() else "")
+        charts = f"{len(self.charts)} graphique(s)" + (" · à corriger" if self.charts_problem() else "")
+        arranged = "disposition personnalisée" if self.layout_frames else "disposition par défaut"
+        return [f"{self.layer.name()} · {self.layer.featureCount()} entité(s)", fields, carte, cards, charts,
+                arranged, exported if not problem else "à corriger avant l'export"]
+
+    def update_sidebar(self) -> None:
+        """Résumé de chaque section ; une section dont les prérequis manquent est grisée, avec la raison."""
+        ready = self.table is not None
+        problem = self.map_problem() if ready else "Lisez d'abord les données."
+        later = ready and problem in ("", self.cards_problem(), self.charts_problem())
+        enabled = (True, ready, ready, later, later, ready and problem == "", ready and problem == "")
+        summaries = self.section_summaries()
+        for row, name in enumerate(SECTIONS):
+            item = self.sidebar.item(row)
+            detail = f"\n     {summaries[row]}" if summaries[row] else ""
+            item.setText(f"{row + 1}. {name}{detail}")
+            flags = item.flags()
+            flag = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+            item.setFlags(flags | flag if enabled[row] else flags & ~flag)
+            item.setToolTip("" if enabled[row] else problem)
+        self.sidebar.blockSignals(True)
+        self.sidebar.setCurrentRow(self.pages.currentIndex())
+        self.sidebar.blockSignals(False)
+
+    # ---- page 1 : données
+    def _page_data(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Choisissez la couche à présenter (polygones ou points)."))
+        self.layer_combo = _combo()
+        layout.addWidget(self.layer_combo)
+        self.layer_info = QLabel()
+        self.layer_info.setWordWrap(True)
+        layout.addWidget(self.layer_info)
+        self.read_button = QPushButton("Lire les données")
+        layout.addWidget(self.read_button)
+        self.read_status = QLabel()
+        self.read_status.setWordWrap(True)
+        layout.addWidget(self.read_status)
+        self.saved_label = QLabel()
+        self.saved_label.setWordWrap(True)
+        layout.addWidget(self.saved_label)
+        self.resume_button = QPushButton("Reprendre le dashboard enregistré")
+        self.resume_button.setVisible(False)
+        layout.addWidget(self.resume_button)
+        self.resume_button.clicked.connect(self.resume)
+        self.model_button = QPushButton("Appliquer un modèle…")
+        self.model_button.setToolTip("Reprend un dashboard enregistré comme modèle pour d'autres données de "
+                                     "même structure ; ce qui ne peut pas être restitué est listé.")
+        self.model_button.setEnabled(False)
+        layout.addWidget(self.model_button)
+        self.model_button.clicked.connect(lambda: self.apply_model())
+        self.library_button = QPushButton("Bibliothèque de modèles…")
+        self.library_button.setToolTip("Modèles gardés : parcourir, appliquer, supprimer.")
+        self.library_button.setEnabled(False)
+        layout.addWidget(self.library_button)
+        self.library_button.clicked.connect(self.open_library)
+        self.workspace_open_button = QPushButton("Ouvrir un dashboard…")
+        self.workspace_open_button.setToolTip("Recharge les données et la configuration d'un dossier de "
+                                              "travail, pour revoir ou modifier un dashboard déjà fait.")
+        layout.addWidget(self.workspace_open_button)
+        self.workspace_open_button.clicked.connect(lambda: self.open_workspace())
+        self.model_report = QLabel()
+        self.model_report.setWordWrap(True)
+        layout.addWidget(self.model_report)
+        extra_title = QLabel("<b>Tables complémentaires</b> (facultatif) : une table sans carte, par exemple "
+                             "une pyramide des âges par région, lue à côté de la couche principale. Avec une "
+                             "jointure, ses graphiques suivent le filtre et la sélection de la carte.")
+        extra_title.setWordWrap(True)
+        layout.addWidget(extra_title)
+        self.extra_list = QListWidget()
+        self.extra_list.setMaximumHeight(80)
+        layout.addWidget(self.extra_list)
+        self.extra_layer, self.extra_join, self.extra_join_to = _combo(), _combo(), _combo()
+        for label, widget in (("Table", self.extra_layer), ("Champ de jointure de la table", self.extra_join),
+                              ("…correspond au champ de la couche", self.extra_join_to)):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label), 1)
+            row.addWidget(widget, 2)
+            layout.addLayout(row)
+        buttons = QHBoxLayout()
+        self.extra_add, self.extra_remove = QPushButton("Ajouter la table"), QPushButton("Retirer la table")
+        buttons.addWidget(self.extra_add)
+        buttons.addWidget(self.extra_remove)
+        layout.addLayout(buttons)
+        self.extra_note = QLabel()
+        self.extra_note.setWordWrap(True)
+        layout.addWidget(self.extra_note)
+        layout.addWidget(QLabel("Sources de la table choisie (page « Sources », une mention par ligne) :"))
+        self.extra_notes_edit = QPlainTextEdit()
+        self.extra_notes_edit.setMaximumHeight(70)
+        self.extra_notes_edit.setEnabled(False)
+        layout.addWidget(self.extra_notes_edit)
+        self.extra_list.currentRowChanged.connect(self.show_extra_notes)
+        self.extra_notes_edit.textChanged.connect(self.store_extra_notes)
+        self.extra_layer.currentIndexChanged.connect(self.fill_extra_join)
+        self.extra_add.clicked.connect(self.add_extra)
+        self.extra_remove.clicked.connect(self.remove_extra)
+        layout.addStretch(1)
+        self.layer_combo.currentIndexChanged.connect(self.on_layer_changed)
+        self.read_button.clicked.connect(self.read_data)
+        return page
+
+    def fill_layers(self) -> None:
+        self.layer_combo.clear()
+        for layer in self.project.mapLayers().values():
+            if isinstance(layer, QgsVectorLayer) and layer.isValid():
+                self.layer_combo.addItem(layer.name(), layer.id())
+        self.on_layer_changed()
+
+    # ---- tables complémentaires
+    def fill_extra_choices(self) -> None:
+        main = self.current_layer()
+        self.extra_layer.blockSignals(True)
+        self.extra_layer.clear()
+        used = {e["layer"].id() for e in self.extra}
+        for layer in self.project.mapLayers().values():
+            if (isinstance(layer, QgsVectorLayer) and layer.isValid() and layer is not main
+                    and layer.id() not in used):
+                self.extra_layer.addItem(layer.name(), layer.id())
+        self.extra_layer.blockSignals(False)
+        self.extra_join_to.clear()
+        self.extra_join_to.addItem("(sans jointure)", "")
+        if main is not None:
+            for name in field_names(main):
+                self.extra_join_to.addItem(name, name)
+        self.fill_extra_join()
+        self.extra_add.setEnabled(self.layer is not None and self.extra_layer.count() > 0)
+        self.extra_remove.setEnabled(bool(self.extra))
+
+    def fill_extra_join(self) -> None:
+        self.extra_join.clear()
+        self.extra_join.addItem("(sans jointure)", "")
+        layer_id = self.extra_layer.currentData()
+        layer = self.project.mapLayer(layer_id) if layer_id else None
+        if layer is not None:
+            for name in field_names(layer):
+                self.extra_join.addItem(name, name)
+
+    def add_extra(self, *_args, layer: QgsVectorLayer | None = None, join_field: str | None = None,
+                  join_to: str | None = None, source_id: str | None = None,
+                  notes: list[str] | None = None) -> None:
+        if layer is None:
+            layer_id = self.extra_layer.currentData()
+            layer = self.project.mapLayer(layer_id) if layer_id else None
+            join_field = self.extra_join.currentData() or None
+            join_to = self.extra_join_to.currentData() or None
+        if layer is None:
+            return
+        if bool(join_field) != bool(join_to):
+            self.extra_note.setText("Jointure incomplète : choisissez les deux champs, ou aucun.")
+            return
+        used = {e["id"] for e in self.extra}
+        sid = source_id or next(f"s{n}" for n in range(2, 100) if f"s{n}" not in used)
+        entry = {"id": sid, "layer": layer, "name": layer.name(), "columns": None, "table": None,
+                 "roles": {}, "join_field": join_field, "join_to": join_to, "notes": list(notes or [])}
+        self.extra.append(entry)
+        names = field_names(layer)[:MAX_FIELDS]
+        task = ReadColumnsTask(layer, names, on_done=lambda c, e=entry: self.extra_read(e, c),
+                               on_error=lambda m, e=entry: self.extra_failed(e, m),
+                               description="Lecture d'une table complémentaire")
+        self.extra_tasks.append(task)
+        QgsApplication.taskManager().addTask(task)
+        self.extra_note.setText(f"Lecture de « {layer.name()} »…")
+        self.fill_extra_list()
+        self.fill_extra_choices()
+
+    def extra_read(self, entry: dict, columns: dict) -> None:
+        if entry not in self.extra:
+            return
+        cleaned, _report = apply_cleaning(columns, self.cleaning) if self.cleaning else (columns, None)
+        entry["columns"] = cleaned
+        entry["table"] = profile_table(cleaned)
+        roles = {name: proposal.role for name, proposal in entry["table"].roles.items()}
+        for column in entry["table"].columns:        # pas de confirmation ici : tout nombre est une mesure
+            if column.kind is Kind.NUMERIC and roles.get(column.name) not in wizard.NUMERIC_ROLES:
+                roles[column.name] = Role.MEASURE
+        entry["roles"] = roles
+        rows = len(next(iter(cleaned.values()))) if cleaned else 0
+        self.extra_note.setText(f"« {entry['name']} » lue : {rows} ligne(s), {len(cleaned)} champ(s). "
+                                "Choisissez-la comme « Données » d'une carte de chiffres ou d'un graphique.")
+        self.fill_extra_list()
+        self.refresh_extra_users()
+
+    def extra_failed(self, entry: dict, message: str) -> None:
+        if entry in self.extra:
+            self.extra.remove(entry)
+        self.extra_note.setText(f"Échec de la lecture de « {entry['name']} » : {message}")
+        self.fill_extra_list()
+        self.fill_extra_choices()
+
+    def remove_extra(self) -> None:
+        row = self.extra_list.currentRow()
+        if row < 0:
+            row = len(self.extra) - 1
+        if 0 <= row < len(self.extra):
+            entry = self.extra.pop(row)
+            self.extra_note.setText(f"« {entry['name']} » retirée. Les graphiques et cartes qui "
+                                    "l'utilisaient sont à corriger.")
+        self.fill_extra_list()
+        self.fill_extra_choices()
+        self.refresh_extra_users()
+
+    def show_extra_notes(self, row: int) -> None:
+        self.extra_notes_edit.blockSignals(True)
+        entry = self.extra[row] if 0 <= row < len(self.extra) else None
+        self.extra_notes_edit.setEnabled(entry is not None)
+        self.extra_notes_edit.setPlainText("\n".join(entry["notes"]) if entry else "")
+        self.extra_notes_edit.blockSignals(False)
+
+    def store_extra_notes(self) -> None:
+        row = self.extra_list.currentRow()
+        if 0 <= row < len(self.extra):
+            lines = [line.strip() for line in self.extra_notes_edit.toPlainText().splitlines()]
+            self.extra[row]["notes"] = [line for line in lines if line][:MAX_NOTES]
+
+    def fill_extra_list(self) -> None:
+        keep = self.extra_list.currentRow()
+        self.extra_list.blockSignals(True)
+        self.extra_list.clear()
+        for e in self.extra:
+            join = (f" · jointure {e['join_field']} = {e['join_to']}" if e["join_field"]
+                    else " · sans jointure")
+            state = "" if e["table"] is not None else " (lecture…)"
+            self.extra_list.addItem(f"{e['name']}{join}{state}")
+        if 0 <= keep < self.extra_list.count():
+            self.extra_list.setCurrentRow(keep)
+        self.extra_list.blockSignals(False)
+        self.show_extra_notes(self.extra_list.currentRow())
+
+    def refresh_extra_users(self) -> None:
+        self.fill_cards(max(0, self.card_list.currentRow()))
+        self.fill_charts(max(0, self.chart_list.currentRow()))
+        self.fill_map_page()
+        self.update_buttons()
+
+    def datasets(self) -> list[tuple[str | None, str]]:
+        names = [(None, self.layer.name() if self.layer else "Couche principale")]
+        return names + [(e["id"], e["name"]) for e in self.extra if e["table"] is not None]
+
+    def data_of(self, dataset: str | None):
+        """(profil, rôles, colonnes) de la couche principale ou d'une table complémentaire lue."""
+        if not dataset:
+            return self.table, self.roles, self.columns
+        entry = next((e for e in self.extra if e["id"] == dataset and e["table"] is not None), None)
+        if entry is None:
+            return None, {}, {}
+        return entry["table"], entry["roles"], entry["columns"]
+
+    def check_saved(self) -> None:
+        """Un dashboard enregistré dans le projet peut être repris pour être modifié."""
+        self.saved_dashboard, self.saved_layer = None, None
+        self.resume_button.setVisible(False)
+        self.saved_label.setText("")
+        try:
+            dashboard = project_store.load_from_project(self.project)
+        except ConfigError as error:
+            self.saved_label.setText(f"Le dashboard enregistré dans le projet est illisible : {error}")
+            return
+        if dashboard is None or not dashboard.sources:
+            return
+        match = project_store.find_layer(dashboard.sources[0], self.project)
+        name = dashboard.sources[0].layer_name
+        self.saved_dashboard = dashboard
+        if match.status == project_store.MISSING:
+            self.saved_label.setText(f"Dashboard enregistré « {dashboard.title} » : sa couche « {name} » "
+                                     "est introuvable dans ce projet.")
+            return
+        self.saved_layer = match.layer
+        suffix = "" if match.layer is not None else " Plusieurs couches portent ce nom : choisissez la bonne."
+        self.saved_label.setText(f"Dashboard enregistré dans le projet : « {dashboard.title} » "
+                                 f"(couche « {name} »).{suffix}")
+        self.resume_button.setVisible(True)
+
+    def resume(self) -> None:
+        self.opened_layers = {}
+        layer = self.saved_layer or self.current_layer()
+        if self.saved_dashboard is None or layer is None:
+            return
+        self.layer_combo.setCurrentIndex(max(0, self.layer_combo.findData(layer.id())))
+        self.pending_saved = wizard.restore(self.saved_dashboard)
+        self.read_data()
+
+    def current_layer(self) -> QgsVectorLayer | None:
+        layer_id = self.layer_combo.currentData()
+        return self.project.mapLayer(layer_id) if layer_id else None
+
+    def on_layer_changed(self) -> None:
+        self.table, self.layer = None, None
+        layer = self.current_layer()
+        self.read_button.setEnabled(False)
+        self.read_status.setText("")
+        if layer is None:
+            self.layer_info.setText("Aucune couche vectorielle dans le projet.")
+            self.update_buttons()
+            return
+        info = describe_layer(layer)
+        problems = check_layer(info)
+        crs = info.crs_authid or "SCR inconnu"
+        text = f"{info.feature_count} entité(s), {len(info.fields)} champ(s), {crs}."
+        if len(info.fields) > MAX_FIELDS:
+            text += f" Seuls les {MAX_FIELDS} premiers champs seront lus."
+        self.layer_info.setText(text + "".join(f"\n{p.severity} : {p.message}" for p in problems))
+        self.read_button.setEnabled(not any(p.severity == "error" for p in problems))
+        self.update_buttons()
+
+    def read_data(self) -> None:
+        layer = self.current_layer()
+        if layer is None:
+            return
+        names = field_names(layer)[:MAX_FIELDS]
+        self.read_button.setEnabled(False)
+        self.read_status.setText("Lecture en cours…")
+        self.task = ReadColumnsTask(
+            layer,
+            names,
+            on_done=lambda c: self._if_layer_alive(layer, self.data_read, c),
+            on_error=self.read_failed,
+        )
+        QgsApplication.taskManager().addTask(self.task)
+
+    def _if_layer_alive(self, layer: QgsVectorLayer, callback, payload, failed=None) -> None:
+        """Une lecture en tâche peut finir après que la couche a quitté le projet : on n'y touche plus."""
+        try:
+            layer.id()
+        except RuntimeError:
+            (failed or self.read_failed)("la couche a été retirée du projet pendant la lecture.")
+            return
+        callback(layer, payload)
+
+    def read_failed(self, message: str) -> None:
+        self.read_status.setText(f"Échec de la lecture : {message}")
+        self.read_button.setEnabled(True)
+
+    def data_read(self, layer: QgsVectorLayer, columns: dict) -> None:
+        same = (self.layer is not None and self.layer.id() == layer.id() and self.proposal is not None
+                and self.cleaning is not None)
+        before = (self.proposal, self.cleaning, set(self.confirmed), dict(self.roles)) if same else None
+        self.layer = layer
+        self.raw_columns = columns
+        info = describe_layer(layer)
+        self.schema = LayerSchema(info.name, info.geometry,
+                                  tuple(FieldSchema(f.name, f.kind) for f in info.fields))
+        spec = default_registry.cleaning_spec(self.schema)
+        self.proposal = analyze(
+            columns, spec.official if spec else (), spec.suggested if spec else (),
+            spec.official_texts if spec else (), spec.suggested_texts if spec else ())
+        if before is not None:       # relecture de la même couche : on garde les choix déjà faits
+            old_proposal, old_cleaning, confirmed, roles = before
+            cleaning = carry_over(old_proposal, old_cleaning, self.proposal)
+            self.cleaning = Cleaning(
+                tuple(dict.fromkeys([*cleaning.missing_values, *self.manual_codes])), cleaning.numeric_text,
+                tuple(dict.fromkeys([*cleaning.missing_texts, *self.manual_texts])), cleaning.humanize)
+            self.confirmed = {n for n in confirmed if n in columns}
+            self.roles = {n: r for n, r in roles.items() if n in columns}
+        else:
+            self.extra = []
+            self.table_columns = None
+            self.layout_frames = {}
+            self.tabs, self.unplaced = None, set()
+            self.fill_extra_list()
+            self.manual_codes = ()
+            self.manual_texts = ()
+            self.manual_edit.setText("")
+            self.manual_texts_edit.setText("")
+            self.manual_note.setText("")
+            self.cleaning = self.proposal.default()
+            self.confirmed = set()
+            self.roles = {}
+            self.user_labels = {}
+        self.recompute()
+        self.read_status.setText(
+            f"{len(columns)} champ(s) analysé(s).{self.adapter_note} Les sections se consultent "
+            "dans l'ordre que vous voulez ; vos choix sont conservés.")
+        self.read_button.setEnabled(True)
+        self.fill_cleaning()
+        self.fill_fields_page()
+        self.fill_citation_choices()
+        self.fill_map_page()
+        pending, self.pending_saved = self.pending_saved, None
+        self.fill_extra_choices()
+        if pending is not None:
+            self.apply_saved(pending)
+            self.restore_tables(pending.tables)
+            self.go(2)
+            self.status_label.setText(f"Dashboard « {pending.title} » repris : modifiez ce que vous voulez.")
+        self.update_buttons()
+
+    def restore_tables(self, tables: list[dict]) -> None:
+        for table in tables:
+            layer = self.table_layer(table)
+            if layer is None:
+                self.extra_note.setText(f"Table « {table['name']} » introuvable dans le projet.")
+                continue
+            self.add_extra(layer=layer, join_field=table.get("join_field"),
+                           join_to=table.get("join_to"), source_id=table["id"],
+                           notes=table.get("notes"))
+
+    def table_layer(self, table: dict) -> QgsVectorLayer | None:
+        opened = self.opened_layers.get(table["id"])
+        if opened is not None and opened.name() == table["name"]:
+            return opened
+        return project_store.find_layer(Source(table["id"], table["name"]), self.project).layer
+
+    # ---- dossiers de travail : rouvrir un dashboard avec ses données
+    def fill_about(self) -> None:
+        """Pré-remplit le texte d'accueil d'après les métadonnées de la couche (sans rien écraser)."""
+        if self.layer is None:
+            self.status_label.setText("Choisissez d'abord une couche.")
+            return
+        abstract, facts = layer_metadata.parts(self.layer)
+        if not abstract and not facts:
+            self.status_label.setText("Cette couche n'a pas de métadonnées à reprendre.")
+            return
+        current = self.about_edit.toPlainText().strip()
+        if abstract and abstract not in current:
+            self.about_edit.setPlainText(f"{current}\n\n{abstract}" if current else abstract)
+        known = self.about_facts_edit.toPlainText().strip()
+        lines = [f"{label} : {value}" for label, value in facts if f"{label} :" not in known]
+        if lines:
+            self.about_facts_edit.setPlainText("\n".join(filter(None, [known, *lines])))
+
+    def save_workspace(self, path: str | None = None) -> None:
+        if self.table is None:
+            return
+        if path is None:
+            path = QFileDialog.getExistingDirectory(self, "Dossier de travail (vide ou déjà ouvert)")
+            if not path:
+                return
+        try:
+            dashboard = self.build()
+            layers = {dashboard.sources[0].id: self.layer, **self.extra_layers()}
+            folder = workspace.save(dashboard, layers, path, self.project)
+        except (*FAILURES, ConfigError, workspace.WorkspaceError) as error:
+            self.result_label.setText(f"Dossier de travail non enregistré : {error}")
+            return
+        self.result_label.setText(
+            f"Dossier de travail enregistré : {folder}. Rouvrez-le par « Ouvrir un dashboard… » (section "
+            "Données). Il contient toutes les données des couches, champs non diffusés compris : ne le "
+            "publiez pas.")
+
+    def open_workspace(self, path: str | None = None) -> None:
+        """Charge les couches d'un dossier de travail dans le projet et reprend sa configuration."""
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Ouvrir un dashboard", "",
+                                                  f"Dossier de travail ({workspace.MANIFEST})")
+            if not path:
+                return
+        try:
+            opened = workspace.load(path, self.project)
+        except (workspace.WorkspaceError, ConfigError, OSError, ValueError) as error:
+            self.model_report.setText(f"Ouverture impossible : {error}")
+            return
+        saved = wizard.restore(opened.dashboard)
+        decor, gaps = reuse.locate_images(saved.decor, str(opened.folder), os.path.isfile)
+        self.opened_layers = opened.layers
+        self.fill_layers()
+        main = opened.layers[opened.dashboard.sources[0].id]
+        self.layer_combo.setCurrentIndex(max(0, self.layer_combo.findData(main.id())))
+        self.layer = None                       # repartir de la configuration ouverte, pas de l'écran
+        self.pending_saved = replace(saved, decor=decor)
+        lost = [f"couche « {name} » illisible" for name in opened.missing] + [str(g) for g in gaps]
+        self.model_report.setText(f"Dossier de travail ouvert : {opened.folder}"
+                                  + "".join(f"<br>• {text}" for text in lost))
+        self.read_data()
+
+    # ---- modèles réutilisables
+    def save_model(self, path: str | None = None) -> None:
+        """Enregistre la configuration dans un fichier, pour l'appliquer à d'autres données."""
+        if self.table is None:
+            return
+        if path is None:
+            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer comme modèle", "",
+                                                  "Modèle GeoDashboard (*.geodashboard.json)")
+            if not path:
+                return
+            if not path.endswith(".json"):
+                path += ".geodashboard.json"
+        try:
+            dashboard = self.build()
+            reuse.relative_images(dashboard.components, os.path.dirname(os.path.abspath(path)))
+            config.save(dashboard, path)
+        except (*FAILURES, ConfigError) as error:
+            self.result_label.setText(f"Enregistrement du modèle impossible : {error}")
+            return
+        self.result_label.setText(f"Modèle enregistré : {path}. Appliquez-le à d'autres données de même "
+                                  "structure depuis la section Données.")
+
+    def open_library(self) -> None:
+        dialog = LibraryDialog(self)
+        if compat.exec_dialog(dialog) and dialog.applied is not None:
+            self.apply_model(str(dialog.applied))
+
+    def save_to_library(self) -> None:
+        """Garde la configuration actuelle dans la bibliothèque, sous un nom et avec une description."""
+        if self.table is None:
+            return
+        name, ok = QInputDialog.getText(self, "Enregistrer dans la bibliothèque", "Nom du modèle :",
+                                        text=self.title_edit.text())
+        if not ok or not name.strip():
+            return
+        description, ok = QInputDialog.getText(self, "Enregistrer dans la bibliothèque",
+                                               "Description (pour quelles données, à quoi il sert) :")
+        if not ok:
+            return
+        folder = library_folder()
+        try:
+            dashboard = self.build()
+            replace_it = (folder / f"{library.slug(name)}{library.SUFFIX}").exists()
+            if replace_it and QMessageBox.question(
+                    self, "Modèle existant", f"« {name.strip()} » existe déjà. Le remplacer ?"
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            reuse.relative_images(dashboard.components, str(folder))
+            path = library.save(dashboard, folder, name, description, replace=replace_it)
+        except (*FAILURES, ConfigError, library.LibraryError, OSError) as error:
+            self.result_label.setText(f"Enregistrement dans la bibliothèque impossible : {error}")
+            return
+        self.result_label.setText(f"Modèle gardé dans la bibliothèque : {path}")
+
+    def apply_model(self, path: str | None = None) -> None:
+        """Applique un modèle aux données lues : ce qui manque est retiré et listé."""
+        if self.table is None:
+            return
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(self, "Appliquer un modèle", "",
+                                                  "Modèle GeoDashboard (*.json)")
+            if not path:
+                return
+        try:
+            saved = wizard.restore(config.load(path))
+        except (ConfigError, OSError, ValueError) as error:
+            self.model_report.setText(f"Modèle illisible : {error}")
+            return
+        available: dict = {None: set(self.raw_columns)}
+        for table in saved.tables:
+            layer = self.table_layer(table)
+            available[table["id"]] = None if layer is None else set(field_names(layer))
+        adapted, gaps = reuse.adapt(saved, available)
+        decor, missing = reuse.locate_images(adapted.decor, os.path.dirname(os.path.abspath(path)),
+                                             os.path.isfile)
+        adapted = replace(adapted, decor=decor)
+        gaps += missing
+        self.extra = []
+        self.fill_extra_list()
+        self.apply_saved(adapted)
+        self.restore_tables(adapted.tables)
+        self.fill_extra_choices()
+        self.model_report.setText(f"<b>Modèle « {saved.title} » appliqué.</b> "
+                                  + reuse.summary(gaps).replace("\n", "<br>"))
+        self.update_buttons()
+
+    def apply_saved(self, saved: wizard.Saved) -> None:
+        """Remet dans l'éditeur le nettoyage, les rôles et les choix d'un dashboard enregistré."""
+        known_codes = {f.code for f in self.proposal.sentinels}
+        known_texts = {f.text for f in self.proposal.texts}
+        self.manual_codes = tuple(c for c in saved.cleaning.missing_values if c not in known_codes)
+        self.manual_texts = tuple(x for x in saved.cleaning.missing_texts if x not in known_texts)
+        self.manual_edit.setText(", ".join(f"{c:g}" for c in self.manual_codes))
+        self.manual_texts_edit.setText("; ".join(self.manual_texts))
+        self.manual_note.setText("")
+        self.cleaning = saved.cleaning
+        self.roles = {n: r for n, r in saved.roles.items() if n in self.raw_columns}
+        self.confirmed = {n for n in saved.confirmed if n in self.raw_columns}
+        self.user_labels = {n: t for n, t in saved.labels.items() if n in self.raw_columns}
+        self.recompute()
+        self.fill_cleaning()
+        self.fill_fields_page()
+        self.fill_citation_choices()
+        self.fill_map_page()
+        self.title_edit.setText(saved.title)
+        choice = saved.choice
+        if choice is not None and choice.template == wizard.NO_MAP:
+            self._keep = {"template": wizard.NO_MAP}
+            self.on_variable_changed()
+        elif choice is not None:
+            self.variable_box.blockSignals(True)
+            self.variable_box.setCurrentIndex(max(0, self.variable_box.findData(choice.variable)))
+            self.variable_box.blockSignals(False)
+            self._keep = {"denominator": choice.denominator, "template": choice.template}
+            self.on_variable_changed()
+            self.method_box.setCurrentIndex(max(0, self.method_box.findData(choice.classification)))
+            self.classes_spin.setValue(choice.classes)
+            self.thresholds_edit.setText(wizard.format_thresholds(choice.thresholds))
+            self.fill_thematic(choice.color, choice.color_denominator or "", choice.series or [])
+            self.dot_spin.setValue(choice.dot_value or 0)
+            self.fixed_check.setChecked(choice.fixed_size)
+            self.show_advice()
+        self.set_filter_choices([self.filter_list.item(i).data(Qt.ItemDataRole.UserRole)
+                                 for i in range(self.filter_list.count())], saved.filter_fields)
+        self.charts = [dict(c) for c in saved.charts]
+        self.fill_charts()
+        self.layout_frames = {pid: dict(frames) for pid, frames in saved.frames.items()}
+        self.decor = [dict(item) for item in saved.decor]
+        self.about_edit.setPlainText(saved.description)
+        self.about_facts_edit.setPlainText(saved.about_facts)
+        self.about_title_edit.setText("" if saved.about_title == wizard.ABOUT_TITLE else saved.about_title)
+        size = saved.print_format.get("size", "A4")
+        self.print_size.setCurrentIndex(max(0, self.print_size.findData(size)))
+        self.print_orientation.setCurrentIndex(
+            max(0, self.print_orientation.findData(saved.print_format.get("orientation", "portrait"))))
+        self.layout_box.setCurrentIndex(max(0, self.layout_box.findData(saved.layout)))
+        for key, edit in self.page_title_edits.items():
+            edit.setText(saved.page_titles.get(key, ""))
+        self.tabs = [dict(t) for t in saved.tabs] or None
+        self.unplaced = set(saved.unplaced)
+        self.cards = None
+        defaults = self.current_cards()
+        self.cards = None if saved.cards in (None, defaults) else list(saved.cards)
+        self.fill_cards()
+        self.notes_edit.setPlainText("\n".join(saved.notes))
+        self.citation_box.setCurrentIndex(max(0, self.citation_box.findData(saved.citation_field or "")))
+        self.keep_table_columns(saved.table_fields)
+
+    def keep_table_columns(self, wanted: list[str]) -> None:
+        """Garde les colonnes d'un tableau choisies autrement que par l'assistant."""
+        self.table_columns = None
+        wanted = [name for name in wanted if name in self.columns]
+        if not wanted:
+            return
+        try:
+            proposed = next((c.options["fields"] for c in self.build().components if c.id == "table"), [])
+        except (*FAILURES, ValueError):
+            proposed = []
+        if wanted != proposed:
+            self.table_columns = wanted
+
+    def recompute(self) -> None:
+        """Nettoie les colonnes selon les choix en cours, puis refait le profil et les rôles."""
+        self.columns, self.cleaning_report = apply_cleaning(self.raw_columns, self.cleaning)
+        kept = {n: self.roles[n] for n in self.confirmed if n in self.roles}
+        self.table = profile_table(self.columns, kept)
+        self.adapter_note = ""
+        suggestion = default_registry.suggest(self.schema, columns=self.columns)
+        self.labels = {}
+        if suggestion is not None and suggestion.hints:
+            self.labels = {h.name: h.label for h in suggestion.hints if h.label}
+            free = tuple(h for h in suggestion.hints if h.name not in kept)
+            apply_hints(self.table, replace(suggestion, hints=free))
+            self.adapter_note = f" Rôles suggérés par l'adaptateur « {suggestion.adapter_id} », à confirmer."
+        self.roles = {name: proposal.role for name, proposal in self.table.roles.items()}
+
+    def display(self, name: str) -> str:
+        """Nom du champ, précédé de son libellé quand un adaptateur en fournit un."""
+        label = self.effective_labels().get(name, "")
+        return f"{label} [{name}]" if label and label != name else name
+
+    def layer_alias(self, name: str) -> str:
+        """Alias que la couche QGIS donne au champ (vide s'il n'en a pas)."""
+        if self.layer is None:
+            return ""
+        index = self.layer.fields().indexOf(name)
+        return self.layer.fields()[index].alias() if index >= 0 else ""
+
+    def effective_labels(self) -> dict[str, str]:
+        """Libellé d'un champ : celui saisi ici, sinon celui de l'adaptateur, sinon l'alias de la couche."""
+        labels = {n: self.layer_alias(n) for n in getattr(self, "raw_columns", {}) if self.layer_alias(n)}
+        labels.update(getattr(self, "labels", {}))
+        labels.update({n: v for n, v in self.user_labels.items() if v})
+        return labels
+
+    def fill_cleaning(self) -> None:
+        while self.cleaning_layout.count():
+            item = self.cleaning_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.cleaning_checks: dict[object, QCheckBox] = {}
+        for finding in self.proposal.sentinels:
+            origin = {"official": " — code documenté par l'adaptateur",
+                      "suggested": " — possible, à vérifier"}.get(finding.origin, "")
+            check = QCheckBox(
+                f"Traiter {finding.code:g} comme valeur manquante "
+                f"({finding.count} valeur(s) dans {len(finding.columns)} champ(s)){origin}")
+            check.setChecked(finding.code in self.cleaning.missing_values)
+            check.toggled.connect(self.cleaning_changed)
+            self.cleaning_checks[finding.code] = check
+            self.cleaning_layout.addWidget(check)
+        for finding in self.proposal.texts:
+            origin = {"official": " — texte documenté par l'adaptateur",
+                      "suggested": " — possible, à vérifier"}.get(finding.origin, "")
+            check = QCheckBox(
+                f"Traiter « {finding.text} » comme valeur manquante "
+                f"({finding.count} valeur(s) dans {len(finding.columns)} champ(s)){origin}")
+            check.setChecked(finding.text in self.cleaning.missing_texts)
+            check.toggled.connect(self.cleaning_changed)
+            self.cleaning_checks[("text", finding.text)] = check
+            self.cleaning_layout.addWidget(check)
+        if self.proposal.numeric_text:
+            check = QCheckBox(f"Convertir en nombres {len(self.proposal.numeric_text)} champ(s) "
+                              "texte qui ne contiennent que des nombres")
+            check.setChecked(bool(self.cleaning.numeric_text))
+            check.toggled.connect(self.cleaning_changed)
+            self.cleaning_checks["numeric_text"] = check
+            self.cleaning_layout.addWidget(check)
+        if self.proposal.humanize:
+            examples = ", ".join(f"{v} → {label}" for v, label in self.proposal.humanize_examples)
+            check = QCheckBox(f"Rendre lisibles les libellés de {len(self.proposal.humanize)} champ(s) "
+                              f"(ex. {examples})")
+            check.setChecked(bool(self.cleaning.humanize))
+            check.toggled.connect(self.cleaning_changed)
+            self.cleaning_checks["humanize"] = check
+            self.cleaning_layout.addWidget(check)
+        if self.proposal.ambiguous:
+            note = QLabel("Laissés en texte (séparateur décimal ambigu) : "
+                          + ", ".join(self.proposal.ambiguous[:5]))
+            note.setWordWrap(True)
+            self.cleaning_layout.addWidget(note)
+        self.cleaning_box.setVisible(self.cleaning_layout.count() > 0)
+
+    def cleaning_changed(self) -> None:
+        checked = [f.code for f in self.proposal.sentinels if self.cleaning_checks[f.code].isChecked()]
+        codes = tuple(dict.fromkeys([*checked, *self.manual_codes]))
+        texts = tuple(dict.fromkeys(
+            [t.text for t in self.proposal.texts if self.cleaning_checks[("text", t.text)].isChecked()]
+            + list(self.manual_texts)))
+        box = self.cleaning_checks.get("numeric_text")
+        chosen = self.proposal.numeric_text if box is not None and box.isChecked() else ()
+        hbox = self.cleaning_checks.get("humanize")
+        humanize = self.proposal.humanize if hbox is not None and hbox.isChecked() else ()
+        self.cleaning = Cleaning(codes, chosen, texts, humanize)
+        self.recompute()
+        self.fill_fields_page()
+        self.fill_map_page()
+        self.update_buttons()
+
+    def manual_texts_changed(self) -> None:
+        self.manual_texts = parse_texts(self.manual_texts_edit.text())
+        self.cleaning_changed()
+
+    def manual_changed(self) -> None:
+        codes, refused = parse_codes(self.manual_edit.text())
+        self.manual_codes = codes
+        self.manual_note.setText("Refusé (nombre attendu) : " + ", ".join(refused) if refused else "")
+        self.cleaning_changed()
+
+    # ---- page 2 : champs
+    def _page_fields(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Vérifiez le rôle de chaque champ. Les lignes « à confirmer » demandent "
+                                "votre avis : aucune unité ni signification n'est devinée."))
+        self.cleaning_box = QWidget()
+        self.cleaning_layout = QVBoxLayout(self.cleaning_box)
+        self.cleaning_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.cleaning_box)
+        self.cleaning_box.setVisible(False)
+        self.manual_codes: tuple[float, ...] = ()
+        self.manual_edit = QLineEdit()
+        self.manual_edit.setPlaceholderText("Autres codes à traiter comme manquants, ex. -9999, 99999")
+        self.manual_edit.editingFinished.connect(self.manual_changed)
+        self.manual_texts: tuple[str, ...] = ()
+        self.manual_texts_edit = QLineEdit()
+        self.manual_texts_edit.setPlaceholderText(
+            "Textes à traiter comme manquants, séparés par « ; », ex. inconnu; non renseigné")
+        self.manual_texts_edit.editingFinished.connect(self.manual_texts_changed)
+        self.manual_note = QLabel("")
+        layout.addWidget(self.manual_edit)
+        layout.addWidget(self.manual_texts_edit)
+        layout.addWidget(self.manual_note)
+        self.fields_table = QTableWidget(0, 7)
+        self.fields_table.setHorizontalHeaderLabels(
+            ["Champ", "Alias existant", "Libellé du dashboard", "Rôle", "Confirmé", "Pourquoi",
+             "Signalements"])
+        self.fields_table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
+                                          | QAbstractItemView.EditTrigger.EditKeyPressed
+                                          | QAbstractItemView.EditTrigger.AnyKeyPressed)
+        self.fields_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.fields_table.itemChanged.connect(self.label_edited)
+        self.fields_table.verticalHeader().setVisible(False)
+        layout.addWidget(self.fields_table)
+        return page
+
+    def fill_fields_page(self) -> None:
+        self.fields_table.blockSignals(True)
+        self.fields_table.setRowCount(0)
+        self.role_boxes: dict[str, QComboBox] = {}
+        self.confirm_boxes: dict[str, QCheckBox] = {}
+        if self.table is None:
+            return
+        issues: dict[str, list[str]] = {}
+        for issue in self.table.issues:
+            issues.setdefault(issue.where, []).append(issue.message)
+        for row, column in enumerate(self.table.columns):
+            proposal = self.table.roles[column.name]
+            self.fields_table.insertRow(row)
+            name_item = QTableWidgetItem(column.name)
+            name_item.setFlags(name_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            name_item.setData(Qt.ItemDataRole.UserRole, column.name)
+            self.fields_table.setItem(row, 0, name_item)
+            alias_item = QTableWidgetItem(self.layer_alias(column.name))
+            alias_item.setFlags(alias_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.fields_table.setItem(row, 1, alias_item)
+            shown = self.user_labels.get(column.name) or self.labels.get(column.name, "") or self.layer_alias(
+                column.name)
+            self.fields_table.setItem(row, 2, QTableWidgetItem(shown))
+            box = _combo()
+            for role, label in ROLE_LABELS.items():
+                box.addItem(label, role.value)
+            box.setCurrentIndex(list(ROLE_LABELS).index(self.roles[column.name]))
+            box.currentIndexChanged.connect(lambda _i, n=column.name, b=box: self.role_changed(n, b))
+            self.role_boxes[column.name] = box
+            self.fields_table.setCellWidget(row, 3, box)
+            check = QCheckBox()
+            check.setChecked(column.name in self.confirmed)
+            check.toggled.connect(lambda on, n=column.name: self.confirm_changed(n, on))
+            self.confirm_boxes[column.name] = check
+            self.fields_table.setCellWidget(row, 4, check)
+            reason = "; ".join(proposal.reasons)
+            if proposal.needs_confirmation:
+                reason = "à confirmer — " + reason
+            self.fields_table.setItem(row, 5, QTableWidgetItem(reason))
+            self.fields_table.setItem(row, 6, QTableWidgetItem(" ; ".join(issues.get(column.name, []))))
+        self.fields_table.blockSignals(False)
+
+    def label_edited(self, item: QTableWidgetItem) -> None:
+        """Libellé saisi : il remplace le nom du champ dans l'éditeur, l'aperçu et le dashboard exporté."""
+        if item.column() != 2:
+            return
+        name = self.fields_table.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
+        text = item.text().strip()
+        base = self.labels.get(name, "") or self.layer_alias(name)
+        if text and text != base and not (text == name and not base):
+            self.user_labels[name] = text
+        else:
+            self.user_labels.pop(name, None)
+        self.fill_map_page()
+        self.update_buttons()
+
+    def role_changed(self, name: str, box: QComboBox) -> None:
+        self.roles[name] = Role(box.currentData())
+        self.confirm_boxes[name].setChecked(True)
+        self.confirm_changed(name, True)
+
+    def confirm_changed(self, name: str, on: bool) -> None:
+        if on:
+            self.confirmed.add(name)
+        else:
+            self.confirmed.discard(name)
+        self.fill_map_page()
+        self.update_buttons()
+
+    def needs_confirmation(self, name: str) -> bool:
+        return name not in self.confirmed and self.table.roles[name].needs_confirmation
+
+    # ---- page 3 : carte et dashboard
+    def _page_map(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        self.title_edit = QLineEdit()
+        self.about_edit = QPlainTextEdit()
+        self.about_edit.setMaximumHeight(120)
+        self.about_edit.setPlaceholderText("Le projet en quelques mots : contexte, objectifs, méthode, "
+                                           "chiffres clés… (onglet d'accueil, texte affiché tel quel)")
+        self.about_facts_edit = QPlainTextEdit()
+        self.about_facts_edit.setMaximumHeight(90)
+        self.about_facts_edit.setPlaceholderText(
+            "Informations clés, une par ligne : « Territoire : 129 districts », « Période : 2009-2024 »…")
+        self.about_facts_edit.textChanged.connect(self.update_sidebar)
+        self.about_title_edit = QLineEdit()
+        self.about_title_edit.setPlaceholderText(wizard.ABOUT_TITLE)
+        self.about_title_edit.textChanged.connect(self.update_sidebar)
+        self.about_fill_button = QPushButton("Pré-remplir d'après les métadonnées de la couche")
+        self.about_fill_button.setToolTip("Reprend le résumé, les mots-clés, le producteur, la licence, la "
+                                          "date et le nombre d'entités de la couche ; à retoucher ensuite.")
+        self.about_fill_button.clicked.connect(self.fill_about)
+        self.about_edit.textChanged.connect(self.update_sidebar)
+        self.variable_box, self.denominator_box = _combo(), _combo()
+        self.template_box, self.method_box = _combo(), _combo()
+        self.classes_spin = QSpinBox()
+        self.classes_spin.setRange(2, 9)
+        self.classes_spin.setValue(5)
+        self.thresholds_edit = QLineEdit()
+        self.thresholds_edit.setPlaceholderText("ex. 10 ; 20 ; 30 — limites entre les classes")
+        self.thresholds_edit.setToolTip("Limites entre les classes, du plus petit au plus grand ; la "
+                                        "première classe part du minimum des données, la dernière va "
+                                        "jusqu'au maximum.")
+        self.thresholds_edit.textChanged.connect(lambda _t: self.thresholds_changed())
+        self.method_box.currentIndexChanged.connect(lambda _i: self.thresholds_changed())
+        self.filter_list = QListWidget()
+        self.filter_list.setMaximumHeight(96)
+        self.filter_list.setToolTip("Cochez les champs proposés en filtre dans le dashboard (5 au plus) : "
+                                    "liste à cocher pour une catégorie, curseur pour un nombre.")
+        self.filter_list.itemChanged.connect(self.filters_changed)
+        self.color_box, self.color_denom_box = _combo(), _combo()
+        self.series_list = QListWidget()
+        self.series_list.setMaximumHeight(96)
+        self.dot_spin = QDoubleSpinBox()
+        self.dot_spin.setRange(0, 1e9)
+        self.dot_spin.setDecimals(0)
+        self.dot_spin.setSpecialValueText("Automatique")
+        self.fixed_check = QCheckBox("Camemberts de même taille")
+        self.thematic_rows: dict[str, QWidget] = {}
+        for label, widget in (("Titre", self.title_edit),
+                              ("Onglet d'accueil : intitulé", self.about_title_edit),
+                              ("Onglet d'accueil : informations clés", self.about_facts_edit),
+                              ("Onglet d'accueil : texte (mise en forme : # titre, **gras**, - liste)",
+                               self.about_edit),
+                              ("", self.about_fill_button),
+                              ("Variable à cartographier", self.variable_box),
+                              ("Rapporter à (dénominateur)", self.denominator_box),
+                              ("Représentation", self.template_box), ("Classification", self.method_box),
+                              ("Nombre de classes", self.classes_spin),
+                              ("Seuils (saisie manuelle)", self.thresholds_edit),
+                              ("Couleur selon (seconde variable)", self.color_box),
+                              ("Couleur : rapporter à", self.color_denom_box),
+                              ("Champs représentés (2 à 8)", self.series_list),
+                              ("Un point représente", self.dot_spin), ("", self.fixed_check),
+                              ("Filtres du dashboard", self.filter_list)):
+            holder = QWidget()
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(QLabel(label), 1)
+            row.addWidget(widget, 2)
+            layout.addWidget(holder)
+            self.thematic_rows[label] = holder
+        self.color_box.activated.connect(self.show_advice)
+        self.color_denom_box.activated.connect(self.show_advice)
+        self.series_list.itemChanged.connect(self.show_advice)
+        for key, label in CLASSIFICATION_LABELS.items():
+            self.method_box.addItem(label, key)
+        self.layout_box = _combo()
+        self.layout_box.addItem("Une seule page, plus l'onglet Sources", "single")
+        self.layout_box.addItem("Onglets : Carte, Analyse, Sources", "tabs")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Disposition"), 1)
+        row.addWidget(self.layout_box, 2)
+        layout.addLayout(row)
+        self.page_title_edits: dict[str, QLineEdit] = {}
+        self.page_title_rows: dict[str, QWidget] = {}
+        for key, default in DEFAULT_PAGE_TITLES.items():
+            holder = QWidget()
+            inner = QHBoxLayout(holder)
+            inner.setContentsMargins(0, 0, 0, 0)
+            edit = QLineEdit()
+            edit.setPlaceholderText(default)
+            edit.setMaxLength(60)
+            inner.addWidget(QLabel(f"  Nom de l'onglet « {default} »"), 1)
+            inner.addWidget(edit, 2)
+            layout.addWidget(holder)
+            self.page_title_edits[key], self.page_title_rows[key] = edit, holder
+        self.layout_box.currentIndexChanged.connect(self.layout_changed)
+        self.layout_box.activated.connect(self.reset_tabs)
+        self.layout_box.setToolTip("Onglets de départ ; ajoutez-en, renommez-les et choisissez leurs "
+                                   "éléments et leurs filtres dans la section Mise en page (menu Onglets).")
+        self.layout_changed()
+        self.advice = QLabel()
+        self.advice.setWordWrap(True)
+        layout.addWidget(self.advice, 1)
+        self.variable_box.currentIndexChanged.connect(self.on_variable_changed)
+        self.denominator_box.currentIndexChanged.connect(self.refresh_advice)
+        self.template_box.currentIndexChanged.connect(self.show_advice)
+        return page
+
+    def fill_map_page(self) -> None:
+        """Remplit les listes de la page carte. Les choix déjà faits sont gardés tant qu'ils restent
+        possibles ; sinon une note l'explique, au lieu de les remplacer en silence."""
+        if self.table is None:
+            return
+        boxes = (self.variable_box, self.denominator_box)
+        previous = {box: box.currentData() for box in boxes}
+        filters_before = self.checked_filters()
+        template_before = self.template_box.currentData()
+        for box in boxes:
+            box.blockSignals(True)
+            box.clear()
+        if not self.title_edit.text():
+            self.title_edit.setText(self.layer.name())
+        for name in wizard.map_variables(self.table, self.roles):
+            self.variable_box.addItem(self.display(name), name)
+        self.fill_thematic()
+        candidates = wizard.filter_candidates(self.table, self.roles)
+        self.set_filter_choices(candidates, filters_before)
+        notes = [f"Le filtre « {name} » n'est plus possible (rôle ou données modifiés)."
+                 for name in filters_before if name not in candidates]
+        notes += [f"Graphique « {self.chart_label(c)} » : {problem}." for c in self.charts
+                  if (problem := self.chart_problem(c))]
+        for box, what in ((self.variable_box, "La variable"),):
+            wanted = previous[box]
+            if not wanted:
+                continue
+            index = box.findData(wanted)
+            if index >= 0:
+                box.setCurrentIndex(index)
+            else:
+                notes.append(f"{what} « {wanted} » n'est plus possible (rôle ou données modifiés) : "
+                             "choisissez-en un autre.")
+        for box in boxes:
+            box.blockSignals(False)
+        self.map_notes = notes
+        self._keep = {"denominator": previous[self.denominator_box], "template": template_before}
+        self.on_variable_changed()
+
+    def fill_thematic(self, color=None, denominator=None, series=None) -> None:
+        """Listes de la seconde variable et des champs représentés ; les choix déjà faits sont gardés."""
+        color = color or self.color_box.currentData()
+        denominator = denominator if denominator is not None else self.color_denom_box.currentData()
+        series = self.checked_series() if series is None else series
+        numeric = wizard.numeric_fields(self.table, self.roles)
+        for box, wanted, empty in ((self.color_box, color, None),
+                                   (self.color_denom_box, denominator, "(aucun)")):
+            box.blockSignals(True)
+            self._fill_combo(box, numeric, wanted, empty)
+            box.blockSignals(False)
+        self.series_list.blockSignals(True)
+        self.series_list.clear()
+        for name in numeric:
+            item = QListWidgetItem(self.display(name))
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if name in series else Qt.CheckState.Unchecked)
+            self.series_list.addItem(item)
+        self.series_list.blockSignals(False)
+
+    def checked_series(self) -> list[str]:
+        items = [self.series_list.item(i) for i in range(self.series_list.count())]
+        return [i.data(Qt.ItemDataRole.UserRole) for i in items if i.checkState() == Qt.CheckState.Checked]
+
+    def thematic_template(self) -> str | None:
+        template = self.template_box.currentData()
+        return template if template in THEMATIC_TEMPLATES else None
+
+    def thematic_problem(self) -> str:
+        template = self.thematic_template()
+        if template in ("pie", "bars"):
+            if not 2 <= len(self.checked_series()) <= MAX_PARTS:
+                return f"Cochez de 2 à {MAX_PARTS} champs à représenter."
+        elif not self.variable_box.currentData():
+            return "Choisissez la variable à cartographier."
+        elif template in ("colored_symbols", "bivariate") and not self.color_box.currentData():
+            return "Choisissez la seconde variable."
+        return ""
+
+    def checked_filters(self) -> list[str]:
+        items = [self.filter_list.item(i) for i in range(self.filter_list.count())]
+        return [item.data(Qt.ItemDataRole.UserRole) for item in items
+                if item.checkState() == Qt.CheckState.Checked]
+
+    def set_filter_choices(self, candidates: list[str], checked: list[str]) -> None:
+        self.filter_list.blockSignals(True)
+        self.filter_list.clear()
+        for name in candidates:
+            item = QListWidgetItem(self.display(name))
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if name in checked else Qt.CheckState.Unchecked)
+            self.filter_list.addItem(item)
+        self.filter_list.blockSignals(False)
+
+    def filters_changed(self, item: QListWidgetItem) -> None:
+        if len(self.checked_filters()) > MAX_FILTERS:
+            self.filter_list.blockSignals(True)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.filter_list.blockSignals(False)
+            self.status_label.setText(f"Au plus {MAX_FILTERS} filtres.")
+
+    def on_variable_changed(self) -> None:
+        self.denominator_box.blockSignals(True)
+        self.denominator_box.clear()
+        self.denominator_box.addItem("(aucun)", "")
+        variable = self.variable_box.currentData()
+        if variable:
+            for name in wizard.denominator_candidates(self.table, self.roles, variable):
+                self.denominator_box.addItem(self.display(name), name)
+        if self._keep and self._keep.get("denominator"):
+            index = self.denominator_box.findData(self._keep["denominator"])
+            if index >= 0:
+                self.denominator_box.setCurrentIndex(index)
+        self.denominator_box.blockSignals(False)
+        self.refresh_advice()
+
+    def geometry(self) -> Geometry | None:
+        return describe_layer(self.layer).geometry
+
+    def qgis_style(self) -> bool:
+        return self.template_box.currentData() == wizard.QGIS_STYLE
+
+    def no_map(self) -> bool:
+        return self.template_box.currentData() == wizard.NO_MAP
+
+    def refresh_advice(self) -> None:
+        variable = self.variable_box.currentData()
+        self.template_box.blockSignals(True)
+        self.template_box.clear()
+        self.recommendation_items = []
+        if variable and self.geometry() is not None:
+            denominator = self.denominator_box.currentData() or None
+            self.recommendation_items = wizard.recommendations(
+                self.table, self.roles, self.geometry(), variable, denominator)
+            for item in self.recommendation_items:
+                if item.verdict != "impossible":
+                    self.template_box.addItem(
+                        f"{TEMPLATE_LABELS[item.template]} ({VERDICT_LABELS[item.verdict]})", item.template)
+        if self.geometry() is not None and not style_problem(self.layer):
+            # couche classée par l'utilisateur : son style est proposé d'abord
+            at = 0 if has_custom_style(self.layer) else self.template_box.count()
+            self.template_box.insertItem(at, TEMPLATE_LABELS["qgis"], wizard.QGIS_STYLE)
+        geometry = self.geometry()
+        if geometry is not None and self.table is not None and wizard.numeric_fields(self.table, self.roles):
+            for key in THEMATIC_TEMPLATES:          # densité et aplats : des surfaces seulement
+                if key not in ("dots", "bivariate") or geometry is Geometry.POLYGON:
+                    self.template_box.addItem(THEMATIC_LABELS[key], key)
+        self.template_box.addItem("Pas de carte (chiffres, graphiques, tableau)", wizard.NO_MAP)
+        self.template_box.setCurrentIndex(0)
+        if self._keep and self._keep.get("template"):
+            index = self.template_box.findData(self._keep["template"])
+            if index >= 0:
+                self.template_box.setCurrentIndex(index)
+        self._keep = None
+        self.template_box.blockSignals(False)
+        self.show_advice()
+        self.update_buttons()
+
+    def selected_recommendation(self):
+        template = self.template_box.currentData()
+        return next((r for r in self.recommendation_items if r.template == template), None)
+
+    def show_advice(self) -> None:
+        variable = self.variable_box.currentData()
+        lines = list(self.map_notes)
+        problem = self.map_problem()
+        if problem:
+            lines.append(f"<b>{problem}</b>")
+        item = self.selected_recommendation()
+        if item is not None:
+            lines.append(f"<b>{TEMPLATE_LABELS[item.template]}</b> : {item.why}.")
+            lines += [f"Limite : {x}." for x in item.limits]
+            if item.alternatives:
+                names = [TEMPLATE_LABELS.get(a, a) for a in item.alternatives if a]
+                if names:
+                    lines.append("Alternatives : " + ", ".join(names))
+            lines += [f"Piste : {x}." for x in item.transformations]
+        elif self.qgis_style():
+            lines.append("<b>Style de la couche QGIS</b> : les classes, couleurs, contours et libellés "
+                         "réglés dans QGIS sont repris tels quels (relus à chaque export).")
+            lines.append("Limite : motifs, dégradés et symboles composés sont réduits à une couleur "
+                         "de remplissage et un contour.")
+        elif self.thematic_template():
+            lines.append(f"<b>{THEMATIC_LABELS[self.thematic_template()]}</b> : "
+                         f"{THEMATIC_ADVICE[self.thematic_template()]}")
+        elif self.no_map():
+            lines.append("<b>Pas de carte</b> : le dashboard montre les chiffres, graphiques et tableau ; "
+                         "aucune géométrie n'est exportée.")
+            if self.geometry() is None:
+                lines.append("La couche n'a pas de géométrie : c'est la seule possibilité.")
+        elif variable:
+            lines.append("Aucune représentation possible pour cette variable.")
+        for item in self.recommendation_items:
+            if item.verdict == "impossible" and item is not self.selected_recommendation():
+                lines.append(f"{TEMPLATE_LABELS[item.template]} impossible : {item.why}.")
+        self.advice.setText("<br>".join(lines))
+        template = self.thematic_template()
+        classified = self.template_box.currentData() == "choropleth" or \
+            template in ("colored_symbols", "bivariate")
+        self.denominator_box.setEnabled(not self.no_map() and not self.qgis_style()
+                                        and template in (None, "bivariate"))
+        self.method_box.setEnabled(classified)
+        shown = {"Couleur selon (seconde variable)": template in ("colored_symbols", "bivariate"),
+                 "Couleur : rapporter à": template in ("colored_symbols", "bivariate"),
+                 "Champs représentés (2 à 8)": template in ("pie", "bars"),
+                 "Un point représente": template == "dots", "": template == "pie"}
+        for label, visible in shown.items():
+            self.thematic_rows[label].setVisible(visible)
+        self.thresholds_changed()
+
+    def thresholds_changed(self) -> None:
+        if not hasattr(self, "next_button"):            # pendant la construction de l'éditeur
+            return
+        template = self.template_box.currentData()
+        is_choropleth = template == "choropleth" and not self.no_map()
+        manual = is_choropleth and self.method_box.currentData() == "manual"
+        self.classes_spin.setEnabled((is_choropleth and not manual) or template == "colored_symbols")
+        self.thresholds_edit.setEnabled(manual)
+        self.update_buttons()
+
+    def map_problem(self) -> str:
+        if self.table is None:
+            return "Lisez d'abord les données."
+        variable = self.variable_box.currentData()
+        if self.no_map() or self.qgis_style():
+            return self.cards_problem() or self.charts_problem()
+        if self.thematic_template():
+            problem = self.thematic_problem()
+            if not problem and self.method_box.currentData() == "manual":
+                problem = "Seuils manuels : réservés à la carte choroplèthe ; choisissez une méthode."
+            return problem or self.cards_problem() or self.charts_problem()
+        if not variable:
+            return "Aucun champ cartographiable : confirmez au moins un champ numérique à l'étape 2."
+        if self.needs_confirmation(variable):
+            return f"Confirmez d'abord le rôle de « {variable} » à l'étape 2."
+        if self.template_box.currentData() is None:
+            return "Aucune représentation possible."
+        if self.template_box.currentData() == "choropleth" and self.method_box.currentData() == "manual":
+            problem = wizard.parse_thresholds(self.thresholds_edit.text())[1]
+            if problem:
+                return problem
+        return self.cards_problem() or self.charts_problem()
+
+    def current_cards(self) -> list[Indicator]:
+        if self.cards is not None:
+            return self.cards
+        if self.table is None:
+            return []
+        if self.no_map():
+            return wizard.default_cards(self.table, self.roles, labels=self.effective_labels())
+        return wizard.default_cards(self.table, self.roles, self.variable_box.currentData(),
+                                    self.denominator_box.currentData() or None, self.effective_labels())
+
+    def cards_problem(self) -> str:
+        if self.table is None:
+            return ""
+        for card in self.current_cards():
+            problem = self.card_problem(card)
+            if problem:
+                return f"Carte « {card.label or '?'} » : {problem} (section Cartes d'indicateurs)."
+        return ""
+
+    # ---- page : cartes d'indicateurs
+    def _page_cards(self) -> QWidget:
+        page = QWidget()
+        outer = QHBoxLayout(page)
+        left = QVBoxLayout()
+        outer.addLayout(left, 1)
+        self.card_list = QListWidget()
+        left.addWidget(self.card_list, 1)
+        self.card_add, self.card_remove = QPushButton("Ajouter une carte"), QPushButton("Supprimer")
+        self.card_reset = QPushButton("Revenir aux cartes proposées")
+        self.card_catalogue = QPushButton("Catalogue d'indicateurs…")
+        self.card_keep = QPushButton("Garder cette carte dans mon catalogue")
+        for button in (self.card_add, self.card_catalogue, self.card_remove, self.card_reset, self.card_keep):
+            left.addWidget(button)
+        form = QVBoxLayout()
+        outer.addLayout(form, 2)
+        intro = QLabel("Chaque carte affiche un chiffre du tableau de bord, recalculé quand on filtre ou "
+                       "qu'on sélectionne une entité. Les valeurs absentes sont écartées du calcul.")
+        intro.setWordWrap(True)
+        form.addWidget(intro)
+        self.card_title, self.card_unit = QLineEdit(), QLineEdit()
+        self.card_subtitle, self.card_source = QLineEdit(), QLineEdit()
+        self.card_calc, self.card_field, self.card_denominator = _combo(), _combo(), _combo()
+        self.card_dataset = _combo()
+        self.card_decimals = _combo()
+        self.card_decimals.addItem("Automatique", None)
+        for digits in range(0, 5):
+            self.card_decimals.addItem(f"{digits} décimale(s)", digits)
+        for key, label in wizard.CARD_CALCS.items():
+            self.card_calc.addItem(label, key)
+        self.card_field_label, self.card_denominator_label = QLabel("Champ"), QLabel("Divisé par")
+        for label, widget in (("Titre", self.card_title), ("Données", self.card_dataset),
+                              ("Calcul", self.card_calc),
+                              (self.card_field_label, self.card_field),
+                              (self.card_denominator_label, self.card_denominator),
+                              ("Unité", self.card_unit), ("Décimales", self.card_decimals),
+                              ("Sous-titre", self.card_subtitle), ("Source affichée", self.card_source)):
+            row = QHBoxLayout()
+            row.addWidget(label if isinstance(label, QLabel) else QLabel(label), 1)
+            row.addWidget(widget, 2)
+            form.addLayout(row)
+        self.card_value = QLabel()
+        self.card_value.setWordWrap(True)
+        form.addWidget(self.card_value)
+        form.addStretch(1)
+        self.card_list.currentRowChanged.connect(self.load_card)
+        self.card_add.clicked.connect(self.add_card)
+        self.card_remove.clicked.connect(self.remove_card)
+        self.card_reset.clicked.connect(self.reset_cards)
+        self.card_catalogue.clicked.connect(self.open_catalogue)
+        self.card_keep.clicked.connect(self.keep_card)
+        for edit in (self.card_title, self.card_unit, self.card_subtitle, self.card_source):
+            edit.textEdited.connect(self.card_edited)
+        for box in (self.card_calc, self.card_field, self.card_denominator, self.card_decimals):
+            box.activated.connect(self.card_edited)
+        self.card_dataset.activated.connect(self.card_dataset_changed)
+        return page
+
+    def card_problem(self, card: Indicator) -> str:
+        table, roles, _columns = self.data_of(card.dataset)
+        if table is None:
+            return "table complémentaire retirée ou pas encore lue"
+        return wizard.card_problem(card, table, roles)
+
+    def card_label(self, card: Indicator) -> str:
+        problem = self.card_problem(card) if self.table is not None else ""
+        return f"⚠ {card.label or '(sans titre)'}" if problem else card.label
+
+    def fill_cards(self, select: int = 0) -> None:
+        if self.table is None:
+            return
+        cards = self.current_cards()
+        self.card_list.blockSignals(True)
+        self.card_list.clear()
+        for card in cards:
+            self.card_list.addItem(self.card_label(card))
+        self.card_list.blockSignals(False)
+        self.card_remove.setEnabled(bool(cards))
+        self.card_reset.setEnabled(self.cards is not None)
+        if cards:
+            self.card_list.setCurrentRow(min(select, len(cards) - 1))
+        else:
+            self.load_card(-1)
+
+    def load_card(self, row: int) -> None:
+        cards = self.current_cards()
+        widgets = (self.card_title, self.card_unit, self.card_subtitle, self.card_source, self.card_calc,
+                   self.card_field, self.card_denominator, self.card_decimals, self.card_dataset)
+        enabled = 0 <= row < len(cards)
+        for widget in widgets:
+            widget.setEnabled(enabled)
+            widget.blockSignals(True)
+        dataset = cards[row].dataset if enabled else None
+        self.card_dataset.clear()
+        for key, name in self.datasets():
+            self.card_dataset.addItem(name, key or "")
+        if dataset and self.card_dataset.findData(dataset) < 0:
+            self.card_dataset.addItem(f"(table retirée : {dataset})", dataset)
+        self.card_dataset.setCurrentIndex(max(0, self.card_dataset.findData(dataset or "")))
+        table, roles, _columns = self.data_of(dataset)
+        numeric = wizard.numeric_fields(table, roles) if table is not None else []
+        for box in (self.card_field, self.card_denominator):
+            box.clear()
+            for name in numeric:
+                box.addItem(self.display(name), name)
+        if enabled:
+            card = cards[row]
+            self.card_title.setText(card.label)
+            self.card_unit.setText(card.unit or "")
+            self.card_subtitle.setText(card.subtitle)
+            self.card_source.setText(card.source)
+            self.card_calc.setCurrentIndex(max(0, self.card_calc.findData(card.type)))
+            self.card_field.setCurrentIndex(max(0, self.card_field.findData(
+                card.numerator if card.type == "ratio" else card.field)))
+            self.card_denominator.setCurrentIndex(max(0, self.card_denominator.findData(card.denominator)))
+            self.card_decimals.setCurrentIndex(max(0, self.card_decimals.findData(card.decimals)))
+        for widget in widgets:
+            widget.blockSignals(False)
+        self.show_card_kind()
+        self.show_card_value()
+
+    def show_card_kind(self) -> None:
+        kind = self.card_calc.currentData()
+        self.card_field.setVisible(kind != "count")
+        self.card_field_label.setVisible(kind != "count")
+        self.card_field_label.setText("Numérateur" if kind == "ratio" else "Champ")
+        self.card_denominator.setVisible(kind == "ratio")
+        self.card_denominator_label.setVisible(kind == "ratio")
+
+    def card_from_form(self, card: Indicator) -> Indicator:
+        kind = self.card_calc.currentData()
+        field = self.card_field.currentData()
+        return Indicator(
+            card.id, self.card_title.text().strip(), kind,
+            field=field if kind not in ("count", "ratio") else None,
+            numerator=field if kind == "ratio" else None,
+            denominator=self.card_denominator.currentData() if kind == "ratio" else None,
+            unit=self.card_unit.text().strip() or None, description=card.description,
+            decimals=self.card_decimals.currentData(), subtitle=self.card_subtitle.text().strip(),
+            source=self.card_source.text().strip(), dataset=self.card_dataset.currentData() or None)
+
+    def card_dataset_changed(self, *_args) -> None:
+        self.card_edited()
+        self.load_card(self.card_list.currentRow())
+
+    def card_edited(self, *_args) -> None:
+        row = self.card_list.currentRow()
+        cards = list(self.current_cards())
+        if not 0 <= row < len(cards):
+            return
+        cards[row] = self.card_from_form(cards[row])
+        self.cards = cards
+        self.card_list.item(row).setText(self.card_label(cards[row]))
+        self.card_reset.setEnabled(True)
+        self.show_card_kind()
+        self.show_card_value()
+        self.update_buttons()
+
+    def show_card_value(self) -> None:
+        cards = self.current_cards()
+        row = self.card_list.currentRow()
+        if not 0 <= row < len(cards) or self.table is None:
+            self.card_value.setText("")
+            return
+        card = cards[row]
+        problem = self.card_problem(card)
+        if problem:
+            self.card_value.setText(f"<b>À corriger</b> : {problem}.")
+            return
+        value = compute(card, self.data_of(card.dataset)[2]).value
+        if value is None:
+            self.card_value.setText("Valeur actuelle : aucune valeur utilisable.")
+            return
+        digits = card.decimals if card.decimals is not None else (0 if float(value).is_integer() else 1)
+        unit = f" {card.unit}" if card.unit else ""
+        self.card_value.setText(f"Valeur actuelle sur toutes les entités : <b>{value:,.{digits}f}{unit}</b>"
+                                .replace(",", " "))
+
+    def add_card(self) -> None:
+        if self.table is None:
+            return
+        cards = list(self.current_cards())
+        if len(cards) >= MAX_CARDS:
+            self.status_label.setText(f"Au plus {MAX_CARDS} cartes.")
+            return
+        used = {c.id for c in cards}
+        number = next(n for n in range(1, 100) if f"card-{n}" not in used)
+        cards.append(Indicator(f"card-{number}", "Nouvelle carte", "count"))
+        self.cards = cards
+        self.fill_cards(len(cards) - 1)
+        self.card_title.setFocus()
+        self.update_buttons()
+
+    def remove_card(self) -> None:
+        row = self.card_list.currentRow()
+        cards = list(self.current_cards())
+        if not 0 <= row < len(cards):
+            return
+        del cards[row]
+        self.cards = cards
+        self.fill_cards(row)
+        self.update_buttons()
+
+    def open_catalogue(self) -> None:
+        """Ajoute aux cartes des indicateurs du catalogue (intégrés selon les champs, ou personnels)."""
+        dataset = self.card_dataset.currentData() or None
+        table, roles, _columns = self.data_of(dataset)
+        if table is None:
+            return
+        numeric = wizard.numeric_fields(table, roles)
+        counts = [n for n in numeric if roles.get(n) == Role.COUNT]
+        cards = list(self.current_cards())
+        dialog = CatalogueDialog(numeric, counts, {c.id for c in cards}, self)
+        if not compat.exec_dialog(dialog):
+            return
+        added = 0
+        for entry in dialog.chosen():
+            if len(cards) >= MAX_CARDS:
+                self.status_label.setText(f"Au plus {MAX_CARDS} cartes.")
+                break
+            cards.append(replace(catalogue.to_card(entry, {c.id for c in cards}), dataset=dataset))
+            added += 1
+        if added:
+            self.cards = cards
+            self.fill_cards(len(cards) - 1)
+            self.update_buttons()
+            self.status_label.setText(f"{added} carte(s) ajoutée(s) depuis le catalogue.")
+
+    def keep_card(self) -> None:
+        """Enregistre la carte choisie dans le catalogue personnel, pour les prochains dashboards."""
+        row = self.card_list.currentRow()
+        cards = self.current_cards()
+        if not 0 <= row < len(cards):
+            return
+        path = user_catalogue_path()
+        try:
+            entries = catalogue.load_file(path)
+            entry = catalogue.from_card(cards[row])
+            entries = [e for e in entries if e.key != entry.key] + [entry]
+            catalogue.save_file(path, entries)
+        except (catalogue.CatalogueError, OSError) as error:
+            self.status_label.setText(f"Catalogue personnel inchangé : {error}")
+            return
+        self.status_label.setText(f"« {entry.label} » est gardée dans votre catalogue ({path}).")
+
+    def reset_cards(self) -> None:
+        self.cards = None
+        self.fill_cards()
+        self.update_buttons()
+
+    def current_choice(self) -> wizard.MapChoice:
+        item = self.selected_recommendation()
+        if self.no_map():
+            return wizard.MapChoice(None, wizard.NO_MAP)
+        if self.qgis_style():
+            return wizard.MapChoice(self.variable_box.currentData(), wizard.QGIS_STYLE)
+        if self.thematic_template():
+            return wizard.MapChoice(
+                self.variable_box.currentData(), self.thematic_template(),
+                (self.denominator_box.currentData() or None) if self.thematic_template() == "bivariate"
+                else None, self.method_box.currentData(), self.classes_spin.value(),
+                color=self.color_box.currentData(),
+                color_denominator=self.color_denom_box.currentData() or None,
+                series=self.checked_series(), dot_value=self.dot_spin.value() or None,
+                fixed_size=self.fixed_check.isChecked())
+        return wizard.MapChoice(
+            self.variable_box.currentData(), self.template_box.currentData(),
+            self.denominator_box.currentData() or None, self.method_box.currentData(),
+            self.classes_spin.value(), item.palette_kind if item else None,
+            wizard.parse_thresholds(self.thresholds_edit.text())[0]
+            if self.method_box.currentData() == "manual" else None)
+
+    # ---- page : graphiques
+    def _page_charts(self) -> QWidget:
+        page = QWidget()
+        outer = QHBoxLayout(page)
+        left = QVBoxLayout()
+        outer.addLayout(left, 1)
+        self.chart_list = QListWidget()
+        left.addWidget(self.chart_list, 1)
+        self.chart_add, self.chart_remove = QPushButton("Ajouter un graphique"), QPushButton("Supprimer")
+        left.addWidget(self.chart_add)
+        left.addWidget(self.chart_remove)
+        form = QVBoxLayout()
+        outer.addLayout(form, 2)
+        intro = QLabel("Un graphique n'a pas besoin de carte : pyramide des âges, répartition d'activités, "
+                       "comparaison de catégories. Il est recalculé (somme des lignes visibles) quand on "
+                       "filtre ou qu'on sélectionne.")
+        intro.setWordWrap(True)
+        form.addWidget(intro)
+        self.chart_title, self.chart_unit, self.chart_source = QLineEdit(), QLineEdit(), QLineEdit()
+        self.chart_left_label, self.chart_right_label = QLineEdit(), QLineEdit()
+        self.chart_kind, self.chart_category, self.chart_indicator = _combo(), _combo(), _combo()
+        self.chart_dataset = _combo()
+        self.chart_left, self.chart_right, self.chart_format = _combo(), _combo(), _combo()
+        self.chart_x, self.chart_y, self.chart_point = _combo(), _combo(), _combo()
+        self.chart_date, self.chart_period = _combo(), _combo()
+        self.chart_denom = _combo()
+        self.chart_split, self.chart_split_a, self.chart_split_b = _combo(), _combo(), _combo()
+        self.chart_left2, self.chart_right2 = _combo(), _combo()
+        self.chart_origin, self.chart_destination, self.chart_value = _combo(), _combo(), _combo()
+        self.chart_bins = QSpinBox()
+        self.chart_bins.setRange(MIN_BINS, MAX_BINS)
+        self.chart_bins.setValue(DEFAULT_BINS)
+        for key, label in PERIODS.items():
+            self.chart_period.addItem(label, key)
+        self.chart_format.addItem("Une ligne par classe (champ de classe)", "long")
+        self.chart_format.addItem("Un couple de champs par classe", "wide")
+        for key, label in CHART_KINDS.items():
+            self.chart_kind.addItem(label, key)
+        self.chart_series = QListWidget()
+        self.chart_series.setMaximumHeight(120)
+        self.chart_bands = QTableWidget(0, 3)
+        self.chart_bands.setHorizontalHeaderLabels(["Classe", "Côté gauche", "Côté droit"])
+        self.chart_bands.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.chart_bands.setMaximumHeight(160)
+        self.band_add, self.band_remove = QPushButton("Ajouter une classe"), QPushButton("Retirer la classe")
+        bands_buttons = QWidget()
+        bands_row = QHBoxLayout(bands_buttons)
+        bands_row.setContentsMargins(0, 0, 0, 0)
+        bands_row.addWidget(self.band_add)
+        bands_row.addWidget(self.band_remove)
+        self.chart_percent = QCheckBox("Afficher en part du total (%)")
+        self.chart_display = _combo()
+        self.chart_display.setToolTip("Camembert : barres par catégorie ou répartition entre champs. "
+                                      "Courbe : catégories dans leur ordre (années, classes…).")
+        self.chart_decimals = _combo()
+        self.chart_decimals.addItem("Automatique", None)
+        for digits in range(0, 5):
+            self.chart_decimals.addItem(f"{digits} décimale(s)", digits)
+        self.chart_rows: dict[str, QWidget] = {}
+        for key, label, widget in (
+                ("title", "Titre", self.chart_title), ("dataset", "Données", self.chart_dataset),
+                ("kind", "Type", self.chart_kind), ("display", "Affichage", self.chart_display),
+                ("format", "Données de la pyramide", self.chart_format),
+                ("category", "Catégorie (ou classe)", self.chart_category),
+                ("x", "Axe horizontal", self.chart_x), ("y", "Axe vertical", self.chart_y),
+                ("denominator", "Rapporté à (taux)", self.chart_denom),
+                ("bins", "Nombre de classes", self.chart_bins),
+                ("label", "Nom des points", self.chart_point),
+                ("date", "Champ de dates", self.chart_date), ("period", "Période", self.chart_period),
+                ("indicator", "Valeur", self.chart_indicator),
+                ("series", "Champs (séries)", self.chart_series),
+                ("left", "Côté gauche", self.chart_left), ("right", "Côté droit", self.chart_right),
+                ("bands", "Classes", self.chart_bands), ("bandbuttons", "", bands_buttons),
+                ("origin", "Origine", self.chart_origin),
+                ("destination", "Destination", self.chart_destination),
+                ("value", "Valeur du flux", self.chart_value),
+                ("split", "Comparer deux valeurs de", self.chart_split),
+                ("splitA", "Première valeur", self.chart_split_a),
+                ("splitB", "Seconde valeur (en contour)", self.chart_split_b),
+                ("left2", "ou seconde pyramide : gauche", self.chart_left2),
+                ("right2", "seconde pyramide : droite", self.chart_right2),
+                ("leftLabel", "Libellé gauche", self.chart_left_label),
+                ("rightLabel", "Libellé droit", self.chart_right_label),
+                ("percent", "", self.chart_percent), ("unit", "Unité", self.chart_unit),
+                ("decimals", "Décimales", self.chart_decimals),
+                ("source", "Source affichée", self.chart_source)):
+            holder = QWidget()
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(QLabel(label), 1)
+            row.addWidget(widget, 2)
+            form.addWidget(holder)
+            self.chart_rows[key] = holder
+        self.chart_status = QLabel()
+        self.chart_status.setWordWrap(True)
+        form.addWidget(self.chart_status)
+        form.addStretch(1)
+        self.chart_list.currentRowChanged.connect(self.load_chart)
+        self.chart_add.clicked.connect(self.add_chart)
+        self.chart_remove.clicked.connect(self.remove_chart)
+        self.band_add.clicked.connect(self.add_band)
+        self.band_remove.clicked.connect(self.remove_band)
+        for edit in (self.chart_title, self.chart_unit, self.chart_source, self.chart_left_label,
+                     self.chart_right_label):
+            edit.textEdited.connect(self.chart_edited)
+        for box in (self.chart_kind, self.chart_category, self.chart_indicator, self.chart_left,
+                    self.chart_right, self.chart_format, self.chart_decimals, self.chart_x, self.chart_y,
+                    self.chart_point, self.chart_date, self.chart_period):
+            box.activated.connect(self.chart_edited)
+        self.chart_percent.toggled.connect(self.chart_edited)
+        self.chart_denom.activated.connect(self.chart_edited)
+        self.chart_bins.valueChanged.connect(self.chart_edited)
+        for box in (self.chart_split_a, self.chart_split_b, self.chart_left2, self.chart_right2,
+                    self.chart_origin, self.chart_destination, self.chart_value):
+            box.activated.connect(self.chart_edited)
+        self.chart_split.activated.connect(self.chart_split_changed)
+        self.chart_kind.activated.connect(lambda _i: self.load_chart(self.chart_list.currentRow()))
+        self.chart_display.currentIndexChanged.connect(lambda _i: self.chart_edited())
+        self.chart_dataset.activated.connect(self.chart_dataset_changed)
+        self.chart_series.itemChanged.connect(self.chart_edited)
+        self.chart_bands.cellChanged.connect(self.chart_edited)
+        return page
+
+    def chart_sets(self, dataset: str | None = None) -> tuple[set[str], set[str], set[str], set[str]]:
+        table, roles, _columns = self.data_of(dataset)
+        numeric = set(wizard.numeric_fields(table, roles))
+        categories = set(wizard.chart_categories(table, roles))
+        indicators = {c.id for c in self.current_cards() if (c.dataset or None) == (dataset or None)}
+        return numeric, categories, indicators | ({"n"} if not dataset else set()), \
+            set(wizard.temporal_fields(table, roles))
+
+    def chart_problem(self, options: dict) -> str:
+        if self.table is None:
+            return ""
+        if self.data_of(options.get("dataset"))[0] is None:
+            return "table complémentaire retirée ou pas encore lue"
+        return chart_problem(options, *self.chart_sets(options.get("dataset")))
+
+    def charts_problem(self) -> str:
+        for options in self.charts:
+            problem = self.chart_problem(options)
+            if problem:
+                return f"Graphique « {self.chart_label(options)} » : {problem} (section Graphiques)."
+        return ""
+
+    def chart_label(self, options: dict) -> str:
+        cards = {c.id: c.label for c in self.current_cards()} | {"n": "Entités"}
+        return default_title(options, cards.get(options.get("indicator")))
+
+    def fill_charts(self, select: int = 0) -> None:
+        if self.table is None:
+            return
+        self.chart_list.blockSignals(True)
+        self.chart_list.clear()
+        for options in self.charts:
+            mark = "⚠ " if self.chart_problem(options) else ""
+            self.chart_list.addItem(f"{mark}{self.chart_label(options)}")
+        self.chart_list.blockSignals(False)
+        self.chart_remove.setEnabled(bool(self.charts))
+        self.chart_add.setEnabled(len(self.charts) < MAX_CHARTS)
+        if self.charts:
+            self.chart_list.setCurrentRow(min(select, len(self.charts) - 1))
+        else:
+            self.load_chart(-1)
+
+    def _fill_combo(self, box: QComboBox, names: list[str], wanted: object, empty: str | None = None) -> None:
+        box.clear()
+        if empty is not None:
+            box.addItem(empty, "")
+        for name in names:
+            box.addItem(self.display(name), name)
+        box.setCurrentIndex(max(0, box.findData(wanted)))
+
+    def load_chart(self, row: int) -> None:
+        enabled = 0 <= row < len(self.charts) and self.table is not None
+        widgets = (self.chart_title, self.chart_unit, self.chart_source, self.chart_left_label,
+                   self.chart_right_label, self.chart_kind, self.chart_category, self.chart_indicator,
+                   self.chart_left, self.chart_right, self.chart_format, self.chart_decimals,
+                   self.chart_percent, self.chart_series, self.chart_bands, self.band_add, self.band_remove,
+                   self.chart_dataset, self.chart_display, self.chart_x, self.chart_y, self.chart_point,
+                   self.chart_date, self.chart_period, self.chart_denom, self.chart_bins,
+                   self.chart_split, self.chart_split_a, self.chart_split_b, self.chart_left2,
+                   self.chart_right2, self.chart_origin, self.chart_destination, self.chart_value)
+        for widget in widgets:
+            widget.setEnabled(enabled)
+            widget.blockSignals(True)
+        if enabled:
+            o = self.charts[row]
+            dataset = o.get("dataset")
+            self.chart_dataset.clear()
+            for key, name in self.datasets():
+                self.chart_dataset.addItem(name, key or "")
+            if dataset and self.chart_dataset.findData(dataset) < 0:
+                self.chart_dataset.addItem(f"(table retirée : {dataset})", dataset)
+            self.chart_dataset.setCurrentIndex(max(0, self.chart_dataset.findData(dataset or "")))
+            table, roles, _columns = self.data_of(dataset)
+            if table is None:
+                table, roles = self.table, {}
+            numeric = wizard.numeric_fields(table, roles)
+            self.chart_title.setText(o.get("title", ""))
+            self.chart_unit.setText(o.get("unit", ""))
+            self.chart_source.setText(o.get("source", ""))
+            self.chart_left_label.setText(o.get("leftLabel", ""))
+            self.chart_right_label.setText(o.get("rightLabel", ""))
+            self.chart_kind.setCurrentIndex(max(0, self.chart_kind.findData(o.get("kind", "bar"))))
+            self._fill_combo(self.chart_category, wizard.chart_categories(table, roles), o.get("category"),
+                             {"box": "(aucune : une seule boîte)",
+                              "ternary": "(aucune couleur par catégorie)"}.get(o.get("kind")))
+            every = [c.name for c in table.columns]
+            self._fill_combo(self.chart_origin, every, o.get("origin"))
+            self._fill_combo(self.chart_destination, every, o.get("destination") or (every[1:2] or [None])[0])
+            self._fill_combo(self.chart_value, numeric, o.get("value"))
+            self._fill_combo(self.chart_split, wizard.chart_categories(table, roles), o.get("split"),
+                             "(pas de comparaison)")
+            self._fill_split_values(dataset, o.get("split"), o.get("splitValues") or [])
+            self._fill_combo(self.chart_left2, numeric, o.get("left2"), "(aucun)")
+            self._fill_combo(self.chart_right2, numeric, o.get("right2"), "(aucun)")
+            self._fill_combo(self.chart_denom, numeric, o.get("denominator"), "(aucun)")
+            self.chart_bins.setValue(o.get("bins", DEFAULT_BINS))
+            self.chart_indicator.clear()
+            for card in self.current_cards():
+                if (card.dataset or None) == (dataset or None):
+                    self.chart_indicator.addItem(card.label, card.id)
+            if not dataset and self.chart_indicator.findData("n") < 0:
+                self.chart_indicator.addItem("Nombre d'entités", "n")
+            self.chart_indicator.setCurrentIndex(max(0, self.chart_indicator.findData(o.get("indicator"))))
+            self._fill_combo(self.chart_x, numeric, o.get("x"))
+            self._fill_combo(self.chart_y, numeric, o.get("y") or (numeric[1:2] or [None])[0])
+            self._fill_combo(self.chart_point, [c.name for c in table.columns], o.get("label"), "(numéro)")
+            self._fill_combo(self.chart_date, wizard.temporal_fields(table, roles), o.get("date"))
+            self.chart_period.setCurrentIndex(max(0, self.chart_period.findData(o.get("period", "year"))))
+            self._fill_combo(self.chart_left, numeric, o.get("left"))
+            self._fill_combo(self.chart_right, numeric, o.get("right"))
+            self.chart_format.setCurrentIndex(1 if o.get("bands") else 0)
+            self.chart_decimals.setCurrentIndex(max(0, self.chart_decimals.findData(o.get("decimals"))))
+            self.chart_percent.setChecked(bool(o.get("percent")))
+            self.fill_displays(o.get("kind") or "bar", o.get("display", "bars"))
+            chosen = [s.get("field") for s in o.get("series", [])]
+            self.chart_series.clear()
+            for name in numeric:
+                item = QListWidgetItem(self.display(name))
+                item.setData(Qt.ItemDataRole.UserRole, name)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked if name in chosen else Qt.CheckState.Unchecked)
+                self.chart_series.addItem(item)
+            self.chart_bands.setRowCount(0)
+            for band in o.get("bands", []):
+                self._add_band_row(band.get("label", ""), band.get("left"), band.get("right"))
+        for widget in widgets:
+            widget.blockSignals(False)
+        self.show_chart_kind()
+        self.show_chart_status()
+
+    def _fill_split_values(self, dataset: str | None, name: str | None, chosen: list) -> None:
+        columns = self.data_of(dataset)[2] or {}
+        values = sorted({str(v) for v in columns.get(name, []) if v is not None})[:200] if name else []
+        for k, box in enumerate((self.chart_split_a, self.chart_split_b)):
+            box.clear()
+            for value in values:
+                box.addItem(value, value)
+            wanted = box.findData(chosen[k]) if len(chosen) > k else -1
+            box.setCurrentIndex(wanted if wanted >= 0 else min(k, len(values) - 1))
+
+    def chart_split_changed(self, *_args) -> None:
+        self._fill_split_values(self.chart_dataset.currentData() or None,
+                                self.chart_split.currentData() or None, [])
+        self.chart_edited()
+
+    def _add_band_row(self, label: str, left: object, right: object) -> None:
+        table, roles, _columns = self.data_of(self.chart_dataset.currentData() or None)
+        numeric = wizard.numeric_fields(table, roles) if table is not None else []
+        row = self.chart_bands.rowCount()
+        self.chart_bands.insertRow(row)
+        self.chart_bands.setItem(row, 0, QTableWidgetItem(label))
+        for column, wanted in ((1, left), (2, right)):
+            box = _combo()
+            self._fill_combo(box, numeric, wanted)
+            box.activated.connect(self.chart_edited)
+            self.chart_bands.setCellWidget(row, column, box)
+
+    def add_band(self) -> None:
+        if self.chart_bands.rowCount() >= MAX_BANDS:
+            return
+        self.chart_bands.blockSignals(True)
+        self._add_band_row(f"Classe {self.chart_bands.rowCount() + 1}", None, None)
+        self.chart_bands.blockSignals(False)
+        self.chart_edited()
+
+    def remove_band(self) -> None:
+        row = self.chart_bands.currentRow()
+        if row < 0:
+            row = self.chart_bands.rowCount() - 1
+        if row >= 0:
+            self.chart_bands.removeRow(row)
+            self.chart_edited()
+
+    def show_chart_kind(self) -> None:
+        kind = self.chart_kind.currentData()
+        wide = kind == "pyramid" and self.chart_format.currentData() == "wide"
+        shown = {
+            "format": kind == "pyramid",
+            "category": kind in ("bar", "stacked", "grouped", "box", "ternary")
+            or (kind == "pyramid" and not wide),
+            "denominator": kind in (*DISTRIBUTIONS, "lorenz"), "bins": kind == "histogram",
+            "origin": kind in FLOWS, "destination": kind in FLOWS, "value": kind in FLOWS,
+            "split": kind == "pyramid",
+            "splitA": kind == "pyramid" and bool(self.chart_split.currentData()),
+            "splitB": kind == "pyramid" and bool(self.chart_split.currentData()),
+            "left2": kind == "pyramid" and not wide and not self.chart_split.currentData(),
+            "right2": kind == "pyramid" and not wide and not self.chart_split.currentData(),
+            "indicator": kind in ("bar", "time"),
+            "x": kind in ("scatter", "lorenz", "rank", *DISTRIBUTIONS), "y": kind == "scatter",
+            "label": kind in ("scatter", "box", "ternary", "rank"),
+            "date": kind == "time", "period": kind == "time",
+            "display": kind not in OWN_DRAWING,
+            "series": kind in ("fields", "stacked", "grouped", "ternary"),
+            "left": kind == "pyramid" and not wide, "right": kind == "pyramid" and not wide,
+            "bands": wide, "bandbuttons": wide,
+            "leftLabel": kind == "pyramid", "rightLabel": kind == "pyramid",
+            "percent": kind not in ("bar", "scatter", "box", "ternary", "lorenz", "rank", *FLOWS),
+            "unit": kind not in ("bar", "time", "ternary", "lorenz"),
+            "decimals": kind not in ("bar", "time"),
+        }
+        if self.chart_display.count() != sum(kind in k for k in DISPLAY_KINDS.values()):
+            self.fill_displays(kind, self.chart_display.currentData())
+        for key, holder in self.chart_rows.items():
+            holder.setVisible(shown.get(key, True))
+
+    def chart_from_form(self) -> dict:
+        kind = self.chart_kind.currentData()
+        o: dict = {"kind": kind, "dataset": self.chart_dataset.currentData() or None}
+        if self.chart_title.text().strip():
+            o["title"] = self.chart_title.text().strip()
+        if kind == "bar":
+            o["category"] = self.chart_category.currentData()
+            o["indicator"] = self.chart_indicator.currentData()
+        elif kind == "scatter":
+            o.update(x=self.chart_x.currentData(), y=self.chart_y.currentData(),
+                     label=self.chart_point.currentData() or None)
+        elif kind in FLOWS:
+            o.update(origin=self.chart_origin.currentData(),
+                     destination=self.chart_destination.currentData(), value=self.chart_value.currentData())
+        elif kind == "ternary":
+            items = [self.chart_series.item(i) for i in range(self.chart_series.count())]
+            o["series"] = [{"label": self.display(i.data(Qt.ItemDataRole.UserRole)).split(" [")[0],
+                            "field": i.data(Qt.ItemDataRole.UserRole)}
+                           for i in items if i.checkState() == Qt.CheckState.Checked]
+            o.update(category=self.chart_category.currentData() or None,
+                     label=self.chart_point.currentData() or None)
+        elif kind == "lorenz":
+            o.update(x=self.chart_x.currentData(), denominator=self.chart_denom.currentData() or None)
+        elif kind == "rank":
+            o.update(x=self.chart_x.currentData(), label=self.chart_point.currentData() or None)
+        elif kind in DISTRIBUTIONS:
+            o.update(x=self.chart_x.currentData(), denominator=self.chart_denom.currentData() or None)
+            if kind == "histogram":
+                o["bins"] = self.chart_bins.value()
+            else:
+                o.update(category=self.chart_category.currentData() or None,
+                         label=self.chart_point.currentData() or None)
+        elif kind == "time":
+            o.update(date=self.chart_date.currentData(), period=self.chart_period.currentData(),
+                     indicator=self.chart_indicator.currentData())
+        elif kind in ("fields", "stacked", "grouped"):
+            if kind != "fields":
+                o["category"] = self.chart_category.currentData()
+            items = [self.chart_series.item(i) for i in range(self.chart_series.count())]
+            o["series"] = [{"label": self.display(i.data(Qt.ItemDataRole.UserRole)).split(" [")[0],
+                            "field": i.data(Qt.ItemDataRole.UserRole)}
+                           for i in items if i.checkState() == Qt.CheckState.Checked]
+        else:
+            if self.chart_format.currentData() == "wide":
+                o["bands"] = []
+                for row in range(self.chart_bands.rowCount()):
+                    label = self.chart_bands.item(row, 0)
+                    o["bands"].append({
+                        "label": (label.text() if label else "").strip(),
+                        "left": self.chart_bands.cellWidget(row, 1).currentData(),
+                        "right": self.chart_bands.cellWidget(row, 2).currentData()})
+            else:
+                o["category"] = self.chart_category.currentData()
+                o["left"] = self.chart_left.currentData()
+                o["right"] = self.chart_right.currentData()
+            split = self.chart_split.currentData()
+            if split:
+                o.update(split=split, splitValues=[self.chart_split_a.currentData(),
+                                                   self.chart_split_b.currentData()])
+            elif self.chart_format.currentData() != "wide" and self.chart_left2.currentData():
+                o.update(left2=self.chart_left2.currentData(), right2=self.chart_right2.currentData())
+            for key, edit in (("leftLabel", self.chart_left_label), ("rightLabel", self.chart_right_label)):
+                if edit.text().strip():
+                    o[key] = edit.text().strip()
+        if kind == "time" and self.chart_percent.isChecked():
+            o["percent"] = True
+        if kind not in ("bar", "time"):
+            if self.chart_percent.isChecked() and kind not in ("scatter", "box", "ternary", "lorenz",
+                                                              "rank", *FLOWS):
+                o["percent"] = True
+            if self.chart_unit.text().strip():
+                o["unit"] = self.chart_unit.text().strip()
+            if self.chart_decimals.currentData() is not None:
+                o["decimals"] = self.chart_decimals.currentData()
+        if self.chart_source.text().strip():
+            o["source"] = self.chart_source.text().strip()
+        display = self.chart_display.currentData()
+        if display and display != "bars" and kind in DISPLAY_KINDS[display]:
+            o["display"] = display
+        return {k: v for k, v in o.items() if v not in (None, "")}
+
+    def fill_displays(self, kind: str, wanted: str | None) -> None:
+        self.chart_display.blockSignals(True)
+        self.chart_display.clear()
+        for key, label in DISPLAYS.items():
+            if kind in DISPLAY_KINDS[key]:
+                self.chart_display.addItem(label, key)
+        self.chart_display.setCurrentIndex(max(0, self.chart_display.findData(wanted)))
+        self.chart_display.blockSignals(False)
+
+    def chart_edited(self, *_args) -> None:
+        row = self.chart_list.currentRow()
+        if not 0 <= row < len(self.charts):
+            return
+        self.charts[row] = self.chart_from_form()
+        mark = "⚠ " if self.chart_problem(self.charts[row]) else ""
+        self.chart_list.item(row).setText(f"{mark}{self.chart_label(self.charts[row])}")
+        self.show_chart_kind()
+        self.show_chart_status()
+        self.update_buttons()
+
+    def show_chart_status(self) -> None:
+        row = self.chart_list.currentRow()
+        if not 0 <= row < len(self.charts) or self.table is None:
+            self.chart_status.setText("" if self.charts else "Aucun graphique : « Ajouter un graphique ».")
+            return
+        options = self.charts[row]
+        problem = self.chart_problem(options)
+        if problem:
+            self.chart_status.setText(f"<b>À corriger</b> : {problem}.")
+            return
+        if options.get("kind") == "scatter":
+            data = compute_chart(options, self.data_of(options.get("dataset"))[2])
+            self.chart_status.setText(" ".join([f"{len(data.values)} point(s) : une entité par point, si "
+                                                "ses deux valeurs sont présentes.", *data.warnings]))
+            return
+        if options.get("kind") == "time":
+            self.chart_status.setText("Une valeur par période, dans l'ordre du temps, dessinée en courbe ; "
+                                      "les entités sans date sont écartées.")
+            return
+        if options.get("kind") in ("ternary", "lorenz", "rank", *FLOWS):
+            data = compute_chart(options, self.data_of(options.get("dataset"))[2])
+            text = data.note or f"{len(data.values)} point(s)."
+            self.chart_status.setText(" ".join([text, *data.warnings]))
+            return
+        if options.get("kind") in DISTRIBUTIONS:
+            data = compute_chart(options, self.data_of(options.get("dataset"))[2])
+            if options["kind"] == "histogram":
+                text = (f"{sum(row[0] or 0 for row in data.values):.0f} valeur(s) en {len(data.categories)} "
+                        "classes de même largeur ; l'axe reste fixe quand on filtre.")
+                if options.get("percent"):
+                    text = f"Part des entités dans chacune des {len(data.categories)} classes (%)."
+            else:
+                extremes = sum(len(x) for x in data.outliers)
+                text = (f"{len(data.categories)} boîte(s), {extremes} valeur(s) extrême(s) au-delà de 1,5 "
+                        "écart interquartile.")
+            self.chart_status.setText(" ".join([text, *data.warnings]))
+            return
+        if options.get("kind", "bar") == "bar":
+            self.chart_status.setText("Barres triées de la plus grande à la plus petite (15 au plus).")
+            return
+        data = compute_chart(options, self.data_of(options.get("dataset"))[2])
+        lines = [f"{len(data.categories)} catégorie(s) × {len(data.series)} série(s)."]
+        if any(v is None for row_values in data.values for v in row_values):
+            lines.append("Certaines valeurs sont absentes (cellules vides).")
+        lines += data.warnings
+        self.chart_status.setText(" ".join(lines))
+
+    def chart_dataset_changed(self, *_args) -> None:
+        self.chart_edited()
+        self.load_chart(self.chart_list.currentRow())
+
+    def add_chart(self) -> None:
+        if self.table is None or len(self.charts) >= MAX_CHARTS:
+            return
+        categories = wizard.chart_categories(self.table, self.roles)
+        numeric = wizard.numeric_fields(self.table, self.roles)
+        if categories and len(numeric) >= 2:
+            options = {"kind": "pyramid", "category": categories[0], "left": numeric[0], "right": numeric[1],
+                       "leftLabel": "Hommes", "rightLabel": "Femmes"}
+        elif numeric:
+            options = {"kind": "fields", "series": [{"label": n, "field": n} for n in numeric[:4]]}
+        else:
+            options = {"kind": "bar", "category": categories[0] if categories else "", "indicator": "n"}
+        self.charts.append(options)
+        self.fill_charts(len(self.charts) - 1)
+        self.update_buttons()
+
+    def remove_chart(self) -> None:
+        row = self.chart_list.currentRow()
+        if 0 <= row < len(self.charts):
+            del self.charts[row]
+            self.fill_charts(row)
+            self.update_buttons()
+
+    # ---- page 4 : export
+    def _page_layout(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        intro = QLabel("Disposez les tuiles sur la grille de 12 colonnes : la page exportée reprend cette "
+                       "disposition (sur un écran étroit, les tuiles s'empilent dans l'ordre de lecture). "
+                       "Le mode consultation essaie la carte et la sélection sans quitter QGIS.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.layout_canvas = LayoutCanvas()
+        self.layout_canvas.changed.connect(self.frames_changed)
+        layout.addWidget(self.layout_canvas, 1)
+        return page
+
+    def refresh_layout(self) -> None:
+        """Reconstruit l'aperçu natif à partir des choix des autres sections."""
+        if self.table is None or self.map_problem():
+            self.layout_canvas.set_content(None)
+            self.layout_canvas.status.setText(self.map_problem() or "Lisez d'abord les données.")
+            return
+        try:
+            dashboard = self.build()
+        except (*FAILURES, ValueError) as error:
+            self.layout_canvas.set_content(None)
+            self.layout_canvas.status.setText(f"Aperçu impossible : {error}")
+            return
+        block, others, note = None, {}, ""
+        if dashboard.map is not None:
+            try:
+                block, others = self.map_blocks(dashboard)
+            except (ExportError, ClassificationError, StyleError, KeyError) as error:
+                note = f" Carte non dessinée : {error}"
+        tables = {e["id"]: e["columns"] for e in self.extra if e["columns"] is not None}
+        shapes = self.shapes if self.shapes_layer == self.layer.id() else None
+        self.layout_canvas.set_content(Content(dashboard, self.columns, tables, block, shapes, others,
+                                               self.map_blocks))
+        if note:
+            self.layout_canvas.status.setText(self.layout_canvas.status.text() + note)
+        if dashboard.map is not None and shapes is None:
+            self.read_shapes()
+        self.layout_canvas.fit()
+
+    def map_blocks(self, dashboard: Dashboard) -> tuple[dict | None, dict]:
+        """Carte principale et cartes supplémentaires de l'aperçu, calculées comme à l'export."""
+        if dashboard.map is None:
+            return None, {}
+        style = read_layer_style(self.layer) if dashboard.map.template == wizard.QGIS_STYLE else None
+        results = classify_maps(dashboard, self.columns, style)
+        block = map_block(dashboard, self.columns, results.get(MAIN_MAP), style, results)
+        return block, extra_map_blocks(dashboard, self.columns, block, results, style)
+
+    def read_shapes(self) -> None:
+        if self.shapes_task is not None:
+            return
+        layer = self.layer
+        self.shapes_task = ReadShapesTask(
+            layer,
+            on_done=lambda g: self._if_layer_alive(layer, self.shapes_read, g, self.shapes_failed),
+            on_error=self.shapes_failed,
+        )
+        QgsApplication.taskManager().addTask(self.shapes_task)
+
+    def shapes_read(self, layer: QgsVectorLayer, geometries: list) -> None:
+        self.shapes_task = None
+        if self.layer is None or layer.id() != self.layer.id():
+            return
+        if len(geometries) != len(next(iter(self.columns.values()), [])):
+            self.shapes_failed("nombre de géométries différent du nombre de lignes lues")
+            return
+        self.shapes, self.shapes_layer = [shape_of(g) for g in geometries], layer.id()
+        self.layout_canvas.set_shapes(self.shapes)
+
+    def shapes_failed(self, message: str) -> None:
+        self.shapes_task = None
+        self.layout_canvas.status.setText(f"Géométries non lues : {message}")
+
+    def frames_changed(self) -> None:
+        self.layout_frames = {pid: dict(frames) for pid, frames in self.layout_canvas.frames.items()}
+        home = (wizard.ABOUT_TEXT, wizard.ABOUT_FACTS)
+        self.decor = [d for d in self.layout_canvas.decor() if d["id"] not in home]
+        self.tabs = self.layout_canvas.tabs() or None
+        self.unplaced = {c.id for c in self.layout_canvas.unplaced()}
+        self.update_sidebar()
+
+    def _page_export(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel("Dossier de destination (vide ou à créer). Rien n'est écrasé."))
+        row = QHBoxLayout()
+        self.folder_edit = QLineEdit()
+        browse = QPushButton("Parcourir…")
+        row.addWidget(self.folder_edit, 1)
+        row.addWidget(browse)
+        layout.addLayout(row)
+        layout.addWidget(QLabel("Page « Sources » du dashboard : une mention par ligne (producteur, "
+                                "date, adresse…)."))
+        self.notes_edit = QPlainTextEdit()
+        self.notes_edit.setMaximumHeight(70)
+        layout.addWidget(self.notes_edit)
+        layout.addWidget(QLabel("Lister aussi les valeurs distinctes d'un champ de citation "
+                                "(ce champ n'est pas diffusé) :"))
+        self.citation_box = QComboBox()
+        layout.addWidget(self.citation_box)
+        self.plan_label = QLabel()
+        self.plan_label.setWordWrap(True)
+        layout.addWidget(self.plan_label)
+        self.zip_box = QCheckBox("Créer aussi une copie ZIP")
+        layout.addWidget(self.zip_box)
+        print_row = QHBoxLayout()
+        print_row.addWidget(QLabel("Impression (bouton « Imprimer » du dashboard) : format"))
+        self.print_size, self.print_orientation = QComboBox(), QComboBox()
+        for key, label in PRINT_SIZES.items():
+            self.print_size.addItem(label, key)
+        for key, label in PRINT_ORIENTATIONS.items():
+            self.print_orientation.addItem(label, key)
+        print_row.addWidget(self.print_size)
+        print_row.addWidget(QLabel("orientation"))
+        print_row.addWidget(self.print_orientation)
+        print_row.addStretch(1)
+        layout.addLayout(print_row)
+        self.export_button = QPushButton("Exporter")
+        self.save_button = QPushButton("Enregistrer dans le projet sans exporter")
+        self.library_save_button = QPushButton("Enregistrer dans la bibliothèque…")
+        self.library_save_button.setToolTip("Garde ce dashboard comme modèle dans votre bibliothèque.")
+        self.model_save_button = QPushButton("Enregistrer comme modèle…")
+        self.model_save_button.setToolTip("Un fichier réutilisable pour d'autres données de même structure.")
+        self.open_button = QPushButton("Ouvrir dans le navigateur")
+        self.open_button.setEnabled(False)
+        layout.addWidget(self.export_button)
+        layout.addWidget(self.open_button)
+        layout.addWidget(self.save_button)
+        layout.addWidget(self.model_save_button)
+        layout.addWidget(self.library_save_button)
+        self.library_save_button.clicked.connect(self.save_to_library)
+        self.workspace_save_button = QPushButton("Enregistrer le dossier de travail…")
+        self.workspace_save_button.setToolTip("Données complètes et configuration, pour rouvrir ce "
+                                              "dashboard et le modifier. Ne pas publier.")
+        layout.addWidget(self.workspace_save_button)
+        self.result_label = QLabel()
+        self.result_label.setWordWrap(True)
+        layout.addWidget(self.result_label, 1)
+        browse.clicked.connect(self.browse)
+        self.export_button.clicked.connect(self.export)
+        self.cancel_button.clicked.connect(self.cancel_export)
+        self.save_button.clicked.connect(self.save_project)
+        self.model_save_button.clicked.connect(lambda: self.save_model())
+        self.workspace_save_button.clicked.connect(lambda: self.save_workspace())
+        self.open_button.clicked.connect(self.open_export)
+        return page
+
+    def fill_citation_choices(self) -> None:
+        self.citation_box.clear()
+        self.citation_box.addItem("(aucun)", "")
+        for column in self.table.columns:
+            self.citation_box.addItem(self.display(column.name), column.name)
+
+    def reset_tabs(self, *_args) -> None:
+        """Nouveau préréglage choisi : les onglets définis à la main sont remplacés."""
+        self.tabs, self.unplaced = None, set()
+
+    def layout_changed(self) -> None:
+        shown = ("main", "sources") if self.layout_box.currentData() == "single" else (
+            "map", "analysis", "sources")
+        for key, holder in self.page_title_rows.items():
+            holder.setVisible(key in shown)
+
+    def page_titles(self) -> dict[str, str]:
+        return {k: e.text().strip() for k, e in self.page_title_edits.items() if e.text().strip()}
+
+    def source_notes(self) -> list[str]:
+        lines = [line.strip() for line in self.notes_edit.toPlainText().splitlines()]
+        return [line for line in lines if line][:MAX_NOTES]
+
+    def build(self) -> Dashboard:
+        dashboard = wizard.build_dashboard(
+            self.title_edit.text() or self.layer.name(), self.layer.name(), self.table, self.roles,
+            self.confirmed, self.current_choice(), filter_fields=self.checked_filters(),
+            charts=[dict(c) for c in self.charts], cleaning=self.cleaning,
+            layout=self.layout_box.currentData(), page_titles=self.page_titles(),
+            cards=self.current_cards(), labels=self.effective_labels())
+        if self.table_columns:                  # colonnes reprises, plus les champs de la carte choisie
+            for component in dashboard.components:
+                if component.id == "table":
+                    component.options["fields"] = list(dict.fromkeys(
+                        [*self.table_columns, *component.options["fields"]]))
+        dashboard.sources[0].notes = self.source_notes()
+        dashboard.sources[0].citation_field = self.citation_box.currentData() or None
+        dashboard.sources += [Source(e["id"], e["name"], join_field=e["join_field"], join_to=e["join_to"],
+                                     notes=list(e.get("notes", [])))
+                              for e in self.extra]
+        pages = {p.id: p for p in dashboard.pages}
+        for item in self.decor:
+            if item["type"] == "map" and (dashboard.map is None or any(
+                    item["options"].get(k) and item["options"][k] not in self.columns
+                    for k in ("field", "denominator"))):
+                continue                      # plus de carte principale, ou champ disparu
+            page = pages.get(item["page"]) or dashboard.pages[0]
+            dashboard.components.append(Component(item["id"], item["type"], dict(item["options"])))
+            page.components.append(item["id"])
+        wizard.add_about(dashboard, self.about_edit.toPlainText(),
+                         self.about_title_edit.text().strip() or wizard.ABOUT_TITLE,
+                         self.about_facts_edit.toPlainText())
+        printing = {"size": self.print_size.currentData(),
+                    "orientation": self.print_orientation.currentData()}
+        if printing != {"size": "A4", "orientation": "portrait"}:
+            dashboard.metadata["print"] = printing
+        if self.tabs:
+            self.apply_tabs(dashboard)
+        for page in dashboard.pages:
+            saved = self.layout_frames.get(page.id)
+            if saved is not None or page.id != wizard.ABOUT_PAGE:
+                page.frames = {c: f for c, f in (saved or {}).items() if c in page.components}
+        return dashboard
+
+    def apply_tabs(self, dashboard: Dashboard) -> None:
+        """Onglets choisis dans la section Mise en page ; un élément nouveau va dans le premier onglet."""
+        ids = [c.id for c in dashboard.components if c.id != "filter"]     # « filter » : en-tête
+        pages = [Page(t["id"], t["title"], [c for c in t["components"] if c in ids]) for t in self.tabs]
+        placed = {c for p in pages for c in p.components}
+        for cid in ids:
+            if cid in placed or cid in self.unplaced:
+                continue
+            about = cid in (wizard.ABOUT_TEXT, wizard.ABOUT_FACTS)
+            if about and not any(p.id == wizard.ABOUT_PAGE for p in pages):
+                title = self.about_title_edit.text().strip() or wizard.ABOUT_TITLE
+                pages.insert(0, Page(wizard.ABOUT_PAGE, title, [cid]))
+            elif about:
+                next(p for p in pages if p.id == wizard.ABOUT_PAGE).components.append(cid)
+            elif cid == "sources" and any(p.id == "sources" for p in pages):
+                next(p for p in pages if p.id == "sources").components.append(cid)
+            else:
+                pages[0].components.append(cid)
+        typed = self.about_title_edit.text().strip()
+        for page in pages:
+            if page.id == wizard.ABOUT_PAGE and typed:
+                page.title = typed
+        dashboard.pages = pages
+
+    def extra_layers(self) -> dict:
+        return {e["id"]: e["layer"] for e in self.extra}
+
+    def show_plan(self) -> None:
+        """Avant l'export : ce qui sera diffusé et ce qui restera sur le poste."""
+        try:
+            plan = plan_export(self.build(), self.columns, self.layer.featureCount())
+        except FAILURES as error:
+            self.plan_label.setText(f"Plan impossible : {error}")
+            return
+        kept = ", ".join(plan.not_shared) or "aucun"
+        dashboard = self.build()
+        extra = "".join(
+            f"<br><b>Table « {e['name']} »</b> : "
+            f"{', '.join(required_fields(dashboard, e['id'])) or 'aucun champ'} "
+            "(seuls ces champs sont diffusés)."
+            for e in self.extra)
+        self.plan_label.setText(
+            f"<b>Champs diffusés ({len(plan.fields)})</b> : {', '.join(plan.fields)}.{extra}<br>"
+            f"<b>Restent sur ce poste</b> : {kept}.<br>"
+            f"Volume des attributs : {plan.attribute_bytes / 1e6:.2f} Mo "
+            "(les géométries s'ajoutent à l'export).")
+
+    def browse(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Dossier de destination")
+        if folder:
+            self.folder_edit.setText(folder)
+
+    def export(self) -> None:
+        self.start(self.folder_edit.text().strip(), self.zip_box.isChecked(), preview=False)
+
+    def preview(self) -> None:
+        """Exporte dans un dossier temporaire et l'ouvre dans le navigateur : voir avant de décider."""
+        if self.export_task is not None:
+            return
+        problem = self.map_problem()
+        if problem:
+            self.status_label.setText(problem)
+            return
+        self.drop_previews()
+        folder = Path(tempfile.mkdtemp(prefix="geodashboard-apercu-"))
+        self.preview_dirs.append(folder)
+        self.start(str(folder / "apercu"), False, preview=True)
+
+    def drop_previews(self) -> None:
+        for folder in self.preview_dirs:
+            shutil.rmtree(folder, ignore_errors=True)
+        self.preview_dirs = []
+
+    def start(self, target: str, make_zip: bool, *, preview: bool) -> None:
+        if self.export_task is not None:
+            return
+        self.export_mode = "preview" if preview else "export"
+        self.message_label = self.status_label if preview else self.result_label
+        if not preview:
+            self.exported = None
+            self.open_button.setEnabled(False)
+        if not target:
+            self.message_label.setText("Indiquez un dossier de destination.")
+            return
+        try:
+            self.export_dashboard_built = self.build()
+            job = ExportJob(self.export_dashboard_built, self.layer, target, make_zip=make_zip,
+                            tables=self.extra_layers())
+        except FAILURES as error:
+            self.message_label.setText(f"{'Aperçu' if preview else 'Export'} impossible : {error}")
+            return
+        self.export_task = ExportTask(job, on_done=self.export_done, on_error=self.export_failed,
+                                      on_cancel=self.export_cancelled)
+        self.export_task.progressChanged.connect(lambda value: self.progress.setValue(int(value)))
+        self.set_exporting(True)
+        self.message_label.setText("Préparation de l'aperçu…" if preview
+                                    else "Export en cours… la couche n'est pas modifiée.")
+        QgsApplication.taskManager().addTask(self.export_task)
+
+    def set_exporting(self, running: bool) -> None:
+        """Pendant l'export : pas de second export, pas de navigation, annulation possible."""
+        self.progress.setValue(0)
+        self.progress.setVisible(running)
+        self.cancel_button.setVisible(running)
+        self.cancel_button.setEnabled(running)
+        for widget in (self.export_button, self.back_button, self.next_button, self.preview_button,
+                       self.save_button, self.model_save_button,
+                       self.workspace_save_button, self.workspace_open_button, self.sidebar,
+                       self.folder_edit, self.zip_box,
+                       self.notes_edit, self.citation_box):
+            widget.setEnabled(not running)
+        if not running:
+            self.export_task = None
+            self.back_button.setEnabled(self.pages.currentIndex() > 0)
+            self.update_buttons()
+
+    def cancel_export(self) -> None:
+        if self.export_task is not None:
+            self.cancel_button.setEnabled(False)
+            self.message_label.setText("Annulation en cours…")
+            self.export_task.cancel()
+
+    def export_cancelled(self) -> None:
+        self.set_exporting(False)
+        done = self.export_mode == "export"
+        self.message_label.setText(
+            "Export annulé : aucun fichier n'a été écrit." if done else "Aperçu annulé.")
+
+    def export_failed(self, message: str) -> None:
+        self.set_exporting(False)
+        self.message_label.setText(f"{'Aperçu' if self.export_mode == 'preview' else 'Export'} impossible : "
+                                   f"{message}")
+
+    def export_done(self, report) -> None:
+        self.set_exporting(False)
+        if self.export_mode == "preview":
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(report.target / "index.html")))
+            self.status_label.setText(
+                f"Aperçu ouvert dans le navigateur : {report.count} entité(s), "
+                f"{report.size_bytes / 1e6:.1f} Mo (dossier temporaire, supprimé au prochain aperçu "
+                "ou à la fermeture).")
+            return
+        try:
+            project_store.save_to_project(self.export_dashboard_built, self.project)
+        except FAILURES as error:
+            self.result_label.setText(f"Export terminé, mais l'enregistrement dans le projet a échoué : "
+                                      f"{error}")
+        else:
+            notes = "".join(f"<br>• {w}" for w in report.warnings)
+            self.result_label.setText(
+                f"Export terminé : {report.count} entité(s), {report.size_bytes / 1e6:.1f} Mo, "
+                f"champs diffusés : {', '.join(report.fields)}.{notes}<br>Le dashboard est aussi "
+                "enregistré dans le projet."
+                + (f"<br>Copie ZIP : {report.zip_path}" if report.zip_path else ""))
+        self.exported = report.target
+        self.open_button.setEnabled(True)
+        self.update_buttons()
+
+    def save_project(self) -> None:
+        """Enregistre la configuration dans le projet, sans exporter : on pourra la reprendre."""
+        if self.table is None:
+            return
+        try:
+            dashboard = self.build()
+            project_store.save_to_project(dashboard, self.project)
+        except FAILURES as error:
+            self.result_label.setText(f"Enregistrement impossible : {error}")
+            return
+        self.result_label.setText("Dashboard enregistré dans le projet. Enregistrez le projet QGIS pour "
+                                  "le conserver ; il pourra être repris depuis la section Données.")
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
+        if self.export_task is not None:
+            self.export_task.cancel()
+        else:
+            self.drop_previews()
+        super().closeEvent(event)
+
+    def open_export(self) -> None:
+        if self.exported is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.exported / "index.html")))
