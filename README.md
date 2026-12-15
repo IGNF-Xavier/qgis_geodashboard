@@ -54,7 +54,7 @@ QGIS) et **Copier le profil d'exemple…**. Format détaillé : [Profils, curati
 ## ⚠️ Limites
 
 - Un seul territoire de référence par dashboard (couche de polygones ou de points) ; pas de lignes, de rasters,
-  de PDF, de données temporelles ni de publication en ligne.
+  d'export PDF (l'impression du navigateur sert à cela) ni de publication en ligne intégrée.
 - Pas de fond de carte (le dossier est autonome).
 - Testé surtout sous Windows. Le ZIP a été chargé dans QGIS 3.44 et les entrées du menu essayées ; la boîte de
   dialogue « Installer depuis un ZIP » n'a pas été essayée à la main.

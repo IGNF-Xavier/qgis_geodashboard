@@ -1,5 +1,10 @@
 # A. Audit des solutions existantes
 
+> **Document d'origine (8 décembre 2026), conservé comme analyse préalable.** Les versions et constats sur les
+> autres projets datent de cette lecture et n'ont pas été revérifiés. Côté choix, deux propositions n'ont pas été
+> suivies : **ECharts** (les graphiques sont dessinés par le moteur du plugin) et l'usage de Processing, non
+> réalisé. Voir [les décisions](08-decisions.md).
+
 Méthode : lecture statique de clones superficiels (dernier commit seulement), sans
 exécution des plugins. L'activité sur la durée n'est donc pas mesurée.
 

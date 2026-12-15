@@ -1,5 +1,9 @@
 # F. Matrice de compatibilité
 
+> **État au 15 décembre 2026 (version 0.20.1)** : la suite complète (562 tests) passe sur QGIS 3.44.16 et 4.4.0
+> sous Windows, et `qgisMaximumVersion=4.99`. Linux et macOS n'ont pas été essayés ; aucune intégration continue
+> ne lance QGIS.
+
 ## Versions
 
 Au 8 décembre 2026, la [feuille de route QGIS](https://qgis.org/resources/roadmap/)
@@ -7,10 +11,10 @@ indique 3.44.16 en LTR et 4.4.0 comme dernière version.
 
 | Environnement | Qt | Python | Statut visé | État |
 |---|---|---|---|---|
-| QGIS 3.44 LTR, Windows | 5.15.13 | 3.12.16 | Supporté | Squelette chargé et déchargé hors écran **[Confirmé]** ([P2](https://github.com/IGNF-Xavier/qgis_geodashboard/blob/main/prototypes/p2_qgis4/README.md)) |
-| QGIS 4.4.0, Windows | 6.11.1 | 3.12.16 | Supporté | Même squelette chargé et déchargé hors écran **[Confirmé]** ; interface réelle non essayée |
-| QGIS 3.44, Linux (Docker) | 5 | **[À vérifier]** | Testé en CI | Images publiées |
-| QGIS 4.4, Linux (Docker) | 6 | **[À vérifier]** | Testé en CI | Images publiées |
+| QGIS 3.44 LTR, Windows | 5.15.13 | 3.12.16 | Supporté | Suite complète passée ; menu et parcours essayés dans l'application |
+| QGIS 4.4.0, Windows | 6.11.1 | 3.12.16 | Supporté | Suite complète passée ; interface réelle non essayée à la main |
+| QGIS 3.44, Linux (Docker) | 5 | **[À vérifier]** | Visé | Non testé |
+| QGIS 4.4, Linux (Docker) | 6 | **[À vérifier]** | Visé | Non testé |
 | QGIS < 3.44 | | | Non supporté | |
 | QGIS 4.0 à 4.3 | 6 | | Non testé | |
 | macOS | | | Non testé | |
@@ -52,5 +56,5 @@ Relevées en écrivant `qgis_io` ; chacune est absorbée par le code, sans test 
 ## Outils de contrôle
 
 [pyqgis4-checker](https://github.com/qgis/pyqgis4-checker) s'exécute par Docker,
-absent de ce poste : à lancer en CI. Son mode simulation renvoie un code de succès
+absent de ce poste : **non lancé à ce jour**. Son mode simulation renvoie un code de succès
 même s'il trouve des incompatibilités ; la CI doit lire le journal.

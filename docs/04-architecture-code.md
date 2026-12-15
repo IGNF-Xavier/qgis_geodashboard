@@ -1,4 +1,6 @@
-# E. Architecture du code [Recommandation]
+# E. Architecture du code
+
+> **État au 15 décembre 2026 (version 0.20.1).**
 
 ## Règle de dépendance
 
@@ -6,49 +8,34 @@
 ui  ──►  qgis_io  ──►  core
                         ▲
 exporters, adapters ────┘
+profiles : lit, normalise et propose à partir des fichiers de profil
 ```
 
-`core` n'importe ni `qgis` ni Qt : il se teste avec un Python ordinaire. Seuls
-`qgis_io` et `ui` touchent à QGIS.
+`core` n'importe ni `qgis` ni Qt (un test d'architecture le vérifie) : il se teste avec un Python ordinaire.
 
 ## Arborescence
 
 ```
 qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
-  __init__.py                   # classFactory
-  metadata.txt
   plugin.py                     # actions, chargement, déchargement
-  core/
-    model.py                    # dataclasses : source, indicateur, vue, dashboard
-    config.py                   # lecture, validation, migrations du JSON
-    profiler.py                 # profil à partir de colonnes de valeurs
-    rules.py                    # recommandations expliquées
-    indicators.py               # agrégations
-    palettes.py
-  qgis_io/
-    layer_reader.py             # description, contrôle, lecture des attributs, QgsTask
-    classification.py           # classes calculées par QGIS sur valeurs non nulles
-    project_store.py            # sauvegarde dans le .qgz, recherche des couches
-    # géométries et reprojection : étape 1.4, avec l'export
-  exporters/
-    html_folder.py
-    manifest.py
-  adapters/
-    base.py                     # interface publique
-    registry.py
-  ui/
-    wizard/                     # une page par étape
-  compat.py                     # seul endroit autorisé à tester les versions
-  templates/                    # JSON : cartes et dashboard
-  web/                          # moteur JavaScript et bibliothèques embarquées
-  i18n/
-tests/                          # hors du ZIP
-docs/
-tools/                          # empaquetage
+  compat.py
+  core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes,
+               # filtres, mise en page, nettoyage, modèles réutilisables, catalogue, aide
+  qgis_io/     # lecture des couches, classification, style, géométries, export, projet, dossier de travail
+  exporters/   # dossier HTML, manifeste, vérification, ZIP
+  adapters/    # interface publique et registre
+  profiles/    # moteur des modèles de données : profil, lecture, normalisation, proposition, curation,
+               # menu ; builtin/ (profil fictif) et example/ (jeu d'exemple)
+  ui/          # éditeur à sections, canevas de mise en page, aide, catalogue, bibliothèque
+  web/         # moteur JavaScript (app.js, style.css) et Leaflet
+  help/        # guide lu par le volet d'aide
+tests/         # hors du ZIP : unit/, integration/, e2e/
+docs/          # site de documentation
+tools/         # empaquetage, jeux d'exemple, copie du guide
+prototypes/    # P1 à P3
 ```
 
-Un seul module `compat.py` au lieu d'un paquet : à scinder si le besoin apparaît.
-Pas de dossier `processing/` ni `pdf/` avant d'en avoir l'usage.
+Il n'y a ni dossier de traduction, ni algorithme Processing, ni export PDF.
 
 ## Format de configuration
 
@@ -86,13 +73,11 @@ JSON, validé par du code Python (sans dépendance à `jsonschema`).
 }
 ```
 
-`pages` est facultatif (format 1 inchangé) : chaque page est un onglet et liste les composants qu'elle
-affiche, par identifiant. Un composant n'est que sur une page ; le filtre (en-tête) est commun et ne se
-place pas ; un composant placé nulle part n'est pas affiché (avertissement). Sans `pages`, le moteur web
-crée une page « Tableau de bord » et une page « Sources ». Au plus 8 pages, titres de 60 caractères.
-Le moteur place les blocs existants (carte et légende, cartes de chiffres, graphique, tableau, sources) :
-il n'y a qu'une carte, un graphique et un tableau par dashboard. L'ancre de l'adresse (`#analysis`)
-ouvre un onglet.
+`pages` est facultatif : chaque page est un onglet et liste les composants qu'elle affiche (20 onglets au plus),
+avec leur position sur la grille (`frames`). Un dashboard peut contenir plusieurs cartes (la principale et 8 à
+comparer), jusqu'à 60 graphiques, 24 cartes de chiffres, plusieurs tableaux et des filtres posés dans un onglet.
+Le filtre d'en-tête est commun à toutes les pages. L'ancre de l'adresse (`#analysis`) ouvre un onglet. L'exemple
+ci-dessus est volontairement réduit : la référence est `core/config.py`.
 
 `missingValues` et `numericText` sont facultatifs (absents si aucun nettoyage) : codes à traiter
 comme « sans donnée » et champs texte à lire comme des nombres. Ils sont rejoués à chaque export.
@@ -107,22 +92,23 @@ comme « sans donnée » et champs texte à lire comme des nombres. Ils sont rej
 ```
 export/
   index.html
-  assets/       leaflet, echarts, runtime.js, style.css, licences
+  assets/       app.js, style.css, vendor/ (Leaflet et sa licence)
   data/
     dashboard.js      # configuration
     attributes.js     # colonnes
     geometry.js       # géométries simplifiées
-  manifest.json
+    tables.js         # tables complémentaires
+    (+ assets/img/ si des images sont posées sur la page)
+  geodashboard-export.json   # manifeste
 ```
 
 - Les données sont des fichiers `.js` chargés par `<script>`, car `fetch()` sur un
   fichier local est bloqué par les navigateurs. qgis2web emploie ce principe.
 - Attributs stockés **par colonnes** pour réduire la taille.
-- Géométries : simplification préservant la topologie (réglable, désactivable) et
+- Géométries : simplification préservant la topologie (tolérance non réglable dans l'éditeur) et
   précision des coordonnées réduite.
 - Rendu Leaflet sur canvas.
-- Les expressions sont évaluées à l'export ; le navigateur ne fait qu'agréger des
-  valeurs, il n'interprète pas d'expressions QGIS.
+- Le navigateur ne fait qu'agréger des valeurs ; il n'interprète pas d'expressions QGIS.
 - Toute valeur issue des données est échappée avant insertion dans la page.
 
 ### Classification
@@ -133,7 +119,7 @@ attribue la **première** classe telle que `bas <= valeur <= haut`. Les bornes s
 
 ### Trois modes à ne pas confondre
 
-| Mode | Ouverture | MVP |
+| Mode | Ouverture | Disponible |
 |---|---|---|
 | Dossier direct | Double-clic sur `index.html` (après décompression du ZIP) | Oui |
 | Serveur HTTP local | Nécessaire pour tuiles vectorielles ou chargement à la demande par `fetch` | Non |
@@ -145,6 +131,8 @@ géométries est le levier principal ; le dossier est conservé pour la lisibili
 maintenance. La tolérance doit être calculée selon l'échelle des données.
 
 ## Aperçu
+
+Aucune vue web n'est embarquée : la mise en page se voit dans le canevas natif ([détail](10-editeur-natif.md)).
 
 **[Confirmé]** Sur la 3.44.16 de ce poste, QtWebKit est présent et QtWebEngine
 absent. **[Recommandation]** L'aperçu ouvre le dossier généré dans le navigateur du

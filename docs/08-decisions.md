@@ -1,20 +1,30 @@
-# I. Décisions structurantes à valider
+# I. Décisions
 
-| N° | Décision | Proposition | Alternative | Conséquence de l'alternative |
-|---|---|---|---|---|
-| D1 | Architecture | C : plugin indépendant, moteur autonome | A : étendre QGIS Dashboard | Constructeur visuel acquis, moteur d'export à refondre |
-| D2 | Contact avec l'auteur de QGIS Dashboard | Ouvrir un ticket avant de coder | Ne pas le contacter | Risque de doublon |
-| D3 | Variante de licence | GPL-3.0-or-later | GPL-3.0-only | Pas de passage à une version future |
-| D4 | Bibliothèques web | Leaflet et ECharts | OpenLayers, MapLibre | Plus de capacités, plus de complexité |
-| D5 | Format d'export | Dossier + ZIP, ouvert par double-clic | Serveur local obligatoire | Meilleurs gros volumes, usage moins simple |
-| D6 | Fond de carte | Aucun dans le MVP | Tuiles en ligne en option | Plus lisible, mais ni hors ligne ni sans fuite d'emprise |
-| D7 | Aperçu | Navigateur du système | Vue web dans QGIS | Dépend de QtWebKit / QtWebEngine |
-| D8 | QGIS 4.4 | Installée sur ce poste (fait) | Tester en CI seulement | Pas d'essai manuel de l'interface |
-| D9 | Forge et CI | À choisir (GitHub, GitLab) | Dépôt local | QGIS 4 non testé automatiquement |
-| D10 | Nom et identifiant du plugin | `qgis_geodashboard_builder` (provisoire) | Autre nom | À fixer avant publication ; le guide du dépôt officiel sur « QGIS » dans les noms est **[À vérifier]** |
-| D11 | Métadonnées obligatoires | Auteur, courriel et dépôt publics à fournir | | Nécessaires à `metadata.txt` |
-| D12 | Calcul des bornes | QGIS sur valeurs non nulles | Implémentation Python propre | Tests sans QGIS possibles, mais écarts à maintenir par rapport à QGIS |
+> **État au 15 décembre 2026 (version 0.20.1).** Les décisions proposées au départ sont indiquées telles
+> qu'elles ont finalement été prises.
 
-| D13 | Conception de la page | Canevas natif Qt sur une grille de 12 colonnes, commune à l'export (2026-12-10, voir `10-editeur-natif.md`) | Placement libre au pixel, ou vue web dans QGIS | Page figée à une largeur ; ou dépendance à QtWebKit / QtWebEngine |
+| N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
+|---|---|---|---|
+| D1 | Architecture | Plugin indépendant, moteur autonome | Aucun |
+| D2 | Contact avec l'auteur de QGIS Dashboard | Aucune démarche engagée dans ce projet | Le ticket proposé n'a pas été ouvert |
+| D3 | Licence | GPL-3.0-or-later | Aucun |
+| D4 | Bibliothèques web | **Leaflet seul** ; graphiques dessinés en SVG par le moteur du plugin | ECharts n'a pas été retenu |
+| D5 | Format d'export | Dossier et ZIP, ouverts par double-clic | Aucun |
+| D6 | Fond de carte | Aucun | Aucun |
+| D7 | Aperçu | Navigateur du système ; pas de vue web dans QGIS | Aucun |
+| D8 | QGIS 4.4 | Suite complète lancée sur 3.44 et 4.4 sur le poste de développement | Aucun |
+| D9 | Forge et CI | GitHub ; à chaque étiquette `v*` : tests sans QGIS, ZIP, pré-version ; site GitHub Pages | La matrice Docker QGIS n'est pas en place |
+| D10 | Nom | « QGIS GeoDashboard Builder », identifiant `qgis_geodashboard_builder` | Non soumis au dépôt officiel |
+| D11 | Métadonnées | Auteur, courriel, dépôt et site renseignés | Aucun |
+| D12 | Calcul des bornes | QGIS, sur les valeurs non nulles | Aucun |
+| D13 | Conception de la page | Canevas natif Qt, grille de 12 colonnes commune à l'export ([détail](10-editeur-natif.md)) | Ajoutée le 10 décembre |
 
-**Bloquantes pour démarrer le jalon 0** : D1 et D5.
+## Décisions prises en cours de route
+
+| N° | Sujet | Décision |
+|---|---|---|
+| D14 | Onglets et filtres | Un dashboard est une page web : onglets libres, filtres posés dans un onglet et liés aux graphiques et cartes choisis |
+| D15 | Données sans carte | Une table sans géométrie donne un dashboard sans carte ; des tables complémentaires se joignent à la couche |
+| D16 | Modèles de données | Moteur générique intégré au plugin, piloté par des fichiers ; seul un profil **fictif** est livré. Remplace l'idée d'extensions séparées |
+| D17 | Textes et langue | La proposition ne traduit pas seule : l'utilisateur remplit un tableau de traductions et une curation |
+| D18 | Versions | Versions 0.x, expérimentales, publiées en pré-version |

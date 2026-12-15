@@ -1,5 +1,9 @@
 # B et C. Comparaison des architectures et recommandation
 
+> **Décision prise : l'option C**, appliquée jusqu'à la version 0.20.1. Cette page garde la comparaison faite
+> avant de coder ; le « constructeur visuel » qu'elle annonce absent existe depuis (mise en page native), et le
+> ticket proposé à l'auteur de QGIS Dashboard n'a pas été ouvert dans ce projet.
+
 ## Options
 
 **A. Étendre QGIS Dashboard** (contribution en amont, ou fork).

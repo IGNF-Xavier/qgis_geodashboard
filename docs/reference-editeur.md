@@ -17,7 +17,7 @@ Cette page est un **index illustré** ; le détail de chaque réglage est dans l
 | 2 | [Champs et nettoyage](#champs) | donner un rôle et un libellé à chaque champ, traiter les valeurs manquantes |
 | 3 | [Carte et dashboard](#carte) | titre, accueil, variable cartographiée, classification, filtres |
 | 4 | [Cartes d'indicateurs](#indicateurs) | les chiffres clés |
-| 5 | [Graphiques](#graphiques) | jusqu'à 6 graphiques |
+| 5 | [Graphiques](#graphiques) | jusqu'à 60 graphiques |
 | 6 | [Mise en page](#mise-en-page) | onglets, grille de tuiles, filtres par onglet, tableaux |
 | 7 | [Export](#export) | dossier HTML, ZIP, modèle, dossier de travail |
 
@@ -101,14 +101,14 @@ ne sont pas proposées.
 
 Chaque carte montre un chiffre recalculé selon le filtre et la sélection. Réglages : titre, données, **calcul**
 (nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, décimales,
-sous-titre, source affichée. Boutons : **Ajouter une carte**, **Catalogue d'indicateurs…**, **Supprimer**,
+sous-titre, source affichée. 24 cartes au plus. Boutons : **Ajouter une carte**, **Catalogue d'indicateurs…**, **Supprimer**,
 **Revenir aux cartes proposées**, **Garder cette carte dans mon catalogue**.
 
 ## 5. Graphiques {#graphiques}
 
 ![Section Graphiques](assets/img/t1-07-graphique.png)
 
-« Ajouter un graphique » propose un type selon vos champs ; 6 graphiques au plus. Un graphique **dont les champs
+« Ajouter un graphique » propose un type selon vos champs ; 60 graphiques au plus. Un graphique **dont les champs
 ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correction.
 
 ### Types de graphiques {#types-graphiques}

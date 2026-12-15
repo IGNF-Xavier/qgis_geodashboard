@@ -11,7 +11,7 @@ depuis un serveur. Il n'y a pas de fond de carte.
 [notes de conception](https://github.com/IGNF-Xavier/qgis_geodashboard/blob/main/prototypes/p1_export_perf/README.md) :
 10 000 polygones avec simplification sur le poste de mesure.
 
-**Que ne prend-il pas en charge ?** Lignes, rasters, PDF, publication en ligne, données temporelles, fond de carte.
+**Que ne prend-il pas en charge ?** Lignes, rasters, export PDF (utilisez « Imprimer »), publication en ligne intégrée, fond de carte.
 
 **Mon modèle de données n'est pas celui de l'exemple.** Décrivez-le dans un profil JSON :
 [Profils, curation et traductions](profils.md). Le menu permet de copier le profil d'exemple puis de déposer le vôtre.

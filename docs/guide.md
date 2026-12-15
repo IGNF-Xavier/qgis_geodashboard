@@ -25,8 +25,8 @@ zone de recherche trouve un mot dans tout le guide. Le volet reste ouvert ou fer
 un filtre, un graphique et un tableau. Le dossier fonctionne hors ligne et n'a besoin ni de
 QGIS ni d'internet. Il n'y a pas de fond de carte.
 
-Ne sont pas pris en charge : plusieurs couches ou jointures, lignes, rasters, PDF, images,
-publication en ligne, données temporelles.
+Ne sont pas pris en charge : les lignes, les rasters, l'export PDF (utilisez « Imprimer ») et la publication
+en ligne intégrée. Une seule couche porte la carte ; d'autres tables peuvent l'accompagner, avec une jointure.
 
 ## Installation
 
@@ -217,7 +217,7 @@ carte dans mon catalogue » enregistre la carte choisie dans un catalogue person
 indicateurs ») : elle est proposée dans les prochains dashboards dont les champs portent les mêmes noms.
 
 Chaque carte affiche un chiffre en haut du dashboard. Au départ l'éditeur en propose (nombre d'entités,
-totaux des effectifs, rapport de la carte). Vous pouvez en ajouter (8 au plus), en supprimer ou les
+totaux des effectifs, rapport de la carte). Vous pouvez en ajouter (24 au plus), en supprimer ou les
 modifier : titre, calcul (nombre, somme, moyenne, médiane, minimum, maximum, rapport somme / somme),
 champ, unité, décimales, sous-titre et source affichée. La valeur actuelle est montrée pour contrôle. Les
 valeurs absentes sont écartées ; les cartes suivent le filtre et la sélection. Une carte dont le champ n'est
@@ -228,7 +228,7 @@ plus numérique est marquée ⚠ et bloque l'aperçu et l'export jusqu'à correc
 ![Section Graphiques](assets/img/t1-07-graphique.png)
 
 Un graphique n'a pas besoin de carte. « Ajouter un graphique » propose un type selon vos champs ; vous
-pouvez en mettre 6. Types :
+pouvez en mettre 60. Types :
 
 - **Barres par catégorie** : une carte d'indicateur (ou le nombre d'entités) pour chaque valeur d'un
   champ de catégorie, triée de la plus grande à la plus petite ;
@@ -412,16 +412,12 @@ plus celui de la source.
 
 - La section Mise en page n'empile pas les tuiles comme sur un écran étroit : seule la page
   exportée le fait.
-- Les seuils de classification saisis à la main existent dans le format de configuration, pas
-  dans l'assistant.
-- Rouvrir un dashboard enregistré dans le projet n'est pas encore proposé.
 - L'export se fait en arrière-plan avec une barre de progression et un bouton « Annuler l'export » ; une annulation
   ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
   mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
   arrière pendant l'export, et sa fermeture annule l'export.
 - Mesures de performance faites sur données synthétiques (10 000 entités : interface prête en
   moins de 2 s sur Edge), pas sur vos données.
-- Le rendu de l'assistant n'a pas été vérifié visuellement sur un poste réel.
 - Chaînes en français uniquement.
 
 ## En cas de problème

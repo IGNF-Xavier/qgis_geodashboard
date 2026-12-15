@@ -34,11 +34,10 @@ choix retenus, première tranche réalisée, écarts connus.
   Graphiques, Champs). Pas de réécriture ; aucune fonction existante retirée.
 - **Leaflet conservé** pour la carte HTML (décision D4) : OpenLayers n'apporterait rien tant
   que l'export est autonome et sans services distants.
-- **Écartés pour l'instant** (rien de commencé) : export connecté (services distants, CORS,
-  authentification), bibliothèque de nouveaux types de graphiques (courbes, camembert, nuage…),
-  composants de présentation (texte, image, logo, séparateur), formats de page d'impression,
-  groupement. Le verrouillage, les tuiles titre / texte / image (`core/decor.py`) et la sélection multiple, le déplacement groupé, l'alignement et la
-  répartition ont été ajoutés ensuite (`core/layout.align`, `core/layout.shift`).
+- **Écartés au départ puis réalisés** : nouveaux types de graphiques, composants de présentation (titre, texte,
+  image), formats de page d'impression, groupement, verrouillage, sélection multiple et alignement
+  (`core/layout.align`, `core/layout.shift`, `core/decor.py`).
+- **Toujours écarté** : export connecté (services distants, authentification).
 
 ## 3. Organisation
 
@@ -79,5 +78,5 @@ consultation avec sélection, enregistrement, reprise et export des cadres. Pass
 et 4.4.0 ; captures du canevas vérifiées sur les deux. Contrôle Edge des exports : disposition sur
 la grille.
 
-Non vérifié : manipulation à la souris par une personne dans QGIS ; écran étroit ; couche de
+Non vérifié : recette complète à la souris dans QGIS ; écran étroit ; couche de
 plusieurs dizaines de milliers d'entités dans le canevas (dessin mis en cache, mais non mesuré).

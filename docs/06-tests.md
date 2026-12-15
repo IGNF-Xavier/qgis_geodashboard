@@ -1,4 +1,7 @@
-# G. Stratégie de tests [Recommandation]
+# G. Stratégie et état des tests
+
+> **État au 15 décembre 2026 (version 0.20.1).** Le tableau des niveaux est la stratégie proposée ; en pratique le
+> contrôle navigateur passe par un script Node (et non Playwright), et il n'y a pas d'images Docker.
 
 ## Niveaux
 
@@ -68,22 +71,12 @@ tri et pente du rang-taille, pyramides comparées. `test_wizard_ui.py` : réglag
 `tests/unit/test_flows.py` : sommes par couple, ordre, regroupement « Autres ».
 `test_wizard_ui.py` : table de flux complémentaire, réglage, dessin, export.
 
-## Outils
+## Outils et intégration continue
 
-| Outil | Décision | Réserve |
-|---|---|---|
-| Ruff | Adopter | |
-| mypy | Adopter sur `core` uniquement | Typage PyQGIS incomplet |
-| [pytest-qgis](https://github.com/GispoCoding/pytest-qgis) | Essayer | Support QGIS 4 non indiqué **[Prototype]** |
-| [qgis-plugin-ci](https://github.com/qgis/qgis-plugin-ci) | À la première publication | Support QGIS 4 non indiqué |
-| pyqgis4-checker | CI | Docker requis |
+| Outil | État |
+|---|---|
+| Ruff (110 colonnes) | Utilisé |
+| mypy, pytest-qgis, pyqgis4-checker | Non mis en place |
+| GitHub Actions | À chaque étiquette `v*` : tests sans QGIS, construction du ZIP, pré-version |
 
-## Intégration continue
-
-Étapes : Ruff et mypy → tests unitaires → matrice `qgis/qgis:3.44` et
-`qgis/qgis:4.4` ([images](https://hub.docker.com/r/qgis/qgis/tags)) → export dans un
-navigateur → ZIP du plugin.
-
-Elle suppose une forge (GitHub ou GitLab), non choisie. Tant que le dépôt est local,
-un script lance les mêmes étapes sur le poste, **sans couvrir QGIS 4** si celui-ci
-n'est pas installé.
+Les tests avec QGIS et le contrôle navigateur sont lancés à la main sur le poste de développement.

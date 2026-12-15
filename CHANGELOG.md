@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Non publié
+
+- Documentation : pages de conception remises à jour ; limites et plafonds corrigés dans le guide et la référence
+  (60 graphiques, 24 cartes de chiffres, seuils manuels et reprise d'un dashboard disponibles).
+
 ## 0.20.1 — version de test
 
 - Chaque section de l'éditeur défile quand elle est plus haute que l'écran, au lieu d'agrandir la fenêtre.
