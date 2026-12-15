@@ -1,0 +1,45 @@
+{
+  "format": "geodashboard-export",
+  "engine": 1,
+  "generator": {
+    "name": "QGIS GeoDashboard Builder",
+    "version": "0.20.0"
+  },
+  "count": 24,
+  "fields": [
+    "POP_2014",
+    "POP_2024",
+    "REVENU_MEDIAN",
+    "TAUX_CHOMAGE",
+    "REGION",
+    "NOM"
+  ],
+  "sources": [
+    "communes_exemple"
+  ],
+  "tables": {},
+  "files": [
+    "assets/app.js",
+    "assets/style.css",
+    "assets/vendor/LICENSE-leaflet.txt",
+    "assets/vendor/leaflet.css",
+    "assets/vendor/leaflet.js",
+    "data/attributes.js",
+    "data/dashboard.js",
+    "data/geometry.js",
+    "data/tables.js",
+    "index.html"
+  ],
+  "sha256": {
+    "assets/app.js": "fc1bb13f6a68b776da2ae08b92e2867881e367aaf9b43de1771dca5efc2de238",
+    "assets/style.css": "ae5cec6aa9899685438c6bbb45b5faed55fb20c4b04def0338fab59b7f7c2829",
+    "assets/vendor/LICENSE-leaflet.txt": "8015a4160199d67ea0e2cbe6462aad3cd86b6d28344c96b54e1fe094a9ce6da8",
+    "assets/vendor/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
+    "assets/vendor/leaflet.js": "3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff",
+    "data/attributes.js": "6ee6fb2d193b333f613439067a9ca2e8d9850c3165624307059194c8a201385d",
+    "data/dashboard.js": "311f8b9b38be8ebf22886f44ab5b925ee3d949a2cb20607f12a0de1277510460",
+    "data/geometry.js": "8eef2db631380710e81e88f78c09caaa129dd505321a7e8c7b35bc823371167f",
+    "data/tables.js": "f5a81969260b2e67ff4002d146c8cdac081c8206ee2d4c8b364c7f0ee0724886",
+    "index.html": "7d56792bdc31c28d15bbd18712d7aeeb77e65c1741ad1b02f3ab490a1fbc6fb9"
+  }
+}

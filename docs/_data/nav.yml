@@ -1,0 +1,27 @@
+- title: Démarrer
+  items:
+    - { title: Accueil, url: / }
+    - { title: Installation, url: /installation.html }
+    - { title: "Tutoriel 1 : premier dashboard", url: /tutoriel-premier-dashboard.html }
+    - { title: "Tutoriel 2 : tables statistiques", url: /tutoriel-tables-statistiques.html }
+    - { title: Exemples en ligne, url: /exemples-en-ligne.html }
+- title: Documentation
+  items:
+    - { title: Guide utilisateur, url: /guide.html }
+    - { title: "Référence de l'éditeur", url: /reference-editeur.html }
+    - { title: Utiliser le dashboard exporté, url: /dashboard-exporte.html }
+    - { title: "Profils, curation, traductions", url: /profils.html }
+    - { title: Jeu d'exemple, url: /exemple.html }
+    - { title: Questions fréquentes, url: /faq.html }
+- title: Conception
+  items:
+    - { title: Cadrage, url: /00-cadrage.html }
+    - { title: Audit de l'existant, url: /01-audit.html }
+    - { title: Architectures, url: /02-architectures.html }
+    - { title: Périmètre du MVP, url: /03-mvp.html }
+    - { title: Architecture du code, url: /04-architecture-code.html }
+    - { title: Compatibilité, url: /05-compatibilite.html }
+    - { title: Tests, url: /06-tests.html }
+    - { title: Feuille de route, url: /07-feuille-de-route.html }
+    - { title: Décisions, url: /08-decisions.html }
+    - { title: Éditeur natif, url: /10-editeur-natif.html }

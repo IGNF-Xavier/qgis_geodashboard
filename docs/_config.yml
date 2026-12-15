@@ -1,7 +1,8 @@
 title: GeoDashboard Builder
 description: Plugin QGIS pour construire des tableaux de bord géographiques autonomes
-theme: jekyll-theme-minimal
 lang: fr
+baseurl: /qgis_geodashboard
+url: https://ignf-xavier.github.io
 plugins:
   - jekyll-optional-front-matter
   - jekyll-relative-links

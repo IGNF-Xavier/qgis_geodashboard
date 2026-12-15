@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+<title>Vallée de Valdoré : 24 communes</title>
+<link rel="stylesheet" href="assets/vendor/leaflet.css">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="banner">
+  <div class="banner-text"><h1 id="title"></h1></div>
+  <div class="banner-tools">
+    <span id="status" role="status"></span>
+    <button id="reset" type="button">Réinitialiser</button>
+    <button id="print" type="button">Imprimer</button>
+  </div>
+</header>
+<div id="filters" class="filters" hidden></div>
+<nav id="tabs" role="tablist" aria-label="Pages" hidden></nav>
+<main>
+  <section id="map-tile" class="tile map-tile">
+    <div class="tile-head"><h2 id="map-title">Carte</h2>
+      <div class="actions"><button type="button" id="map-fit">Recentrer</button>
+        <button type="button" id="map-svg" title="Enregistrer la vue affichée, avec sa légende, en image SVG">SVG</button>
+        <button type="button" class="expand" data-tile="map-tile">Agrandir</button></div></div>
+    <div id="map" role="application" aria-label="Carte"></div>
+    <div class="tile-src"></div>
+    <div id="legend-box" class="legend"><div id="legend"></div></div>
+  </section>
+  <aside>
+    <div id="cards" class="cards"></div>
+    <div id="charts" class="charts"></div>
+    <section id="table-box" class="tile" hidden>
+      <div class="tile-head"><h2 id="table-title"></h2>
+        <div class="actions"><button type="button" id="table-csv">CSV</button>
+          <button type="button" class="expand" data-tile="table-box">Agrandir</button></div></div>
+      <div class="tile-body scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
+      <div class="tile-src"></div>
+    </section>
+    <section id="sources-box" class="tile" hidden>
+      <div class="tile-head"><h2>Sources</h2></div>
+      <div id="sources-list" class="tile-body"></div>
+    </section>
+  </aside>
+</main>
+<script src="assets/vendor/leaflet.js"></script>
+<script src="data/dashboard.js"></script>
+<script src="data/attributes.js"></script>
+<script src="data/geometry.js"></script>
+<script src="data/tables.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

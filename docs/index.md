@@ -16,6 +16,10 @@ filtres, graphiques et tableau, à ouvrir par double-clic, sans QGIS ni connexio
 3. [Tutoriel 2 : des tables statistiques, avec un profil et une curation](tutoriel-tables-statistiques.md)
    (jeu d'exemple fictif fourni)
 
+## 👀 Voir le résultat
+
+[Deux dashboards d'exemple en ligne](exemples-en-ligne.md), exportés par le plugin, à essayer dans le navigateur.
+
 ## 📖 Documentation
 
 - [Guide utilisateur](guide.md) : tous les réglages, section par section.

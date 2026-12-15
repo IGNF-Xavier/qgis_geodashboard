@@ -1,6 +1,5 @@
 ---
 title: Guide utilisateur
-nav_order: 3
 ---
 
 # Guide utilisateur
@@ -11,6 +10,13 @@ ses limites. Il n'a pas été relu par une personne extérieure au projet.
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
 droite, qui affiche le chapitre de la section ouverte. Le sommaire permet de changer de chapitre, et la
 zone de recherche trouve un mot dans tout le guide. Le volet reste ouvert ou fermé d'une session à l'autre.
+
+> 📚 **Pas à pas** : [tutoriel 1](tutoriel-premier-dashboard.md), [tutoriel 2](tutoriel-tables-statistiques.md). **Index illustré** : [référence de l'éditeur](reference-editeur.md).
+
+## Sommaire
+
+* TOC
+{:toc}
 
 ## À quoi sert l'extension
 
@@ -67,12 +73,16 @@ aussi les champs non diffusés : **ne le publiez pas** (le dossier à publier es
 
 ### 1. Données
 
+![Section Données, après la lecture de la couche](assets/img/t1-02-donnees-lues.png)
+
 Choisissez la couche. L'extension indique le nombre d'entités, de champs, le système de
 coordonnées et les problèmes bloquants (couche invalide, sans géométrie, de lignes, vide).
 « Lire les données » charge les valeurs en arrière-plan (60 champs au plus). Votre couche
 n'est jamais modifiée.
 
 ### 2. Champs
+
+![Section Champs : rôles confirmés et libellés](assets/img/t1-04-champs-confirmes.png)
 
 Chaque champ reçoit un **rôle** proposé, avec la raison : identifiant, code, nom, catégorie,
 effectif, taux, mesure, date ou « ignorer ». Les propositions peu sûres sont marquées « à
@@ -134,6 +144,8 @@ rôle reste à confirmer.
 
 ### 3. Carte et dashboard
 
+![Section Carte et dashboard](assets/img/t1-05-carte.png)
+
 - **Variable à cartographier** : un effectif, un taux, une mesure ou une catégorie.
 - **Rapporter à** : un dénominateur facultatif. Un effectif divisé par un autre champ devient un
   taux, calculé comme rapport de sommes (jamais moyenne de taux).
@@ -194,6 +206,8 @@ effectifs d'une liste tiennent compte des autres filtres.
 
 ### 4. Cartes d'indicateurs
 
+![Section Cartes d'indicateurs](assets/img/t1-06-indicateurs.png)
+
 **Catalogue d'indicateurs.** « Catalogue d'indicateurs… » propose des cartes toutes prêtes d'après vos champs
 numériques : nombre d'entités, totaux, moyennes, médianes, extrêmes, densités (un effectif rapporté à un
 champ de surface), parts d'un effectif dans un autre, et évolutions entre deux années (champs terminés par
@@ -210,6 +224,8 @@ valeurs absentes sont écartées ; les cartes suivent le filtre et la sélection
 plus numérique est marquée ⚠ et bloque l'aperçu et l'export jusqu'à correction.
 
 ### 5. Graphiques
+
+![Section Graphiques](assets/img/t1-07-graphique.png)
 
 Un graphique n'a pas besoin de carte. « Ajouter un graphique » propose un type selon vos champs ; vous
 pouvez en mettre 6. Types :
@@ -261,6 +277,8 @@ graphiques et tableau. Pour une couche spatiale, « Pas de carte » dans Représ
 aucune géométrie n'est alors exportée.
 
 ### 6. Mise en page
+
+![Section Mise en page](assets/img/t1-08-mise-en-page.png)
 
 La page du dashboard telle qu'elle sera exportée, dessinée dans QGIS, sans navigateur. Les tuiles
 (carte, cartes de chiffres, graphiques, tableau, sources) sont posées sur une grille de 12 colonnes.
@@ -333,6 +351,8 @@ choisissez la variable et, au besoin, un dénominateur. La carte se place comme 
 
 ### 7. Export
 
+![Section Export](assets/img/t1-09-export.png)
+
 Avant d'écrire, la page affiche les **champs diffusés**, ceux qui **restent sur votre poste** et
 le volume des attributs. Choisissez un dossier vide ou à créer : un dossier non vide est
 refusé, rien n'est écrasé. Une copie ZIP peut être ajoutée. « Impression » fixe le format (A4, A3, A5, Lettre US) et
@@ -358,6 +378,8 @@ courbe. Le champ doit avoir le rôle « date » (section Champs et nettoyage).
 une plage « du … au … » au lieu d'une liste ; les dates sont comparées au jour près.
 
 ## Utiliser le dossier exporté
+
+![Un dashboard exporté](assets/img/t1-10-dashboard-main.png)
 
 Ouvrez `index.html` par double-clic. Les **onglets** (flèches gauche et droite au clavier) changent
 de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Le **clic sur une entité** la sélectionne : indicateurs et

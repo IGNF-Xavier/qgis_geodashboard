@@ -2,7 +2,7 @@
   "id": "example-statistics",
   "description": "Profil d'exemple (noms de champs fictifs) : des statistiques rangées en emplacements numérotés ITEM, ITEM_2… ITEM_30, chacun avec un libellé, une valeur, un pourcentage et une source. Copiez ce fichier dans <profil QGIS>/geodashboard/profiles/, changez id et les noms de champs pour décrire un autre modèle (voir docs/profils.md). Un fichier de même id surcharge celui-ci clé par clé ; fieldPattern (expression régulière avec les groupes (?P<n>…) et (?P<role>…)) reconnaît d'autres noms de champs.",
   "sourceName": "livraison de données",
-  "deliveryNote": "Diffusion non établie : ne pas publier.",
+  "deliveryNote": "Exemple fictif : données inventées.",
   "slotPrefix": "ITEM",
   "slotSuffixes": {
     "label": "LBL",

@@ -1,0 +1,2249 @@
+/* Moteur du dashboard exporté : carte, filtre, sélection, indicateurs, graphique, tableau.
+   Toutes les valeurs issues des données sont écrites avec textContent, jamais en HTML. */
+(function () {
+  "use strict";
+  var D = window.GD.dashboard;
+  var A = window.GD.attributes;
+  var G = window.GD.geometry;
+  var T = window.GD.tables || {};
+  var N = D.count;
+  var M = D.map;
+  var number = new Intl.NumberFormat(D.locale || "fr-FR", { maximumFractionDigits: 1 });
+  var NULL_KEY = "\u0000vide";
+  var MAX_TABLE_ROWS = 100;
+  var MAX_BARS = 15;
+  // espace de noms (un identifiant, pas une adresse consultée), écrit sans URL littérale
+  var SVG_NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
+
+  var byType = {};
+  D.components.forEach(function (c) { (byType[c.type] = byType[c.type] || []).push(c); });
+  var componentById = {};
+  D.components.forEach(function (c) { componentById[c.id] = c; });
+  var indicators = {};
+  D.indicators.forEach(function (i) { indicators[i.id] = i; });
+  function wired(source, event) {
+    return D.interactions.some(function (x) { return x.source === source && x.event === event; });
+  }
+  var canSelect = wired("map", "select");
+  var canFilter = !!(byType.filter && wired("filter", "filter"));
+
+  var selected = -1, selectedPage = null;    // la sélection ne vaut que dans l'onglet de la carte cliquée
+
+  // ---- pages (onglets) : chaque composant est affiché sur la page qui le cite ----
+  function defaultPages() {
+    var ids = D.components.filter(function (c) { return c.type !== "filter" && c.type !== "sources"; })
+      .map(function (c) { return c.id; });
+    return [{ id: "main", title: "Tableau de bord", components: ids },
+            { id: "sources", title: "Sources", components: ["sources"] }];
+  }
+  var pages = D.pages && D.pages.length ? D.pages : defaultPages();
+  var current = pages[0];
+  var pageIndex = 0;
+  function onPage(id) { return current.components.indexOf(id) >= 0; }
+
+  function el(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function legendNumber(v) {
+    if (v === 0) return "0";
+    var digits = Math.min(6, Math.max(0, 2 - Math.floor(Math.log10(Math.abs(v)))));
+    return new Intl.NumberFormat(D.locale || "fr-FR", { maximumFractionDigits: digits }).format(v);
+  }
+  // ---- tables complémentaires : colonnes et lignes concernées (jointure avec la couche principale) ----
+  var MAIN = D.sources.length ? D.sources[0].id : null;
+  var sourceById = {};
+  D.sources.forEach(function (s) { sourceById[s.id] = s; });
+  var FL = D.fieldLabels || {};
+  function labelOf(ds, name) { var m = FL[isMain(ds) ? MAIN : ds]; return (m && m[name]) || name; }
+  function isMain(ds) { return !ds || ds === MAIN || !T[ds]; }
+  function columnsOf(ds) { return isMain(ds) ? A : T[ds].columns; }
+  function rowsFor(ds, mainRows, cid) {
+    if (isMain(ds)) return mainRows;
+    var table = T[ds], source = sourceById[ds] || {}, all = [], k;
+    for (k = 0; k < table.count; k++) all.push(k);
+    if (source.join && mainRows.length !== N) {     // couche restreinte : jointure
+      var keys = {}, to = A[source.join.to], from = table.columns[source.join.field];
+      mainRows.forEach(function (i) { if (to[i] !== null && to[i] !== undefined) keys[String(to[i])] = true; });
+      all = all.filter(function (r) { return from[r] !== null && from[r] !== undefined && keys[String(from[r])]; });
+    }
+    if (!cid || typeof filters === "undefined") return all;
+    var own = filters.filter(function (f) { return f.dataset === ds && appliesTo(f, cid) && isActive(f); });
+    return own.length ? all.filter(function (r) { return own.every(function (f) { return passes(f, r); }); }) : all;
+  }
+  function sourceName(ds) { return (sourceById[ds || MAIN] || {}).name || ""; }
+
+  var DAY_RE = /^\d{4}-\d{2}-\d{2}/;
+  function dayOf(v) { return typeof v === "string" && DAY_RE.test(v) ? v.slice(0, 10) : null; }
+  function dayLabel(d) { return d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4); }
+  var MAX_POINTS = 5000;
+
+  function show(id, on) { document.getElementById(id).hidden = !on; }
+  function valid(v) { return typeof v === "number" && isFinite(v); }
+  var formats = {};
+  function formatter(decimals) {
+    if (decimals === null || decimals === undefined) return number;
+    if (!formats[decimals]) {
+      formats[decimals] = new Intl.NumberFormat(D.locale || "fr-FR",
+        { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+    return formats[decimals];
+  }
+  function format(v, unit, decimals) {
+    if (v === null || v === undefined) return "—";
+    if (typeof v === "number") return formatter(decimals).format(v) + (unit ? " " + unit : "");
+    return String(v);
+  }
+
+  // ---- indicateurs : mêmes règles que le calcul Python (valeurs absentes écartées) ----
+  function compute(indicator, rows) {
+    var i, k, A = columnsOf(indicator.dataset);
+    if (indicator.type === "count") return rows.length;
+    if (indicator.type === "ratio") {
+      var num = A[indicator.numerator], den = A[indicator.denominator], sn = 0, sd = 0, used = 0;
+      for (k = 0; k < rows.length; k++) {
+        i = rows[k];
+        if (valid(num[i]) && valid(den[i])) { sn += num[i]; sd += den[i]; used++; }
+      }
+      return used && sd !== 0 ? sn / sd : null;
+    }
+    var column = A[indicator.field], values = [];
+    for (k = 0; k < rows.length; k++) if (valid(column[rows[k]])) values.push(column[rows[k]]);
+    if (!values.length) return null;
+    switch (indicator.type) {
+      case "sum": return values.reduce(function (a, b) { return a + b; }, 0);
+      case "mean": return values.reduce(function (a, b) { return a + b; }, 0) / values.length;
+      case "min": return values.reduce(function (a, b) { return Math.min(a, b); });
+      case "max": return values.reduce(function (a, b) { return Math.max(a, b); });
+      case "median":
+        values.sort(function (a, b) { return a - b; });
+        var mid = values.length >> 1;
+        return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+      default: return null;
+    }
+  }
+
+  // ---- cartes : la principale (« map ») et, à côté, celles qui la comparent ----
+  // Une vue par carte : ses couleurs (bloc), ses entités retenues par les filtres, sa carte Leaflet.
+  var views = [];
+  function addView(cid, block, tile) {
+    var view = { cid: cid, block: block, tile: tile, layers: new Array(N), visible: new Array(N).fill(true),
+                 symbols: new Array(N), group: null, map: null, fitted: false };
+    views.push(view);
+    return view;
+  }
+  function colorOf(B, i) {
+    var v = B.values[i];
+    if (v === null || v === undefined) return B.noData;
+    if (B.template === "proportional_symbols") return B.colors[0];
+    if (B.template === "qgis" || B.template === "bivariate") return B.colors[v];
+    if (B.template === "categorical") return B.colors[B.categories.indexOf(v)] || B.noData;
+    for (var k = 0; k < B.ranges.length; k++) {
+      if (v >= B.ranges[k][0] && v <= B.ranges[k][1]) return B.colors[k];
+    }
+    return B.noData;
+  }
+  function radiusOf(B, i) {
+    var v = B.values[i];
+    if (!valid(v) || v <= 0 || !B.maxValue) return 0;
+    return Math.max(2, B.maxRadius * Math.sqrt(v / B.maxValue));
+  }
+  // ---- symboles posés sur les entités : cercles colorés, camemberts, barres, points ----
+  var OVERLAYS = ["colored_symbols", "pie", "bars", "dots"];
+  function overlay(B) { return OVERLAYS.indexOf(B.template) >= 0; }
+  function classColor(B, v) {
+    if (v === null || v === undefined) return B.noData;
+    for (var k = 0; k < B.ranges.length; k++) if (v >= B.ranges[k][0] && v <= B.ranges[k][1]) return B.colors[k];
+    return B.noData;
+  }
+  function circleRadius(B, i) {
+    var v = B.values[i];
+    if (!valid(v) || v <= 0 || !B.maxValue) return 0;
+    return Math.max(2, B.maxRadius * Math.sqrt(v / B.maxValue));
+  }
+  function pieShape(B, i) {
+    var parts = B.parts[i];
+    var radius = B.fixed ? 12 : Math.max(4, B.radius * Math.sqrt(B.totals[i] / (B.maxTotal || 1)));
+    var svg = svgEl("svg", { width: 2 * radius, height: 2 * radius, viewBox: "-1.05 -1.05 2.1 2.1" });
+    var start = -Math.PI / 2;
+    parts.forEach(function (v, s) {
+      if (!v) return;
+      var share = v / B.totals[i], end = start + share * 2 * Math.PI;
+      var shape = share >= 0.9999 ? svgEl("circle", { r: 1 }) : svgEl("path", {
+        d: "M0 0L" + Math.cos(start) + " " + Math.sin(start) + "A1 1 0 " + (share > 0.5 ? 1 : 0) + " 1 " +
+           Math.cos(end) + " " + Math.sin(end) + "Z" });
+      shape.setAttribute("fill", B.colors[s]);
+      shape.setAttribute("stroke", "#333");
+      shape.setAttribute("stroke-width", 0.05);
+      svg.appendChild(tip(shape, B.series[s] + " : " + number.format(v)));
+      start = end;
+    });
+    return { svg: svg, width: 2 * radius, height: 2 * radius };
+  }
+  function barShape(B, i) {
+    var parts = B.parts[i], width = parts.length * 6 + 2, height = 42;
+    var svg = svgEl("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height });
+    parts.forEach(function (v, s) {
+      var h = v ? Math.max(1, 40 * v / B.maxPart) : 0;
+      svg.appendChild(tip(svgEl("rect", { x: 1 + s * 6, y: height - 1 - h, width: 6, height: h, fill: B.colors[s],
+                                          stroke: "#333", "stroke-width": 0.4 }), B.series[s] + " : " + number.format(v)));
+    });
+    svg.appendChild(svgEl("line", { x1: 0, x2: width, y1: height - 1, y2: height - 1, stroke: "#333" }));
+    return { svg: svg, width: width, height: height };
+  }
+  function makeSymbol(view, i) {
+    var B = view.block, at = B.anchors && B.anchors[i], layer = null;
+    if (B.template === "dots") {
+      var points = B.points[i] || [];
+      if (!points.length) return null;
+      return L.layerGroup(points.map(function (p) {
+        return L.circleMarker([p[1], p[0]], { radius: 1.6, stroke: false, fillColor: B.color, fillOpacity: 0.9,
+                                              interactive: false });
+      }));
+    }
+    if (!at) return null;
+    if (B.template === "colored_symbols") {
+      var radius = circleRadius(B, i);
+      if (!radius) return null;
+      layer = L.circleMarker(at, { radius: radius, color: "#333333", weight: 0.7, fillOpacity: 0.9,
+                                   fillColor: classColor(B, B.colorValues[i]), bubblingMouseEvents: false });
+    } else {
+      if (!B.parts[i]) return null;
+      var shape = B.template === "pie" ? pieShape(B, i) : barShape(B, i);
+      layer = L.marker(at, { keyboard: false, icon: L.divIcon({
+        html: shape.svg, className: "map-symbol", iconSize: [shape.width, shape.height],
+        iconAnchor: [shape.width / 2, B.template === "pie" ? shape.height / 2 : shape.height] }) });
+    }
+    if (canSelect) layer.on("click", function (e) { L.DomEvent.stopPropagation(e); select(i); });
+    return layer;
+  }
+  function addSymbols(view) {
+    var order = G.map(function (g, i) { return i; });
+    if (view.block.template === "colored_symbols") {       // les petits cercles dessus
+      order.sort(function (a, b) { return circleRadius(view.block, b) - circleRadius(view.block, a); });
+    }
+    order.forEach(function (i) {
+      view.symbols[i] = makeSymbol(view, i);
+      if (view.symbols[i]) view.symbols[i].addTo(view.map);
+    });
+  }
+  function restyleSymbol(view, i) {
+    var symbol = view.symbols[i], on = i === selected;
+    if (!symbol) return;
+    if (!view.visible[i]) { symbol.remove(); return; }
+    if (!view.map.hasLayer(symbol)) symbol.addTo(view.map);
+    if (view.block.template === "colored_symbols") {
+      symbol.setStyle({ color: on ? "#d7191c" : "#333333", weight: on ? 3 : 0.7 });
+    } else if (symbol.getElement && symbol.getElement()) {
+      symbol.getElement().classList.toggle("selected", on);
+    }
+  }
+  function styleOf(view, i) {
+    var B = view.block, on = i === selected;
+    if (overlay(B)) {                                       // fond discret sous les symboles
+      if (G[i] && /Point$/.test(G[i].type)) return hiddenStyle();
+      return { stroke: true, color: on ? "#d7191c" : "#9aa4b2", weight: on ? 3 : 0.6,
+               fillColor: B.baseFill, fillOpacity: 1 };
+    }
+    var style = { stroke: true, color: on ? "#d7191c" : "#ffffff", weight: on ? 3 : 0.5,
+                  fillColor: colorOf(B, i), fillOpacity: 0.85 };
+    if (B.template === "qgis") qgisStyle(B, style, B.values[i], on);
+    if (B.template === "proportional_symbols") {
+      var radius = radiusOf(B, i);
+      if (!radius) return hiddenStyle();      // sans valeur ou nulle : pas de symbole
+      style.radius = radius;
+    }
+    return style;
+  }
+  // Style repris de la couche QGIS : contour, opacité et taille de la classe de l'entité.
+  function qgisStyle(B, style, k, on) {
+    if (k === null || k === undefined) return;
+    style.fillOpacity = B.opacities[k];
+    if (B.radii[k]) style.radius = B.radii[k];
+    if (on) return;
+    style.stroke = !!B.strokes[k];
+    if (B.strokes[k]) { style.color = B.strokes[k]; style.weight = B.widths[k]; }
+  }
+  // Leaflet ignore un rayon nul (il reprend son rayon par défaut) : on réduit à 1 et on cache.
+  function hiddenStyle() { return { stroke: false, fillOpacity: 0, radius: 1 }; }
+  function restyle(view, i) {
+    var layer = view.layers[i];
+    if (layer) layer.setStyle(view.visible[i] ? styleOf(view, i) : hiddenStyle());
+    restyleSymbol(view, i);
+  }
+
+  function createMap(view, holder) {
+    view.map = L.map(holder, { renderer: L.canvas(), zoomAnimation: false, fadeAnimation: false });
+    if (!view.block) return;
+    var features = G.map(function (geometry, i) {
+      return { type: "Feature", properties: { i: i }, geometry: geometry };
+    });
+    view.group = L.geoJSON(features, {
+      bubblingMouseEvents: false,
+      style: function (f) { return styleOf(view, f.properties.i); },
+      pointToLayer: function (f, latlng) {
+        return L.circleMarker(latlng, { bubblingMouseEvents: false });
+      },
+      onEachFeature: function (f, layer) {
+        view.layers[f.properties.i] = layer;
+        if (canSelect) layer.on("click", function () { select(f.properties.i); });
+      }
+    }).addTo(view.map);
+    // après la vue initiale : un cercle ajouté avant précède la création du canevas
+    if (overlay(view.block)) view.map.whenReady(function () { addSymbols(view); });
+    if (canSelect) view.map.on("click", function () { select(-1); });
+    view.map.on("moveend", function () { followView(view); });
+  }
+
+  // Chaque carte a sa propre vue ; « Lier les vues » les déplace ensemble, pour comparer la même zone.
+  var following = false, linkViews = false;
+  function setLinked(on, source) {
+    linkViews = on;
+    Array.prototype.forEach.call(document.querySelectorAll(".link-views"), function (b) {
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if (on) followView(source);
+  }
+  function followView(source) {
+    if (!linkViews || following || !source.fitted || source.tile.hidden) return;
+    following = true;
+    views.forEach(function (view) {
+      if (view !== source && view.fitted && !view.tile.hidden) {
+        view.map.setView(source.map.getCenter(), source.map.getZoom(), { animate: false });
+      }
+    });
+    following = false;
+  }
+
+  var mainView = addView("map", M, document.getElementById("map-tile"));
+  createMap(mainView, "map");
+  function buildExtraMaps() {
+    var holder = document.querySelector("main");
+    D.components.forEach(function (c) {
+      var block = c.type === "map" && c.id !== "map" && (D.maps || {})[c.id];
+      if (!block) return;
+      var tile = el("section", null, "tile map-tile extra-map");
+      tile.id = "tile-" + c.id;
+      tile.hidden = true;
+      var head = el("div", null, "tile-head"), actions = el("div", null, "actions");
+      var view = addView(c.id, block, tile);
+      var link = el("button", "Lier les vues", "link-views");
+      link.type = "button";
+      link.setAttribute("aria-pressed", "false");
+      link.title = "Déplacer et zoomer toutes les cartes de l'onglet ensemble";
+      link.addEventListener("click", function () { setLinked(!linkViews, view); });
+      actions.appendChild(link);
+      [["Recentrer", function () { fitView(view); }],
+       ["SVG", function () { downloadSvg(view); }],
+       ["Agrandir", null]].forEach(function (b) {
+        var button = el("button", b[0], b[1] ? null : "expand");
+        button.type = "button";
+        if (b[1]) button.addEventListener("click", b[1]);
+        else button.setAttribute("data-tile", tile.id);
+        actions.appendChild(button);
+      });
+      head.append(el("h2", block.label || "Carte"), actions);
+      var canvas = el("div", null, "map-canvas");
+      canvas.setAttribute("role", "application");
+      canvas.setAttribute("aria-label", "Carte " + (block.label || ""));
+      var legend = el("div", null, "legend"), inner = el("div", null, "legend-content");
+      legend.appendChild(inner);
+      tile.append(head, canvas, el("div", "Source : " + sourceName(MAIN), "tile-src"), legend);
+      holder.appendChild(tile);
+      createMap(view, canvas);
+      fillLegend(inner, block);
+      addLegendControl(view.map, legend);
+    });
+  }
+
+  function fitView(view) {
+    var bounds = view.group ? view.group.getBounds() : null;
+    if (bounds && bounds.isValid()) view.map.fitBounds(bounds);
+    else view.map.setView([0, 0], 2);
+  }
+  function fitMap() { views.forEach(function (view) { if (!view.tile.hidden) fitView(view); }); }
+  function mapVisible() { return views.some(function (view) { return !view.tile.hidden; }); }
+
+  function selectionOf(cid) { return selected >= 0 && pageOfComponent[cid] === selectedPage ? selected : -1; }
+  function rowsInScope() {
+    if (selected >= 0 && current && current.id === selectedPage) return [selected];
+    var rows = [];
+    for (var i = 0; i < N; i++) if (mainView.visible[i]) rows.push(i);
+    return rows;
+  }
+
+  // ---- panneaux ----
+  var tableRows = [];
+  var cards = document.getElementById("cards");
+  function refreshCards(rows) {
+    cards.textContent = "";
+    (byType.indicator || []).forEach(function (component) {
+      if (!onPage(component.id)) return;
+      var indicator = indicators[component.options.indicator];
+      if (!indicator) return;
+      var card = el("div", null, "tile card");
+      card.id = "tile-" + component.id;
+      card.append(el("span", indicator.label),
+                  el("b", format(compute(indicator, rowsFor(indicator.dataset, rowsOf(component.id, rows), component.id)), indicator.unit,
+                                 indicator.decimals)));
+      if (indicator.subtitle) card.appendChild(el("small", indicator.subtitle));
+      if (indicator.source) card.appendChild(el("small", "Source : " + indicator.source, "src"));
+      cards.appendChild(card);
+    });
+    placeTiles();
+  }
+
+  // ---- tuiles de présentation : titre, texte (affiché tel quel), image ou logo ----
+  var decorTiles = [];
+  // ---- texte mis en forme : titres (#), listes (- ou 1.), **gras**, *italique*, `code`, [lien](adresse) ----
+  function inlineMarks(parent, text) {
+    var pattern = /(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/;
+    text.split(pattern).forEach(function (part) {
+      if (!part) return;
+      var link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
+      if (link && /^(https?:\/\/|mailto:)/i.test(link[2])) {
+        var a = el("a", link[1]);
+        a.href = link[2];
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        parent.appendChild(a);
+      } else if (/^\*\*[^*]+\*\*$/.test(part)) parent.appendChild(el("strong", part.slice(2, -2)));
+      else if (/^\*[^*]+\*$/.test(part)) parent.appendChild(el("em", part.slice(1, -1)));
+      else if (/^`[^`]+`$/.test(part)) parent.appendChild(el("code", part.slice(1, -1)));
+      else parent.appendChild(document.createTextNode(part));
+    });
+  }
+  function markdownBody(text) {
+    var root = el("div", null, "markdown"), list = null, paragraph = null;
+    function close() { list = null; paragraph = null; }
+    text.split(/\r?\n/).forEach(function (raw) {
+      var line = raw.replace(/\s+$/, ""), m;
+      if (!line.trim()) { close(); return; }
+      if ((m = /^(#{1,3})\s+(.*)$/.exec(line))) {
+        close();
+        var h = el("h" + (m[1].length + 1));
+        inlineMarks(h, m[2]);
+        root.appendChild(h);
+      } else if ((m = /^\s*([-*]|\d+\.)\s+(.*)$/.exec(line))) {
+        var ordered = /\d/.test(m[1]);
+        if (!list || list.tagName !== (ordered ? "OL" : "UL")) {
+          list = el(ordered ? "ol" : "ul");
+          root.appendChild(list);
+          paragraph = null;
+        }
+        var li = el("li");
+        inlineMarks(li, m[2]);
+        list.appendChild(li);
+      } else {
+        list = null;
+        if (!paragraph) { paragraph = el("p"); root.appendChild(paragraph); }
+        else paragraph.appendChild(document.createElement("br"));
+        inlineMarks(paragraph, line);
+      }
+    });
+    return root;
+  }
+  function factsBody(text) {                         // « Libellé : valeur », une information par ligne
+    var root = el("div", null, "facts");
+    text.split(/\r?\n/).forEach(function (line) {
+      if (!line.trim()) return;
+      var at = line.indexOf(":"), card = el("div", null, "fact");
+      card.append(el("span", at > 0 ? line.slice(0, at).trim() : ""), el("b", at > 0 ? line.slice(at + 1).trim() : line.trim()));
+      root.appendChild(card);
+    });
+    return root;
+  }
+  function buildDecor() {
+    var holder = document.querySelector("main");
+    D.components.forEach(function (c) {
+      if (c.type !== "text" && c.type !== "image" && c.type !== "group") return;
+      var o = c.options || {}, tile;
+      if (c.type === "group") {                       // cadre titré, sous les tuiles posées dedans
+        tile = el("section", null, "tile group-tile");
+        tile.appendChild(el("h2", o.title || ""));
+        tile.setAttribute("aria-label", o.title || "Groupe");
+      } else if (c.type === "image") {
+        tile = el("section", null, "tile image-tile");
+        var img = document.createElement("img");
+        img.src = o.src;
+        img.alt = o.alt || "";
+        tile.appendChild(img);
+      } else {
+        var title = o.style === "title";
+        tile = el("section", null, "tile text-tile" + (title ? " title-tile" : "") +
+                  (o.style === "markdown" ? " markdown-tile" : o.style === "facts" ? " facts-tile" : ""));
+        var body;
+        if (o.style === "markdown") body = markdownBody(o.text || "");
+        else if (o.style === "facts") body = factsBody(o.text || "");
+        else body = el(title ? "h2" : "p", o.text || "");
+        body.style.textAlign = o.align || "left";
+        tile.appendChild(body);
+      }
+      tile.id = "tile-" + c.id;
+      tile.hidden = true;
+      holder.appendChild(tile);
+      decorTiles.push({ id: c.id, tile: tile });
+    });
+  }
+
+  // ---- disposition : cadres de la page (x, y, largeur, hauteur en unités de grille) ----
+  var grid = D.grid || { columns: 12, row: 40, gap: 10 };
+  var mainBox = document.querySelector("main");
+  mainBox.style.setProperty("--cols", grid.columns);
+  mainBox.style.setProperty("--row", grid.row + "px");
+  mainBox.style.setProperty("--gap", grid.gap + "px");
+  // format d'impression choisi dans l'éditeur (valeurs connues seulement, rien d'autre n'est écrit)
+  (function () {
+    var p = (D.metadata || {}).print || {};
+    var size = { A4: "A4", A3: "A3", A5: "A5", letter: "letter" }[p.size || "A4"];
+    var orientation = { portrait: "portrait", landscape: "landscape" }[p.orientation || "portrait"];
+    if (!size || !orientation) return;
+    var style = document.createElement("style");
+    style.textContent = "@page { size: " + size + " " + orientation + "; margin: 10mm; }";
+    document.head.appendChild(style);
+    document.body.setAttribute("data-print", size + "-" + orientation);
+  })();
+  function tileOf(id) {
+    if (id === "map") return mainView.tile;
+    if (id === "sources") return document.getElementById("sources-box");
+    var component = (D.components || []).filter(function (c) { return c.id === id; })[0];
+    if (component && component.id === "table") return document.getElementById("table-box");
+    return document.getElementById("tile-" + id);
+  }
+  function placeTiles() {
+    var frames = (current && current.frames) || {};
+    Object.keys(frames).forEach(function (id) {
+      var tile = tileOf(id), f = frames[id];
+      if (!tile) return;
+      tile.style.gridColumn = (f[0] + 1) + " / span " + f[2];
+      tile.style.gridRow = (f[1] + 1) + " / span " + f[3];
+      tile.style.setProperty("--h", f[3]);
+      tile.style.order = f[1] * grid.columns + f[0];
+    });
+  }
+
+  // ---- graphiques : même calcul que core/charts.py (somme, valeurs absentes écartées) ----
+  var PALETTE = ["#2f6db5", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#9c755f",
+                 "#ff9da7", "#bab0ac", "#4e79a7", "#a0cbe8"];
+  var PYRAMID = ["#2f6db5", "#f28e2b"];
+  function sumOf(column, rows) {
+    if (!column) return null;
+    var s = 0, n = 0;
+    for (var k = 0; k < rows.length; k++) if (valid(column[rows[k]])) { s += column[rows[k]]; n++; }
+    return n ? s : null;
+  }
+  function groupRows(name, rows, C) {
+    var column = C[name], groups = {}, order = [];
+    rows.forEach(function (i) {
+      var key = column[i] === null || column[i] === undefined ? "(vide)" : String(column[i]);
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push(i);
+    });
+    return { order: order, groups: groups };
+  }
+  function chartData(o, mainRows, cid) {
+    return chartDataOf(o, columnsOf(o.dataset), rowsFor(o.dataset, mainRows, cid), mainRows, cid);
+  }
+  function chartDataOf(o, A, rows, mainRows, cid) {
+    var kind = o.kind || "bar", series = o.series || [], g, data;
+    if (kind === "scatter") {                                // un point par entité
+      var xs = A[o.x], ys = A[o.y], names = o.label ? A[o.label] : null;
+      var points = rows.filter(function (i) { return valid(xs[i]) && valid(ys[i]); });
+      data = { categories: [], series: [o.x, o.y], values: [], total: points.length };
+      points.slice(0, MAX_POINTS).forEach(function (i) {
+        data.categories.push(names ? (names[i] === null || names[i] === undefined ? "(vide)" : String(names[i])) : String(i + 1));
+        data.values.push([xs[i], ys[i]]);
+      });
+      data.unit = o.unit; data.decimals = o.decimals;
+      return data;
+    }
+    if (kind === "histogram" || kind === "box") return distribution(o, A, rows);
+    if (kind === "ternary") return ternary(o, A, rows);
+    if (kind === "sankey" || kind === "matrix") return flows(o, A, rows);
+    if (kind === "lorenz") return lorenz(o, A, rows);
+    if (kind === "rank") return rankSize(o, A, rows);
+    if (kind === "pyramid" && (o.split || o.left2)) return twoPyramids(o, mainRows, cid);
+    if (kind === "time") {                                   // une valeur par période, dans l'ordre du temps
+      var size = { year: 4, month: 7, day: 10 }[o.period || "year"] || 4, periods = {}, ind = indicators[o.indicator];
+      rows.forEach(function (i) {
+        var day = dayOf(A[o.date][i]);
+        if (day !== null) (periods[day.slice(0, size)] = periods[day.slice(0, size)] || []).push(i);
+      });
+      var keys = Object.keys(periods).sort();
+      data = { categories: keys, series: [ind.label],
+               values: keys.map(function (k) { return [compute(ind, periods[k])]; }),
+               unit: ind.unit, decimals: ind.decimals };
+      if (o.percent) {
+        var sum = 0;
+        data.values.forEach(function (r) { if (valid(r[0])) sum += r[0]; });
+        data.values = data.values.map(function (r) { return [valid(r[0]) && sum ? 100 * r[0] / sum : null]; });
+        data.unit = "%";
+        if (data.decimals === null || data.decimals === undefined) data.decimals = 1;
+      }
+      return data;
+    }
+    if (kind === "bar") {
+      var indicator = indicators[o.indicator];
+      g = groupRows(o.category, rows, A);
+      data = { categories: g.order, series: [indicator.label],
+               values: g.order.map(function (k) { return [compute(indicator, g.groups[k])]; }) };
+      var order = data.categories.map(function (c, k) { return k; })
+        .sort(function (a, b) { return (data.values[b][0] || 0) - (data.values[a][0] || 0); });
+      data.categories = order.map(function (k) { return data.categories[k]; });
+      data.values = order.map(function (k) { return data.values[k]; });
+      data.unit = indicator.unit; data.decimals = indicator.decimals;
+    } else if (kind === "fields") {
+      data = { categories: series.map(function (s) { return s.label; }), series: [o.unit || "valeur"],
+               values: series.map(function (s) { return [sumOf(A[s.field], rows)]; }) };
+    } else if (kind === "stacked" || kind === "grouped") {
+      g = groupRows(o.category, rows, A);
+      data = { categories: g.order, series: series.map(function (s) { return s.label; }),
+               values: g.order.map(function (k) {
+                 return series.map(function (s) { return sumOf(A[s.field], g.groups[k]); });
+               }) };
+    } else {
+      var labels = [o.leftLabel || "Gauche", o.rightLabel || "Droite"];
+      if (o.bands && o.bands.length) {
+        data = { categories: o.bands.map(function (b) { return b.label; }), series: labels,
+                 values: o.bands.map(function (b) { return [sumOf(A[b.left], rows), sumOf(A[b.right], rows)]; }) };
+      } else {
+        g = groupRows(o.category, rows, A);
+        data = { categories: g.order, series: labels,
+                 values: g.order.map(function (k) {
+                   return [sumOf(A[o.left], g.groups[k]), sumOf(A[o.right], g.groups[k])];
+                 }) };
+      }
+    }
+    if (kind !== "bar") { data.unit = o.unit; data.decimals = o.decimals; }
+    if (o.percent) {
+      data.unit = "%";
+      if (kind === "stacked") {
+        data.values = data.values.map(function (row) {
+          var total = row.reduce(function (a, v) { return a + (valid(v) ? v : 0); }, 0);
+          return row.map(function (v) { return valid(v) && total ? 100 * v / total : null; });
+        });
+      } else {
+        var all = 0;
+        data.values.forEach(function (row) { row.forEach(function (v) { if (valid(v)) all += v; }); });
+        data.values = data.values.map(function (row) {
+          return row.map(function (v) { return valid(v) && all ? 100 * v / all : null; });
+        });
+      }
+      if (data.decimals === null || data.decimals === undefined) data.decimals = 1;
+    }
+    return data;
+  }
+
+  // ---- distributions : même calcul que core/charts.py (histogramme, boîtes à moustaches) ----
+  var MAX_BOXES = 30, MAX_OUTLIERS = 100;
+  var BOX_SERIES = ["Moustache basse", "Q1", "Médiane", "Q3", "Moustache haute", "Effectif"];
+  var measures = {};                                     // valeurs de toutes les lignes, par graphique
+  function measure(o, A) {
+    var key = [o.dataset || "", o.x, o.denominator || ""].join("\u0001");
+    if (!measures[key]) {
+      var xs = A[o.x], ds = o.denominator ? A[o.denominator] : null;
+      var values = xs.map(function (v, i) {
+        if (!valid(v)) return null;
+        if (!ds) return v;
+        return valid(ds[i]) && ds[i] ? v / ds[i] : null;
+      });
+      var low = null, high = null;
+      values.forEach(function (v) {
+        if (v === null) return;
+        if (low === null || v < low) low = v;
+        if (high === null || v > high) high = v;
+      });
+      measures[key] = { values: values, low: low, high: high };
+    }
+    return measures[key];
+  }
+  function quantile(ordered, share) {
+    var position = (ordered.length - 1) * share, low = Math.floor(position);
+    var high = Math.min(low + 1, ordered.length - 1);
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low);
+  }
+  function distribution(o, A, rows) {
+    var m = measure(o, A), values = m.values;
+    if (m.low === null) return { categories: [], series: [], values: [] };
+    var span = m.high - m.low || Math.abs(m.high);
+    var digits = o.decimals === null || o.decimals === undefined ?
+      (span < 1 ? 3 : span < 10 ? 2 : span < 100 ? 1 : 0) : o.decimals;
+    if (o.kind === "histogram") {
+      var bins = m.high > m.low ? o.bins || 10 : 1, width = (m.high - m.low) / bins, counts = [], k;
+      for (k = 0; k < bins; k++) counts.push(0);
+      rows.forEach(function (i) {
+        if (values[i] !== null) counts[width ? Math.min(bins - 1, Math.floor((values[i] - m.low) / width)) : 0]++;
+      });
+      var labels = counts.map(function (c, b) {
+        return format(m.low + b * width, null, digits) + " – " +
+          format(b < bins - 1 ? m.low + (b + 1) * width : m.high, null, digits);
+      });
+      var total = counts.reduce(function (a, b) { return a + b; }, 0);
+      return { categories: labels, series: ["Entités"], low: m.low, high: m.high, digits: digits,
+               unit: o.percent ? "%" : null, decimals: o.percent ? 1 : null,
+               values: counts.map(function (c) { return [o.percent ? (total ? 100 * c / total : null) : c]; }) };
+    }
+    var groups = Object.create(null), order = [];
+    rows.forEach(function (i) {
+      if (values[i] === null) return;
+      var v = o.category ? A[o.category][i] : "Ensemble";
+      var key = v === null || v === undefined ? "(vide)" : String(v);
+      if (!groups[key]) { groups[key] = []; order.push(key); }
+      groups[key].push([values[i], i]);
+    });
+    var data = { categories: [], series: BOX_SERIES, values: [], outliers: [], low: m.low, high: m.high,
+                 digits: digits, unit: o.unit, decimals: digits, total: order.length };
+    order.slice(0, MAX_BOXES).forEach(function (key) {
+      var members = groups[key].sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+      var ordered = members.map(function (p) { return p[0]; });
+      var q1 = quantile(ordered, 0.25), median = quantile(ordered, 0.5), q3 = quantile(ordered, 0.75);
+      var reach = 1.5 * (q3 - q1);
+      var inside = ordered.filter(function (v) { return v >= q1 - reach && v <= q3 + reach; });
+      var first = inside[0], last = inside[inside.length - 1];
+      data.categories.push(key);
+      data.values.push([first, q1, median, q3, last, ordered.length]);
+      data.outliers.push(members.filter(function (p) { return p[0] < first || p[0] > last; })
+        .slice(0, MAX_OUTLIERS).map(function (p) {
+          var name = o.label ? A[o.label][p[1]] : p[1] + 1;
+          return [name === null || name === undefined ? "(vide)" : String(name), p[0]];
+        }));
+    });
+    return data;
+  }
+  // Les graphiques sont dessinés à la taille réelle de leur tuile : l'agrandissement les redessine,
+  // et les textes gardent une taille lisible.
+  var FONT = 11;
+  function svgText(svg, x, y, text, anchor) {
+    var node = svgEl("text", { x: x, y: y, "text-anchor": anchor || "start", "font-size": FONT, fill: "#555" });
+    node.textContent = text;
+    svg.appendChild(node);
+  }
+  function room(target, reserve, minW, minH) {      // place disponible sous ce qui est déjà dessiné
+    var used = reserve || 0;
+    Array.prototype.forEach.call(target.children, function (c) { used += c.offsetHeight; });
+    return { W: Math.max(minW || 260, Math.floor(target.clientWidth || 400) - 2),
+             H: Math.max(minH || 150, Math.floor(target.clientHeight || 240) - used - 4) };
+  }
+  function canvasSvg(W, H, kind) {
+    return svgEl("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, "class": kind, role: "img" });
+  }
+  function ticks(low, high, count) {                // graduations rondes : 1, 2 ou 5 × 10^n
+    var raw = (high - low) / Math.max(1, count);
+    if (!(raw > 0)) return [low];
+    var size = Math.pow(10, Math.floor(Math.log10(raw))), step = 10 * size, out = [], k;
+    [5, 2, 1].forEach(function (s) { if (s * size >= raw) step = s * size; });
+    for (k = Math.ceil(low / step - 1e-9); k * step <= high + step * 1e-9; k++) out.push(+(k * step).toFixed(10));
+    return out;
+  }
+  function gridLine(svg, x1, y1, x2, y2, color) {
+    svg.appendChild(svgEl("line", { x1: (+x1).toFixed(1), y1: (+y1).toFixed(1), x2: (+x2).toFixed(1),
+                                    y2: (+y2).toFixed(1), stroke: color || "#e2e6ec", "stroke-width": 1 }));
+  }
+  function measureName(o) { return o.denominator ? o.x + " / " + o.denominator : o.x; }
+  function drawHistogram(target, data, o) {
+    if (!data.values.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
+    var size = room(target), W = size.W, H = size.H, L = 4 * FONT, B = 3 * FONT, T = FONT, R = FONT;
+    var n = data.values.length, max = data.values.reduce(function (a, r) { return Math.max(a, r[0] || 0); }, 0) || 1;
+    var levels = ticks(0, max, Math.max(2, Math.floor((H - T - B) / (4 * FONT))));
+    var top = Math.max(max, levels[levels.length - 1]);
+    function x(v) { return L + (W - L - R) * (data.high > data.low ? (v - data.low) / (data.high - data.low) : v - data.low); }
+    function y(v) { return H - B - (H - T - B) * v / top; }
+    var svg = canvasSvg(W, H, "scatter-chart");
+    levels.forEach(function (v) {
+      gridLine(svg, L, y(v), W - R, y(v));
+      svgText(svg, L - 4, y(v) + FONT / 3, format(v, data.unit, 0), "end");
+    });
+    data.values.forEach(function (row, k) {
+      var step = (W - L - R) / n, value = row[0] || 0;
+      svg.appendChild(tip(svgEl("rect", { x: (L + k * step + 0.5).toFixed(1), y: y(value).toFixed(1),
+                                          width: Math.max(1, step - 1).toFixed(1), height: (H - B - y(value)).toFixed(1),
+                                          fill: PALETTE[0] }),
+                          data.categories[k] + " : " + format(row[0], data.unit, data.decimals)));
+    });
+    gridLine(svg, L, H - B, W - R, H - B, "#999");
+    var marks = data.high > data.low ? ticks(data.low, data.high, Math.max(2, Math.floor((W - L - R) / (7 * FONT)))) : [data.low];
+    marks.forEach(function (v) {
+      gridLine(svg, x(v), H - B, x(v), H - B + 4, "#999");
+      svgText(svg, x(v), H - B + FONT + 4, format(v, null, data.digits), "middle");
+    });
+    svgText(svg, (L + W - R) / 2, H - 3, measureName(o), "middle");
+    target.appendChild(svg);
+  }
+  function drawBoxes(target, data, o) {
+    if (!data.values.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
+    var n = data.values.length, size = room(target, data.total > n ? 18 : 0, 260, n * 2 * FONT + 3 * FONT);
+    var W = size.W, B = 3 * FONT, T = 6, R = 2 * FONT;
+    var longest = data.categories.reduce(function (a, c) { return Math.max(a, c.length); }, 0);
+    var L = Math.min(Math.round(W * 0.35), Math.round(longest * FONT * 0.6) + 12);
+    var line = Math.min(5 * FONT, (size.H - T - B) / n), H = Math.round(T + n * line + B);
+    var fmt = function (v) { return format(v, data.unit, data.digits); };
+    var high = data.high > data.low ? data.high : data.low + 1;
+    var marks = ticks(data.low, high, Math.max(2, Math.floor((W - L - R) / (7 * FONT))));
+    var low = data.low, pad = (high - low) * 0.02;
+    low -= pad; high += pad;
+    function x(v) { return (L + (W - L - R) * (v - low) / (high - low)).toFixed(1); }
+    var svg = canvasSvg(W, H, "box-chart"), room2 = Math.max(1, Math.floor(L / (FONT * 0.6)));
+    marks.forEach(function (v) {
+      gridLine(svg, x(v), T, x(v), H - B);
+      svgText(svg, x(v), H - B + FONT + 3, format(v, data.unit, null), "middle");
+    });
+    gridLine(svg, L, H - B, W - R, H - B, "#999");
+    svgText(svg, (L + W - R) / 2, H - 3, measureName(o), "middle");
+    var half = Math.min(14, line * 0.35);
+    data.values.forEach(function (row, k) {
+      var y = T + k * line + line / 2, name = data.categories[k];
+      var text = name + " — médiane " + fmt(row[2]) + ", quartiles " + fmt(row[1]) + " à " + fmt(row[3]) +
+        ", moustaches " + fmt(row[0]) + " à " + fmt(row[4]) + " (" + number.format(row[5]) + " valeurs)";
+      svgText(svg, L - 6, y + FONT / 3, name.length > room2 ? name.slice(0, room2 - 1) + "…" : name, "end");
+      svg.appendChild(svgEl("line", { x1: x(row[0]), x2: x(row[4]), y1: y, y2: y, stroke: "#555" }));
+      [row[0], row[4]].forEach(function (v) {
+        svg.appendChild(svgEl("line", { x1: x(v), x2: x(v), y1: y - half * 0.7, y2: y + half * 0.7, stroke: "#555" }));
+      });
+      svg.appendChild(tip(svgEl("rect", { x: x(row[1]), y: y - half, width: Math.max(1, x(row[3]) - x(row[1])),
+                                          height: 2 * half, fill: PALETTE[0], "fill-opacity": 0.45, stroke: PALETTE[0] }), text));
+      svg.appendChild(svgEl("line", { x1: x(row[2]), x2: x(row[2]), y1: y - half, y2: y + half, stroke: "#14365c", "stroke-width": 2.5 }));
+      data.outliers[k].forEach(function (p) {
+        svg.appendChild(tip(svgEl("circle", { cx: x(p[1]), cy: y, r: 3, fill: "none", stroke: "#d7191c" }),
+                            p[0] + " : " + fmt(p[1])));
+      });
+    });
+    target.appendChild(svg);
+    if (data.total > data.values.length) {
+      target.appendChild(el("div", data.values.length + " boîtes affichées sur " + data.total, "warn"));
+    }
+  }
+
+  // ---- triangle, concentration, rang-taille, pyramides comparées : comme core/charts.py ----
+  function textOf(A, name, i) {
+    if (!name) return String(i + 1);
+    var v = A[name][i];
+    return v === null || v === undefined ? "(vide)" : String(v);
+  }
+  function ternary(o, A, rows) {
+    var fields = o.series.map(function (s) { return s.field; }), skipped = 0;
+    var data = { categories: [], series: o.series.map(function (s) { return s.label; }), values: [], groups: [] };
+    rows.forEach(function (i) {
+      var parts = fields.map(function (f) { return A[f][i]; });
+      var total = parts.reduce(function (a, v) { return a + (valid(v) ? v : 0); }, 0);
+      if (!parts.every(function (v) { return valid(v) && v >= 0; }) || !total) { skipped++; return; }
+      if (data.values.length >= MAX_POINTS) return;
+      data.values.push(parts.map(function (v) { return 100 * v / total; }));
+      data.categories.push(textOf(A, o.label, i));
+      data.groups.push(o.category ? textOf(A, o.category, i) : "");
+    });
+    data.unit = "%"; data.decimals = 1; data.skipped = skipped;
+    return data;
+  }
+  function lorenz(o, A, rows) {
+    var xs = A[o.x], ws = o.denominator ? A[o.denominator] : null, items = [];
+    rows.forEach(function (i) {
+      if (!(valid(xs[i]) && xs[i] >= 0)) return;
+      if (!ws) items.push([xs[i], 1, xs[i]]);
+      else if (valid(ws[i]) && ws[i] > 0) items.push([xs[i] / ws[i], ws[i], xs[i]]);
+    });
+    items.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1] || a[2] - b[2]; });
+    var tw = 0, tx = 0;
+    items.forEach(function (p) { tw += p[1]; tx += p[2]; });
+    if (items.length < 2 || !tx) return { categories: [], series: [], values: [] };
+    var points = [], sw = 0, sx = 0, area = 0, previous = [0, 0];
+    items.forEach(function (p) {
+      sw += p[1]; sx += p[2];
+      var at = [sw / tw, sx / tx];
+      area += (at[0] - previous[0]) * (at[1] + previous[1]);
+      previous = at;
+      points.push(at);
+    });
+    var step = Math.max(1, Math.floor(points.length / 200)), drawn = [], k;
+    for (k = step - 1; k < points.length; k += step) drawn.push(points[k]);
+    if (drawn[drawn.length - 1] !== points[points.length - 1]) drawn.push(points[points.length - 1]);
+    var values = [[0, 0]].concat(drawn.map(function (p) { return [100 * p[0], 100 * p[1]]; }));
+    return { categories: values.map(function () { return ""; }),
+             series: ["Part cumulée des entités", "Part cumulée des valeurs"], values: values, unit: "%", decimals: 1,
+             note: "Indice de Gini : " + format(1 - area, null, 3) + " (" + number.format(items.length) + " entités)" };
+  }
+  function rankSize(o, A, rows) {
+    var xs = A[o.x];
+    var ordered = rows.filter(function (i) { return valid(xs[i]) && xs[i] > 0; })
+      .sort(function (a, b) { return xs[b] - xs[a] || a - b; });
+    var shown = ordered.slice(0, MAX_POINTS);
+    var data = { categories: shown.map(function (i) { return textOf(A, o.label, i); }), series: ["Rang", o.x],
+                 values: shown.map(function (i, k) { return [k + 1, xs[i]]; }), total: ordered.length,
+                 unit: o.unit, decimals: o.decimals };
+    if (shown.length > 1) {
+      var lx = data.values.map(function (p) { return Math.log10(p[0]); });
+      var ly = data.values.map(function (p) { return Math.log10(p[1]); });
+      var mx = 0, my = 0, up = 0, down = 0;
+      lx.forEach(function (v) { mx += v / lx.length; });
+      ly.forEach(function (v) { my += v / ly.length; });
+      lx.forEach(function (v, k) { up += (v - mx) * (ly[k] - my); down += (v - mx) * (v - mx); });
+      data.note = "Pente ajustée : " + format(up / down, null, 2) + " (loi rang-taille : -1)";
+    }
+    return data;
+  }
+  function twoPyramids(o, mainRows, cid) {
+    var plain = {}, k;
+    for (k in o) if (["split", "splitValues", "left2", "right2"].indexOf(k) < 0) plain[k] = o[k];
+    var A = columnsOf(o.dataset), names, sides;
+    if (o.split) {
+      names = [o.splitValues[0], o.splitValues[0], o.splitValues[1], o.splitValues[1]];
+      var rows = rowsFor(o.dataset, mainRows, cid);
+      sides = o.splitValues.map(function (name) {
+        return chartDataOf(plain, A, rows.filter(function (i) { return textOf(A, o.split, i) === name; }));
+      });
+    } else {
+      names = [o.left, o.right, o.left2, o.right2];
+      var all = rowsFor(o.dataset, mainRows, cid), second = {};
+      for (k in plain) second[k] = plain[k];
+      second.left = o.left2; second.right = o.right2;
+      sides = [chartDataOf(plain, A, all), chartDataOf(second, A, all)];
+    }
+    var order = sides[0].categories.slice();
+    sides[1].categories.forEach(function (c) { if (order.indexOf(c) < 0) order.push(c); });
+    function at(side, c) { var j = side.categories.indexOf(c); return j < 0 ? [null, null] : side.values[j]; }
+    var left = o.leftLabel || "Gauche", right = o.rightLabel || "Droite", series = [];
+    names.forEach(function (n, k) { series.push((k % 2 ? right : left) + " (" + n + ")"); });
+    return { categories: order, series: series, unit: sides[0].unit, decimals: sides[0].decimals,
+             values: order.map(function (c) { return at(sides[0], c).concat(at(sides[1], c)); }) };
+  }
+  // ---- flux d'une table : sommes par couple origine-destination (comme core/charts.py) ----
+  var MAX_NODES = 12;
+  function flows(o, A, rows) {
+    var from = A[o.origin], to = A[o.destination], amounts = A[o.value], pairs = [], index = Object.create(null);
+    var skipped = 0, total = 0;
+    rows.forEach(function (i) {
+      if (!(valid(amounts[i]) && amounts[i] > 0) || from[i] === null || from[i] === undefined ||
+          to[i] === null || to[i] === undefined) { skipped++; return; }
+      var key = String(from[i]) + "\u0001" + String(to[i]);
+      if (!index[key]) { index[key] = { from: String(from[i]), to: String(to[i]), value: 0 }; pairs.push(index[key]); }
+      index[key].value += amounts[i];
+      total += amounts[i];
+    });
+    function nodes(side) {
+      var totals = Object.create(null), names = [], of = Object.create(null);
+      pairs.forEach(function (p) {
+        if (totals[p[side]] === undefined) { totals[p[side]] = 0; names.push(p[side]); }
+        totals[p[side]] += p.value;
+      });
+      names.sort(function (a, b) { return totals[b] - totals[a] || (a < b ? -1 : a > b ? 1 : 0); });
+      var kept = names.length <= MAX_NODES ? names : names.slice(0, MAX_NODES - 1);
+      names.forEach(function (n) { of[n] = kept.indexOf(n) >= 0 ? n : "Autres"; });
+      return { list: names.length <= MAX_NODES ? kept : kept.concat(["Autres"]), of: of };
+    }
+    var left = nodes("from"), right = nodes("to");
+    var matrix = left.list.map(function () { return right.list.map(function () { return 0; }); });
+    pairs.forEach(function (p) {
+      matrix[left.list.indexOf(left.of[p.from])][right.list.indexOf(right.of[p.to])] += p.value;
+    });
+    return { categories: left.list, series: right.list, unit: o.unit, decimals: o.decimals, skipped: skipped,
+             values: matrix.map(function (r) { return r.map(function (v) { return v || null; }); }),
+             note: pairs.length ? "Total des flux : " + format(total, o.unit, o.decimals) : "" };
+  }
+  function drawSankey(target, data) {
+    if (!data.categories.length) { target.appendChild(el("div", "Aucun flux", "warn")); return; }
+    var W = 420, H = 280, gap = 6, bar = 10, side = 104;
+    var fmt = function (v) { return format(v, data.unit, data.decimals); };
+    var out = data.values.map(function (r) { return r.reduce(function (a, v) { return a + (v || 0); }, 0); });
+    var into = data.series.map(function (s, k) {
+      return data.values.reduce(function (a, r) { return a + (r[k] || 0); }, 0); });
+    var total = out.reduce(function (a, v) { return a + v; }, 0);
+    var scale = (H - gap * (Math.max(out.length, into.length) - 1)) / total;
+    function place(totals) {
+      var y = (H - totals.reduce(function (a, v) { return a + v * scale; }, 0) - gap * (totals.length - 1)) / 2;
+      return totals.map(function (v) { var at = y; y += v * scale + gap; return at; });
+    }
+    var leftAt = place(out), rightAt = place(into), used = into.map(function () { return 0; });
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, "class": "sankey-chart", role: "img" });
+    var x0 = side + bar, x1 = W - side - bar, middle = (x0 + x1) / 2;
+    data.values.forEach(function (row, i) {
+      var y = leftAt[i];
+      row.forEach(function (v, k) {
+        if (!v) return;
+        var h = v * scale, top = y + h / 2, end = rightAt[k] + used[k] + h / 2;
+        svg.appendChild(tip(svgEl("path", { d: "M" + x0 + " " + top + "C" + middle + " " + top + " " + middle + " " +
+                                            end + " " + x1 + " " + end, fill: "none",
+                                            stroke: PALETTE[i % PALETTE.length], "stroke-width": Math.max(0.5, h),
+                                            "stroke-opacity": 0.45 }),
+                            data.categories[i] + " → " + data.series[k] + " : " + fmt(v)));
+        y += h;
+        used[k] += h;
+      });
+    });
+    function node(x, y, total, name, anchor, textX, color) {
+      var h = Math.max(1, total * scale);
+      svg.appendChild(tip(svgEl("rect", { x: x, y: y, width: bar, height: h, fill: color }), name + " : " + fmt(total)));
+      svgText(svg, textX, y + h / 2 + 4, name.length > 17 ? name.slice(0, 16) + "…" : name, anchor);
+    }
+    out.forEach(function (v, i) { node(side, leftAt[i], v, data.categories[i], "end", side - 4, PALETTE[i % PALETTE.length]); });
+    into.forEach(function (v, k) { node(x1, rightAt[k], v, data.series[k], "start", x1 + bar + 4, "#6b7480"); });
+    target.appendChild(svg);
+    target.appendChild(el("div", data.note, "chart-note"));
+  }
+  function drawMatrix(target, data) {
+    if (!data.categories.length) { target.appendChild(el("div", "Aucun flux", "warn")); return; }
+    var max = data.values.reduce(function (a, r) {
+      return r.reduce(function (b, v) { return Math.max(b, v || 0); }, a); }, 0) || 1;
+    var table = el("table", null, "flow-matrix"), head = el("tr");
+    head.appendChild(el("th", "Origine \\ Destination"));
+    data.series.forEach(function (s) { head.appendChild(el("th", s)); });
+    table.appendChild(head);
+    data.categories.forEach(function (c, i) {
+      var line = el("tr");
+      line.appendChild(el("th", c));
+      data.values[i].forEach(function (v) {
+        var cell = el("td", v === null ? "" : format(v, data.unit, data.decimals));
+        if (v !== null) {
+          cell.style.background = "rgba(47,109,181," + (0.12 + 0.88 * v / max).toFixed(3) + ")";
+          if (v / max > 0.55) cell.style.color = "#fff";
+        }
+        line.appendChild(cell);
+      });
+      table.appendChild(line);
+    });
+    target.appendChild(table);
+    target.appendChild(el("div", data.note, "chart-note"));
+  }
+  // Le triangle est zoomé sur la zone occupée (calculée sur toutes les entités : elle ne bouge pas au
+  // filtrage) ; chaque côté porte les graduations de la part qu'il mesure.
+  function ternaryWindow(values) {
+    var mins = [100, 100, 100], maxs = [0, 0, 0];
+    values.forEach(function (v) {
+      v.forEach(function (p, k) { mins[k] = Math.min(mins[k], p); maxs[k] = Math.max(maxs[k], p); });
+    });
+    var origin = mins.map(function (m) { return values.length ? Math.max(0, Math.floor(m / 5) * 5) : 0; });
+    var side = 100 - origin[0] - origin[1] - origin[2];
+    var reach = Math.max.apply(null, maxs.map(function (m, k) { return Math.ceil(m / 5) * 5 - origin[k]; }));
+    if (side > reach && reach > 0) {                 // resserrer autant que les maximums le permettent
+      var spare = side - Math.max(reach, 10);
+      origin = origin.map(function (v) { return v + Math.floor(spare / 15) * 5; });
+      side = 100 - origin[0] - origin[1] - origin[2];
+      var inside = values.every(function (v) { return v.every(function (p, k) { return p >= origin[k] - 1e-9; }); });
+      if (!inside) { origin = mins.map(function (m) { return Math.floor(m / 5) * 5; }); side = 100 - origin[0] - origin[1] - origin[2]; }
+    }
+    return { origin: origin, side: side || 100 };
+  }
+  function drawTernary(target, data, o, context) {
+    if (!data.values.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
+    var groups = [];
+    context.groups.forEach(function (g) { if (groups.indexOf(g) < 0) groups.push(g); });
+    if (o.category) target.appendChild(swatchLegend(groups, PALETTE));
+    var view = ternaryWindow(context.values), size = room(target, data.skipped ? 40 : 20, 260, 240);
+    var W = size.W, H = size.H, pad = 3 * FONT;
+    var length = Math.min(W - 2 * pad - 6 * FONT, (H - 2 * pad) / 0.866);
+    var x0 = (W - length) / 2, base = pad + length * 0.866;
+    var left = [x0, base], right = [x0 + length, base], top = [W / 2, pad];
+    var svg = canvasSvg(W, H, "triangle-chart");
+    function at(a, b, c) {             // parts en % : sommet du haut = 1re, droite = 2e, gauche = 3e
+      var u = (a - view.origin[0]) / view.side, v = (b - view.origin[1]) / view.side, w = (c - view.origin[2]) / view.side;
+      return [u * top[0] + v * right[0] + w * left[0], u * top[1] + v * right[1] + w * left[1]];
+    }
+    function line(p, q, color) { gridLine(svg, p[0], p[1], q[0], q[1], color); }
+    var step = view.side <= 30 ? 5 : view.side <= 60 ? 10 : 20, o0 = view.origin, k;
+    for (k = 0; k <= view.side + 1e-9; k += step) {
+      var a = o0[0] + k, b = o0[1] + k, c = o0[2] + k, rest = view.side - k;
+      line(at(a, o0[1] + rest, o0[2]), at(a, o0[1], o0[2] + rest));
+      line(at(o0[0] + rest, b, o0[2]), at(o0[0], b, o0[2] + rest));
+      line(at(o0[0] + rest, o0[1], c), at(o0[0], o0[1] + rest, c));
+      var pa = at(a, o0[1], o0[2] + rest), pb = at(o0[0] + rest, b, o0[2]), pc = at(o0[0], o0[1] + rest, c);
+      svgText(svg, pa[0] - 6, pa[1] + FONT / 3, a + " %", "end");            // côté gauche : 1re part
+      svgText(svg, pb[0] + 6, pb[1] + FONT / 3, b + " %", "start");          // côté droit : 2e
+      svgText(svg, pc[0], pc[1] + FONT + 4, c + " %", "middle");             // base : 3e
+    }
+    line(left, right, "#666"); line(right, top, "#666"); line(top, left, "#666");
+    svgText(svg, top[0], top[1] - FONT, data.series[0] + " ↑", "middle");
+    svgText(svg, right[0], base + 2.6 * FONT, data.series[1] + " →", "end");
+    svgText(svg, left[0], base + 2.6 * FONT, "← " + data.series[2], "start");
+    data.values.forEach(function (v, i) {
+      var p = at(v[0], v[1], v[2]);
+      svg.appendChild(tip(svgEl("circle", { cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: 3.6, "fill-opacity": 0.75,
+                                            fill: PALETTE[groups.indexOf(data.groups[i]) % PALETTE.length] }),
+                          data.categories[i] + " — " + data.series.map(function (s, j) {
+                            return s + " " + format(v[j], "%", 1); }).join(", ")));
+    });
+    target.appendChild(svg);
+    if (view.side < 100) target.appendChild(el("div", "Triangle agrandi sur la zone occupée.", "chart-scope"));
+    if (data.skipped) target.appendChild(el("div", data.skipped + " entité(s) sans les trois valeurs, écartées", "warn"));
+  }
+  function drawLorenz(target, data) {
+    if (!data.values.length) { target.appendChild(el("div", "Pas assez de valeurs positives", "warn")); return; }
+    var space = room(target, 22, 220, 200), L = 4 * FONT, B = 3 * FONT, T = FONT;
+    var size = Math.max(150, Math.min(space.W - L - FONT, space.H - T - B)), W = L + size + 4 * FONT, H = T + size + B;
+    var svg = canvasSvg(W, H, "triangle-chart");
+    function x(v) { return (L + size * v / 100).toFixed(1); }
+    function y(v) { return (T + size * (1 - v / 100)).toFixed(1); }
+    svg.appendChild(svgEl("rect", { x: L, y: T, width: size, height: size, fill: "none", stroke: "#999" }));
+    svg.appendChild(svgEl("line", { x1: x(0), y1: y(0), x2: x(100), y2: y(100), stroke: "#999", "stroke-dasharray": "4 3" }));
+    svg.appendChild(svgEl("polyline", { points: data.values.map(function (p) { return x(p[0]) + "," + y(p[1]); }).join(" "),
+                                        fill: "none", stroke: PALETTE[0], "stroke-width": 2.5 }));
+    svgText(svg, L - 4, T + 10, "100 %", "end");
+    svgText(svg, L - 4, H - B, "0", "end");
+    svgText(svg, L + size, H - B + 14, "100 %", "end");
+    svgText(svg, L + size / 2, H - 6, "Part cumulée des entités", "middle");
+    target.appendChild(svg);
+    target.appendChild(el("div", data.note, "chart-note"));
+  }
+  function drawRank(target, data, o) {
+    if (!data.values.length) { target.appendChild(el("div", "Aucune valeur positive", "warn")); return; }
+    var space = room(target, data.note ? 22 : 0), W = space.W, H = space.H, L = 6 * FONT, B = 3 * FONT, T = FONT, R = FONT;
+    var high = data.values[0][1], low = data.values[data.values.length - 1][1];
+    var x1 = Math.log10(Math.max(2, data.values.length)), y0 = Math.log10(low), y1 = Math.log10(high);
+    if (y1 === y0) y1 = y0 + 1;
+    function x(r) { return (L + (W - L - R) * Math.log10(r) / x1).toFixed(1); }
+    function y(v) { return (T + (H - T - B) * (1 - (Math.log10(v) - y0) / (y1 - y0))).toFixed(1); }
+    var svg = canvasSvg(W, H, "scatter-chart");
+    for (var size = Math.pow(10, Math.floor(y0)); size <= high; size *= 10) {      // 1, 2, 5 × 10^n
+      [1, 2, 5].forEach(function (m) {
+        var v = m * size;
+        if (v < low || v > high) return;
+        gridLine(svg, L, y(v), W - R, y(v));
+        svgText(svg, L - 4, +y(v) + FONT / 3, number.format(v), "end");
+      });
+    }
+    for (var decade = 10; decade < data.values.length; decade *= 10) {
+      if (W - R - x(decade) < 3 * FONT) continue;
+      gridLine(svg, x(decade), T, x(decade), H - B);
+      svgText(svg, x(decade), H - B + FONT + 3, number.format(decade), "middle");
+    }
+    gridLine(svg, L, H - B, W - R, H - B, "#999");
+    gridLine(svg, L, T, L, H - B, "#999");
+    svgText(svg, L, H - B + FONT + 3, "1", "middle");
+    svgText(svg, W - R, H - B + FONT + 3, number.format(data.values.length), "end");
+    svgText(svg, (L + W - R) / 2, H - 3, "Rang (échelle logarithmique)", "middle");
+    data.values.forEach(function (p, k) {
+      svg.appendChild(tip(svgEl("circle", { cx: x(p[0]), cy: y(p[1]), r: 3, fill: PALETTE[0], "fill-opacity": 0.7 }),
+                          p[0] + ". " + data.categories[k] + " : " + format(p[1], data.unit, data.decimals)));
+    });
+    target.appendChild(svg);
+    if (data.note) target.appendChild(el("div", data.note, "chart-note"));
+    if (data.total > data.values.length) {
+      target.appendChild(el("div", number.format(data.values.length) + " valeurs affichées sur " +
+                                   number.format(data.total), "warn"));
+    }
+  }
+  function drawPyramids(target, data, fmt, max) {       // la seconde en contour sur la première
+    var legend = swatchLegend(data.series.slice(0, 2), PYRAMID);
+    legend.appendChild(el("span", "Contour noir : " + data.series[2] + " et " + data.series[3]));
+    target.appendChild(legend);
+    data.categories.forEach(function (c, k) {
+      var line = el("div", null, "pyr"), left = el("div", null, "pyr-side left"), right = el("div", null, "pyr-side");
+      [left, right].forEach(function (side, s) {
+        var v = data.values[k][s], w = data.values[k][s + 2], stack = el("b", null, "pyr-two");
+        var bar = el("i"), outline = el("i", null, "outline");
+        bar.style.width = (100 * Math.abs(v || 0) / max) + "%";
+        bar.style.background = PYRAMID[s];
+        outline.style.width = (100 * Math.abs(w || 0) / max) + "%";
+        stack.title = data.series[s] + " : " + fmt(v) + " — " + data.series[s + 2] + " : " + fmt(w);
+        stack.append(bar, outline);
+        side.appendChild(stack);
+      });
+      line.append(left, el("span", c, "pyr-label"), right);
+      target.appendChild(line);
+    });
+  }
+
+  function chartTitle(o) {
+    if (o.title) return o.title;
+    var kind = o.kind || "bar";
+    if (kind === "bar") return (indicators[o.indicator] || {}).label + " par " + o.category;
+    if (kind === "pyramid") return "Pyramide";
+    if (kind === "fields") return "Répartition";
+    if (kind === "ternary") return o.series.map(function (s) { return s.label; }).join(" / ");
+    if (kind === "sankey" || kind === "matrix") return "Flux de " + o.origin + " vers " + o.destination;
+    if (kind === "lorenz") return "Concentration de " + o.x;
+    if (kind === "rank") return "Rang-taille de " + o.x;
+    if (kind === "histogram" || kind === "box") {
+      var what = o.denominator ? o.x + " / " + o.denominator : o.x;
+      if (kind === "histogram") return "Distribution de " + what;
+      return "Dispersion de " + what + (o.category ? " par " + o.category : "");
+    }
+    if (kind === "scatter") return o.y + " selon " + o.x;
+    if (kind === "time") return (indicators[o.indicator] || {}).label + " par " +
+      ({ year: "année", month: "mois", day: "jour" }[o.period || "year"]);
+    return "Répartition par " + o.category;
+  }
+
+  function swatchLegend(names, colors) {
+    var box = el("div", null, "chart-legend");
+    names.forEach(function (n, k) {
+      var item = el("span"), sw = el("i");
+      sw.style.background = colors[k % colors.length];
+      item.append(sw, document.createTextNode(n));
+      box.appendChild(item);
+    });
+    return box;
+  }
+
+  // ---- camembert et courbe : SVG construit élément par élément (aucun HTML injecté) ----
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    return node;
+  }
+  function tip(node, text) { var t = svgEl("title"); t.textContent = text; node.appendChild(t); return node; }
+  function drawPie(target, data, fmt) {
+    var items = data.categories.map(function (c, k) {
+      var v = data.values[k][0];
+      return { label: c, value: valid(v) && v > 0 ? v : 0 };
+    }).filter(function (d) { return d.value > 0; });
+    if (items.length > MAX_BARS) {                     // au-delà : regroupées en « Autres »
+      var rest = items.slice(MAX_BARS - 1).reduce(function (a, d) { return a + d.value; }, 0);
+      items = items.slice(0, MAX_BARS - 1).concat([{ label: "Autres", value: rest }]);
+    }
+    var total = items.reduce(function (a, d) { return a + d.value; }, 0);
+    if (!total) { target.appendChild(el("div", "Aucune valeur positive", "warn")); return; }
+    var space = room(target, 0, 260, 120), side = Math.round(Math.max(120, Math.min(space.H, space.W * 0.5, 520)));
+    var svg = svgEl("svg", { viewBox: "-1 -1 2 2", "class": "pie", role: "img", width: side, height: side });
+    var angle = -Math.PI / 2;
+    items.forEach(function (d, k) {
+      var share = d.value / total, end = angle + share * 2 * Math.PI, color = PALETTE[k % PALETTE.length];
+      var text = d.label + " : " + fmt(d.value) + " (" + number.format(Math.round(share * 1000) / 10) + " %)";
+      var shape = share >= 0.9999 ? svgEl("circle", { r: 1, fill: color }) : svgEl("path", {
+        fill: color, stroke: "#fff", "stroke-width": 0.01,
+        d: "M0 0L" + Math.cos(angle) + " " + Math.sin(angle) + "A1 1 0 " + (share > 0.5 ? 1 : 0) + " 1 " +
+           Math.cos(end) + " " + Math.sin(end) + "Z" });
+      svg.appendChild(tip(shape, text));
+      d.text = text;
+      angle = end;
+    });
+    var box = el("div", null, "pie-box"), legend = el("div", null, "pie-legend");
+    items.forEach(function (d, k) {
+      var line = el("div"), sw = el("i");
+      sw.style.background = PALETTE[k % PALETTE.length];
+      line.append(sw, document.createTextNode(d.text));
+      legend.appendChild(line);
+    });
+    box.append(svg, legend);
+    target.appendChild(box);
+  }
+  function drawLine(target, data, fmt) {
+    var space = room(target, data.series.length > 1 ? 22 : 0), W = space.W, H = space.H;
+    var L = 8, B = 2 * FONT, T = 2 * FONT, n = data.categories.length;
+    var all = [];
+    data.values.forEach(function (row) { row.forEach(function (v) { if (valid(v)) all.push(v); }); });
+    if (!all.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
+    var lo = Math.min(0, Math.min.apply(null, all)), hi = Math.max.apply(null, all);
+    if (hi === lo) hi = lo + 1;
+    function x(k) { return L + (n > 1 ? k * (W - 2 * L) / (n - 1) : (W - 2 * L) / 2); }
+    function y(v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); }
+    if (data.series.length > 1) target.appendChild(swatchLegend(data.series, PALETTE));
+    var svg = canvasSvg(W, H, "line-chart");
+    svg.appendChild(svgEl("line", { x1: L, x2: W - L, y1: y(lo), y2: y(lo), stroke: "#999", "stroke-width": 1 }));
+    data.series.forEach(function (name, s) {
+      var color = PALETTE[s % PALETTE.length], points = [];
+      data.categories.forEach(function (c, k) {
+        var v = data.values[k][s];
+        if (!valid(v)) return;
+        points.push(x(k).toFixed(1) + "," + y(v).toFixed(1));
+        svg.appendChild(tip(svgEl("circle", { cx: x(k), cy: y(v), r: 3, fill: color }),
+                            (data.series.length > 1 ? name + " — " : "") + c + " : " + fmt(v)));
+      });
+      svg.insertBefore(svgEl("polyline", { points: points.join(" "), fill: "none", stroke: color, "stroke-width": 2 }),
+                       svg.firstChild.nextSibling);
+    });
+    var step = Math.max(1, Math.ceil(n / 8));
+    data.categories.forEach(function (c, k) {
+      if (k !== n - 1 && (k % step || n - 1 - k < step)) return;
+      var label = svgEl("text", { x: x(k), y: H - 6, "text-anchor": k === 0 ? "start" : k === n - 1 ? "end" : "middle",
+                                  "font-size": 11, fill: "#555" });
+      label.textContent = c;
+      svg.appendChild(label);
+    });
+    var top = svgEl("text", { x: L, y: 12, "font-size": 11, fill: "#555" });
+    top.textContent = "max. " + fmt(hi);
+    svg.appendChild(top);
+    target.appendChild(svg);
+  }
+
+  function drawScatter(target, data, o, context) {
+    if (!context.values.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
+    var size = room(target, data.total > data.values.length ? 18 : 0), W = size.W, H = size.H;
+    var L = 5 * FONT, B = 3 * FONT, T = 2 * FONT, R = 2 * FONT;
+    var short = function (v) { return number.format(Math.round(v * 100) / 100); };
+    function bounds(k) {                             // sur toutes les entités : les axes ne bougent pas
+      var all = context.values.map(function (p) { return p[k]; });
+      var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+      if (hi === lo) { lo -= 1; hi += 1; }
+      return [lo - (hi - lo) * 0.03, hi + (hi - lo) * 0.03];
+    }
+    var bx = bounds(0), by = bounds(1);
+    function x(v) { return L + (W - L - R) * (v - bx[0]) / (bx[1] - bx[0]); }
+    function y(v) { return T + (H - T - B) * (1 - (v - by[0]) / (by[1] - by[0])); }
+    var svg = canvasSvg(W, H, "scatter-chart");
+    ticks(bx[0], bx[1], Math.max(3, Math.floor((W - L - R) / (7 * FONT)))).forEach(function (v) {
+      gridLine(svg, x(v), T, x(v), H - B);
+      svgText(svg, x(v), H - B + FONT + 3, short(v), "middle");
+    });
+    ticks(by[0], by[1], Math.max(3, Math.floor((H - T - B) / (4 * FONT)))).forEach(function (v) {
+      gridLine(svg, L, y(v), W - R, y(v));
+      svgText(svg, L - 4, y(v) + FONT / 3, short(v), "end");
+    });
+    gridLine(svg, L, H - B, W - R, H - B, "#999");
+    gridLine(svg, L, T, L, H - B, "#999");
+    svgText(svg, (L + W - R) / 2, H - 3, o.x, "middle");
+    svgText(svg, 4, FONT, o.y, "start");
+    if (context.values.length !== data.values.length) {      // les entités écartées restent en repère
+      context.values.forEach(function (p) {
+        svg.appendChild(svgEl("circle", { cx: x(p[0]).toFixed(1), cy: y(p[1]).toFixed(1), r: 3, fill: "#c3c8d0" }));
+      });
+    }
+    var alone = data.values.length <= 3;
+    data.values.forEach(function (p, k) {
+      svg.appendChild(tip(svgEl("circle", { cx: x(p[0]).toFixed(1), cy: y(p[1]).toFixed(1), r: alone ? 6 : 3,
+                                            fill: alone ? "#d7191c" : PALETTE[0], "fill-opacity": alone ? 1 : 0.6 }),
+                          data.categories[k] + " — " + o.x + " : " + short(p[0]) + ", " + o.y + " : " + short(p[1])));
+      if (alone) svgText(svg, x(p[0]) + 9, y(p[1]) - 6, data.categories[k] + " (" + short(p[0]) + " ; " + short(p[1]) + ")");
+    });
+    target.appendChild(svg);
+    if (data.total > data.values.length) {
+      target.appendChild(el("div", number.format(data.values.length) + " points affichés sur " +
+                                   number.format(data.total), "warn"));
+    }
+  }
+
+  function drawChart(target, o, data, context) {
+    var kind = o.kind || "bar";
+    var fmt = function (v) { return format(v, data.unit, data.decimals); };
+    if (kind === "scatter") { drawScatter(target, data, o, context); return; }
+    if (kind === "histogram") { drawHistogram(target, data, o); return; }
+    if (kind === "box") { drawBoxes(target, data, o); return; }
+    if (kind === "ternary") { drawTernary(target, data, o, context); return; }
+    if (kind === "sankey") { drawSankey(target, data); return; }
+    if (kind === "matrix") { drawMatrix(target, data); return; }
+    if (kind === "lorenz") { drawLorenz(target, data); return; }
+    if (kind === "rank") { drawRank(target, data, o); return; }
+    if (kind === "time") { drawLine(target, data, fmt); return; }
+    if (o.display === "pie") { drawPie(target, data, fmt); return; }
+    if (o.display === "line") { drawLine(target, data, fmt); return; }
+    var max = 0;
+    data.values.forEach(function (row) {
+      var total = 0;
+      row.forEach(function (v) { if (valid(v)) { max = Math.max(max, Math.abs(v)); total += Math.abs(v); } });
+      if (kind === "stacked") max = Math.max(max, total);
+    });
+    max = max || 1;
+    if (kind === "pyramid" && data.series.length === 4) { drawPyramids(target, data, fmt, max); return; }
+    if (kind === "pyramid") {
+      target.appendChild(swatchLegend(data.series, PYRAMID));
+      data.categories.forEach(function (c, k) {
+        var line = el("div", null, "pyr"), left = el("div", null, "pyr-side left"), right = el("div", null, "pyr-side");
+        [left, right].forEach(function (side, s) {
+          var v = data.values[k][s], bar = el("i");
+          bar.style.width = (85 * Math.abs(v || 0) / max) + "%";
+          bar.style.background = PYRAMID[s];
+          bar.title = data.series[s] + " : " + fmt(v);
+          side.append(bar, el("small", fmt(v)));
+        });
+        line.append(left, el("span", c, "pyr-label"), right);
+        target.appendChild(line);
+      });
+      return;
+    }
+    var many = data.series.length > 1;
+    var spread = { low: 0, high: 0, span: max, zero: 0 };     // étendue des barres groupées (valeurs négatives comprises)
+    data.values.forEach(function (row) {
+      row.forEach(function (v) { if (valid(v)) { spread.low = Math.min(spread.low, v); spread.high = Math.max(spread.high, v); } });
+    });
+    spread.span = (spread.high - spread.low) || max;
+    spread.zero = spread.low < 0 ? 80 * -spread.low / spread.span : 0;
+    if (many) target.appendChild(swatchLegend(data.series, PALETTE));
+    var limit = kind === "bar" ? MAX_BARS : data.categories.length;
+    data.categories.slice(0, limit).forEach(function (c, k) {
+      var row = data.values[k];
+      if (kind === "grouped") {
+        var group = el("div", null, "group"), stack = el("div", null, "group-bars");
+        group.appendChild(el("div", c, "group-label"));
+        group.appendChild(stack);
+        if (spread.low < 0) {                         // valeurs négatives : l'origine commune passe au milieu
+          stack.style.borderLeft = "0";
+          stack.style.backgroundImage = "linear-gradient(#8a93a0, #8a93a0)";
+          stack.style.backgroundRepeat = "no-repeat";
+          stack.style.backgroundSize = "1px 100%";
+          stack.style.backgroundPosition = spread.zero + "% 0";
+        }
+        row.forEach(function (v, s) {
+          var line = el("div", null, (v || 0) < 0 ? "bar negative" : "bar"), bar = el("i");
+          bar.style.width = (80 * Math.abs(v || 0) / spread.span) + "%";
+          bar.style.marginLeft = ((v || 0) >= 0 ? spread.zero : spread.zero - 80 * Math.abs(v) / spread.span) + "%";
+          bar.style.background = PALETTE[s % PALETTE.length];
+          bar.title = data.series[s] + " : " + fmt(v);
+          line.append(bar, el("small", fmt(v)));
+          stack.appendChild(line);
+        });
+        target.appendChild(group);
+        return;
+      }
+      var line = el("div", null, "bar");
+      var track = el("b", null, "track");
+      row.forEach(function (v, s) {
+        var seg = el("i");
+        seg.style.width = (65 * Math.abs(v || 0) / max) + "%";
+        seg.style.background = PALETTE[(many ? s : 0) % PALETTE.length];
+        seg.title = (many ? data.series[s] + " : " : "") + fmt(v);
+        track.appendChild(seg);
+      });
+      var total = row.reduce(function (a, v) { return a + (valid(v) ? v : 0); }, 0);
+      line.append(el("span", c), track, el("small", many ? (o.percent ? "" : fmt(total)) : fmt(row[0])));
+      target.appendChild(line);
+    });
+    if (data.categories.length > limit) {
+      target.appendChild(el("div", limit + " premières sur " + data.categories.length, "warn"));
+    }
+  }
+
+  var chartTiles = [];
+  function buildCharts() {
+    var holder = document.getElementById("charts");
+    (byType.chart || []).forEach(function (component, n) {
+      var tile = el("section", null, "tile chart-tile");
+      tile.id = "tile-" + component.id;
+      var head = el("div", null, "tile-head"), title = el("h2"), actions = el("div", null, "actions");
+      var mode = el("button", "Tableau", "chart-mode"), csv = el("button", "CSV", "chart-csv");
+      var expand = el("button", "Agrandir", "expand");
+      [mode, csv, expand].forEach(function (b) { b.type = "button"; });
+      mode.setAttribute("aria-pressed", "false");
+      expand.setAttribute("data-tile", tile.id);
+      var svgButton = el("button", "SVG", "chart-svg"), pngButton = el("button", "PNG", "chart-png");
+      svgButton.type = pngButton.type = "button";
+      actions.append(mode, csv, svgButton, pngButton, expand);
+      head.append(title, actions);
+      var body = el("div", null, "tile-body chart");
+      tile.append(head, body, el("div", "Source : " + (component.options.source || sourceName(component.options.dataset)),
+                                 "tile-src chart-src"));
+      holder.appendChild(tile);
+      var state = { component: component, tile: tile, title: title, body: body, asTable: false,
+                    header: [], rows: [] };
+      mode.addEventListener("click", function () {
+        state.asTable = !state.asTable;
+        mode.setAttribute("aria-pressed", state.asTable ? "true" : "false");
+        mode.textContent = state.asTable ? "Graphique" : "Tableau";
+        refresh();
+      });
+      csv.addEventListener("click", function () {
+        downloadCsv("graphique-" + (n + 1), state.header, state.rows);
+      });
+      svgButton.addEventListener("click", function () {
+        downloadBlob("graphique-" + (n + 1) + ".svg",
+                     new Blob([chartSvg(state).text], { type: "image/svg+xml;charset=utf-8" }));
+      });
+      pngButton.addEventListener("click", function () { savePng(chartSvg(state), "graphique-" + (n + 1) + ".png"); });
+      chartTiles.push(state);
+    });
+  }
+
+  function refreshChart(rows) {
+    chartTiles.forEach(function (state) {
+      var o = state.component.options;
+      state.tile.hidden = !onPage(state.component.id);
+      if (state.tile.hidden) return;
+      var data = chartData(o, rowsOf(state.component.id, rows), state.component.id);
+      var category = (o.kind === "fields") ? "Champ" : (o.kind === "histogram" || (o.kind === "pyramid" && o.bands)) ?
+        "Classe" : o.category || o.origin || "Groupe";
+      var suffix = data.unit === "%" && o.kind !== "ternary" && o.kind !== "lorenz";
+      state.title.textContent = chartTitle(o) + (suffix ? " (%)" : "");
+      state.header = [category].concat(data.series.map(function (s) { return s + (data.unit ? " (" + data.unit + ")" : ""); }));
+      state.rows = data.categories.map(function (c, k) { return [c].concat(data.values[k]); });
+      state.body.textContent = "";
+      var expanded = state.tile.classList.contains("expanded");
+      FONT = expanded ? 14 : 11;
+      if (state.asTable) {
+        var table = el("table"), headRow = el("tr");
+        state.header.forEach(function (h) { headRow.appendChild(el("th", h)); });
+        table.appendChild(headRow);
+        state.rows.forEach(function (r) {
+          var tr = el("tr");
+          r.forEach(function (v, k) {
+            var digits = o.kind === "box" && k === r.length - 1 ? 0 : data.decimals;      // effectif entier
+            tr.appendChild(el("td", k ? format(v, null, digits) : v));
+          });
+          table.appendChild(tr);
+        });
+        state.body.appendChild(table);
+        return;
+      }
+      var context = o.kind === "scatter" || o.kind === "ternary" ?
+        chartData(o, everyRow(), state.component.id) : null;
+      drawChart(state.body, o, data, context);
+      if (expanded && !state.body.querySelector(":scope > svg")) enlarge(state.body);
+    });
+  }
+  function everyRow() {
+    var rows = [];
+    for (var i = 0; i < N; i++) rows.push(i);
+    return rows;
+  }
+  function enlarge(body) {                           // barres et tableaux : grossis jusqu'à remplir
+    var wrap = el("div", null, "zoomed");
+    while (body.firstChild) wrap.appendChild(body.firstChild);
+    body.appendChild(wrap);
+    var factor = Math.max(1, Math.min(2, (body.clientHeight - 8) / (wrap.offsetHeight || 1)));
+    wrap.style.zoom = factor.toFixed(2);
+    wrap.setAttribute("data-zoom", factor.toFixed(2));
+  }
+
+  // ---- image d'un graphique : SVG reconstitué d'après ce qui est affiché (aucune requête) ----
+  function chartSvg(state) {
+    var body = state.body, box = body.getBoundingClientRect(), pad = 12, head = 30;
+    var zoomed = body.querySelector(".zoomed"), zoom = zoomed ? +zoomed.getAttribute("data-zoom") : 1;
+    var W = Math.max(body.clientWidth, body.scrollWidth) + 2 * pad, H = body.scrollHeight + head + 2 * pad + 18;
+    var svg = svgEl("svg", { xmlns: SVG_NS, width: W, height: H, viewBox: "0 0 " + W + " " + H,
+                             "font-family": getComputedStyle(body).fontFamily });
+    svg.appendChild(svgEl("rect", { x: 0, y: 0, width: W, height: H, fill: "#fff" }));
+    var dx = pad - box.left + body.scrollLeft, dy = pad + head - box.top + body.scrollTop;
+    function write(x, y, text, size, color, weight) {
+      var node = svgEl("text", { x: x.toFixed(1), y: y.toFixed(1), "font-size": size, fill: color, "font-weight": weight });
+      node.textContent = text;
+      svg.appendChild(node);
+    }
+    function visit(node) {
+      if (node.nodeType === 3) {                     // texte : mot par mot, là où le navigateur l'a mis
+        var style = getComputedStyle(node.parentNode), words = /\S+/g, found;
+        while ((found = words.exec(node.textContent))) {
+          var range = document.createRange();
+          range.setStart(node, found.index);
+          range.setEnd(node, found.index + found[0].length);
+          var r = range.getBoundingClientRect();
+          if (r.width) write(r.left + dx, r.top + dy + r.height * 0.78, found[0], parseFloat(style.fontSize) * zoom,
+                             style.color, style.fontWeight);
+        }
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var rect = node.getBoundingClientRect();
+      if (node.namespaceURI === SVG_NS) {
+        var copy = node.cloneNode(true);
+        copy.setAttribute("x", (rect.left + dx).toFixed(1));
+        copy.setAttribute("y", (rect.top + dy).toFixed(1));
+        copy.setAttribute("width", rect.width.toFixed(1));
+        copy.setAttribute("height", rect.height.toFixed(1));
+        svg.appendChild(copy);
+        return;
+      }
+      var cs = getComputedStyle(node), filled = cs.backgroundColor !== "rgba(0, 0, 0, 0)";
+      var edge = parseFloat(cs.borderBottomWidth) > 0 && cs.borderBottomStyle !== "none";
+      if ((filled || edge) && rect.width && rect.height) {
+        svg.appendChild(svgEl("rect", { x: (rect.left + dx).toFixed(1), y: (rect.top + dy).toFixed(1),
+                                        width: rect.width.toFixed(1), height: rect.height.toFixed(1),
+                                        fill: filled ? cs.backgroundColor : "none",
+                                        stroke: edge ? cs.borderBottomColor : "none" }));
+      }
+      Array.prototype.forEach.call(node.childNodes, visit);
+    }
+    write(pad, pad + 14, state.title.textContent, 15, "#1f2733", "600");
+    Array.prototype.forEach.call(body.childNodes, visit);
+    var source = state.tile.querySelector(".tile-src");
+    write(pad, H - pad, source ? source.textContent : "", 11, "#6a7280", "400");
+    return { text: new XMLSerializer().serializeToString(svg), width: W, height: H };
+  }
+  function savePng(image, name) {
+    var picture = new Image();
+    picture.onload = function () {
+      var canvas = document.createElement("canvas");
+      canvas.width = 2 * image.width;
+      canvas.height = 2 * image.height;
+      var context = canvas.getContext("2d");
+      context.scale(2, 2);
+      context.drawImage(picture, 0, 0);
+      canvas.toBlob(function (blob) { downloadBlob(name, blob); }, "image/png");
+    };
+    picture.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(image.text);
+  }
+  window.geodashboardChartSvg = function (id) {      // contrôle automatique de l'export
+    var found = chartTiles.filter(function (s) { return s.component.id === id; })[0];
+    return found ? chartSvg(found).text : null;
+  };
+
+  // ---- tableaux ajoutés dans un onglet : couche principale ou table complémentaire ----
+  var tableTiles = [];
+  function buildTables() {
+    (byType.table || []).forEach(function (c, n) {
+      if (c.id === "table") return;
+      var tile = el("section", null, "tile table-tile");
+      tile.id = "tile-" + c.id;
+      tile.hidden = true;
+      var head = el("div", null, "tile-head"), title = el("h2"), actions = el("div", null, "actions");
+      var csv = el("button", "CSV"), expand = el("button", "Agrandir", "expand");
+      [csv, expand].forEach(function (b) { b.type = "button"; });
+      expand.setAttribute("data-tile", tile.id);
+      actions.append(csv, expand);
+      head.append(title, actions);
+      var body = el("div", null, "tile-body table-wrap"), table = el("table");
+      body.appendChild(table);
+      tile.append(head, body, el("div", "Source : " + sourceName(c.options.dataset), "tile-src chart-src"));
+      document.querySelector("main").appendChild(tile);
+      var state = { component: c, tile: tile, title: title, table: table, rows: [] };
+      csv.addEventListener("click", function () {
+        var fields = c.options.fields || [], cols = columnsOf(c.options.dataset);
+        downloadCsv("tableau-" + (n + 1), fields.map(function (f) { return labelOf(c.options.dataset, f); }), state.rows.map(function (r) {
+          return fields.map(function (f) { return cols[f][r]; });
+        }));
+      });
+      tableTiles.push(state);
+    });
+  }
+  function refreshTables(rows) {
+    tableTiles.forEach(function (state) {
+      var c = state.component, ds = c.options.dataset;
+      state.tile.hidden = !onPage(c.id);
+      if (state.tile.hidden) return;
+      var fields = c.options.fields || [], cols = columnsOf(ds);
+      var shown = rowsFor(ds, rowsOf(c.id, rows), c.id);
+      state.rows = shown;
+      state.title.textContent = (c.options.title || "Tableau") + " (" + Math.min(shown.length, MAX_TABLE_ROWS) +
+        " lignes sur " + number.format(shown.length) + ")";
+      state.table.textContent = "";
+      var headRow = el("tr");
+      fields.forEach(function (f) { headRow.appendChild(el("th", labelOf(ds, f))); });
+      state.table.appendChild(headRow);
+      shown.slice(0, MAX_TABLE_ROWS).forEach(function (r) {
+        var tr = el("tr");
+        fields.forEach(function (f) { tr.appendChild(el("td", format(cols[f] ? cols[f][r] : null))); });
+        state.table.appendChild(tr);
+      });
+    });
+  }
+
+  function refreshTable(rows) {
+    refreshTables(rows);
+    var component = (byType.table || []).filter(function (c) { return c.id === "table"; })[0];
+    show("table-box", !!component && onPage(component.id));
+    if (!component) return;
+    var fields = component.options.fields || [];
+    rows = rowsOf(component.id, rows);
+    tableRows = rows;
+    document.getElementById("table-title").textContent =
+      "Tableau (" + Math.min(rows.length, MAX_TABLE_ROWS) + " lignes sur " + number.format(rows.length) + ")";
+    var head = document.getElementById("table-head");
+    head.textContent = "";
+    var headRow = el("tr");
+    fields.forEach(function (f) { headRow.appendChild(el("th", labelOf(null, f))); });
+    head.appendChild(headRow);
+    var body = document.getElementById("table-body");
+    body.textContent = "";
+    rows.slice(0, MAX_TABLE_ROWS).forEach(function (i) {
+      var tr = el("tr");
+      fields.forEach(function (f) { tr.appendChild(el("td", format(A[f][i]))); });
+      body.appendChild(tr);
+    });
+  }
+
+  function refresh() {
+    var rows = rowsInScope();
+    refreshCards(rows);
+    refreshChart(rows);
+    refreshTable(rows);
+    var status = number.format(rows.length) + " / " + number.format(N) + " entités";
+    document.getElementById("status").textContent =
+      selected >= 0 && current && current.id === selectedPage ? "1 entité sélectionnée sur " + number.format(N) : status;
+  }
+
+  function rangeText(ranges, k) {
+    var r = ranges[Math.min(k, ranges.length - 1)];
+    return legendNumber(r[0]) + " – " + legendNumber(r[1]);
+  }
+  function buildLegend() {
+    if (!M) { show("legend-box", false); return; }
+    fillLegend(document.getElementById("legend"), M);
+  }
+  function fillLegend(box, M) {
+    box.textContent = "";
+    function key(color, text) {
+      var line = el("div", null, "key");
+      var swatch = el("i");
+      swatch.style.background = color;
+      line.append(swatch, el("span", text));
+      box.appendChild(line);
+    }
+    box.appendChild(el("div", M.label));
+    if (M.template === "colored_symbols") {
+      box.appendChild(el("div", "Surface : " + M.sizeLabel + " (maximum : " + legendNumber(M.maxValue) + ")"));
+      box.appendChild(el("div", "Couleur : " + M.colorLabel));
+      M.ranges.forEach(function (r, k) {
+        key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
+      });
+      if (M.counts[M.ranges.length]) key(M.noData, "Sans donnée (" + number.format(M.counts[M.ranges.length]) + ")");
+    } else if (M.template === "pie" || M.template === "bars") {
+      M.series.forEach(function (s, k) { key(M.colors[k], s); });
+      box.appendChild(el("div", M.template === "bars" ? "Hauteur maximale : " + legendNumber(M.maxPart) :
+        M.fixed ? "Camemberts de même taille" : "Surface proportionnelle au total (maximum : " +
+        legendNumber(M.maxTotal) + ")"));
+    } else if (M.template === "dots") {
+      key(M.color, "1 point = " + legendNumber(M.dotValue));
+      box.appendChild(el("div", "Points placés au hasard dans chaque entité", "warn"));
+    } else if (M.template === "bivariate") {
+      var grid = el("div", null, "bivariate-grid");
+      [2, 1, 0].forEach(function (y) {
+        [0, 1, 2].forEach(function (x) {
+          var cell = el("i");
+          cell.style.background = M.colors[3 * y + x];
+          cell.title = M.xLabel + " : " + rangeText(M.xRanges, x) + " ; " + M.yLabel + " : " + rangeText(M.yRanges, y);
+          grid.appendChild(cell);
+        });
+      });
+      box.append(el("div", "↑ " + M.yLabel), grid, el("div", M.xLabel + " →"));
+      if (M.missing) key(M.noData, "Sans donnée (" + number.format(M.missing) + ")");
+    } else if (M.template === "qgis") {
+      M.categories.forEach(function (c, k) {
+        key(M.opacities[k] ? M.colors[k] : M.strokes[k] || M.colors[k], c + " (" + number.format(M.counts[k]) + ")");
+      });
+      var rest = M.counts[M.categories.length];
+      if (rest) key(M.noData, M.notDrawn + " (" + number.format(rest) + ")");
+      (M.warnings || []).forEach(function (w) { box.appendChild(el("div", w, "warn")); });
+    } else if (M.template === "choropleth") {
+      M.ranges.forEach(function (r, k) {
+        key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
+      });
+      if (M.counts[M.ranges.length]) key(M.noData, "Sans donnée (" + number.format(M.counts[M.ranges.length]) + ")");
+      (M.warnings || []).forEach(function (w) { box.appendChild(el("div", w, "warn")); });
+    } else if (M.template === "categorical") {
+      M.categories.forEach(function (c, k) { key(M.colors[k], c); });
+      var unmatched = M.values.filter(function (v) {
+        return v === null || v === undefined || M.categories.indexOf(v) < 0;
+      }).length;
+      if (unmatched) key(M.noData, "Sans donnée (" + number.format(unmatched) + ")");
+    } else {
+      box.appendChild(el("div", "Surface proportionnelle à la valeur (maximum : " + legendNumber(M.maxValue) + ")"));
+    }
+  }
+
+  // ---- interactions ----
+  function buildSourcesBox() {
+    var list = document.getElementById("sources-list");
+    D.sources.forEach(function (s) {
+      list.appendChild(el("h3", s.name));
+      if ((s.notes || []).length) {
+        var ul = el("ul");
+        s.notes.forEach(function (n) { ul.appendChild(el("li", n)); });
+        list.appendChild(ul);
+      }
+      if ((s.citations || []).length) {
+        list.appendChild(el("div", "Sources citées dans les données :"));
+        var cul = el("ul");
+        s.citations.forEach(function (c) { cul.appendChild(el("li", c)); });
+        list.appendChild(cul);
+      }
+    });
+    if (list.getAttribute("data-export")) list.appendChild(el("small", list.getAttribute("data-export"), "export-line"));
+  }
+
+  var tabBar = document.getElementById("tabs");
+  function buildTabs() {
+    if (pages.length < 2) return;
+    tabBar.hidden = false;
+    pages.forEach(function (page, k) {
+      var tab = el("button", page.title);
+      tab.type = "button";
+      tab.setAttribute("role", "tab");
+      tab.id = "tab-" + page.id;
+      tab.addEventListener("click", function () { showPage(k); });
+      tab.addEventListener("keydown", function (e) {
+        var move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!move) return;
+        e.preventDefault();
+        showPage((k + move + pages.length) % pages.length);
+        tabBar.children[pageIndex].focus();
+      });
+      tabBar.appendChild(tab);
+    });
+  }
+
+  function showPage(index) {
+    index = Math.max(0, Math.min(index, pages.length - 1));
+    current = pages[index];
+    pageIndex = index;
+    views.forEach(function (view) { view.tile.hidden = !(view.block && onPage(view.cid)); });
+    placeTiles();
+    show("legend-box", !!M && onPage("legend"));
+    show("sources-box", onPage("sources"));
+    decorTiles.forEach(function (d) { d.tile.hidden = !onPage(d.id); });
+    if (filterTiles) filterTiles.forEach(function (d) { d.tile.hidden = !onPage(d.id); });
+    Array.prototype.forEach.call(tabBar.children, function (tab, k) {
+      tab.setAttribute("aria-selected", k === index ? "true" : "false");
+      tab.tabIndex = k === index ? 0 : -1;
+    });
+    var placed = views.filter(function (view) { return !view.tile.hidden; });
+    placed.forEach(function (view) {
+      view.map.invalidateSize();
+      if (!view.fitted) { fitView(view); view.fitted = true; }
+    });
+    if (placed.length) followView(placed[0]);
+    refresh();
+    try { history.replaceState(null, "", "#" + current.id); } catch (e) { /* file:// restreint */ }
+  }
+
+  function select(i) {
+    var previous = selected;
+    selected = i;
+    selectedPage = i >= 0 && current ? current.id : null;
+    views.forEach(function (view) {
+      if (previous >= 0) restyle(view, previous);
+      if (i >= 0 && view.layers[i]) {
+        restyle(view, i);
+        if (!overlay(view.block)) view.layers[i].bringToFront();   // le fond passerait sur les symboles
+      }
+    });
+    refresh();
+  }
+
+  // ---- filtres : listes à cocher (avec effectifs) et curseurs pour les champs numériques ----
+  var filters = [];
+  var filterBar = document.getElementById("filters");
+  var filterComponent = (byType.filter || [])[0];
+  function keyOf(v) { return v === null || v === undefined ? NULL_KEY : String(v); }
+  function chosenCount(f) { return Object.keys(f.chosen).length; }
+  function rangeActive(f) { return f.lo > f.min || f.hi < f.max; }
+  function isActive(f) { return f.kind === "range" || f.kind === "dates" ? rangeActive(f) : chosenCount(f) > 0; }
+  function passes(f, i) {
+    var v = f.column[i];
+    if (f.kind === "dates") { var d = dayOf(v); return !rangeActive(f) || (d !== null && d >= f.lo && d <= f.hi); }
+    if (f.kind === "range") return !rangeActive(f) || (valid(v) && v >= f.lo && v <= f.hi);
+    return !chosenCount(f) || f.chosen[keyOf(v)] === true;
+  }
+  // Filtre d'en-tête : tout le dashboard. Filtre posé dans un onglet : les éléments de cet onglet, ou
+  // seulement ceux qu'il vise (graphiques, cartes…). Chaque élément ne tient compte que de ses filtres.
+  var pageOfComponent = {};
+  pages.forEach(function (p) { p.components.forEach(function (cid) { pageOfComponent[cid] = p.id; }); });
+  function appliesTo(f, cid) {
+    if (!f.cid) return true;
+    if (f.targets) return f.targets.indexOf(cid) >= 0;
+    return pageOfComponent[cid] === f.page;
+  }
+  function passesFor(cid, i) {
+    for (var k = 0; k < filters.length; k++) {
+      var f = filters[k];
+      if (!appliesTo(f, cid)) continue;
+      if (f.dataset ? !joinAllows(f, i) : !passes(f, i)) return false;
+    }
+    return true;
+  }
+  // filtre sur une table complémentaire : une entité reste si une de ses lignes jointes passe le filtre
+  function joinAllows(f, i) {
+    if (!isActive(f)) return true;
+    var source = sourceById[f.dataset] || {};
+    if (!source.join) return true;
+    if (f.version !== filterVersion) {
+      var from = T[f.dataset].columns[source.join.field];
+      f.allowed = {};
+      for (var r = 0; r < T[f.dataset].count; r++) {
+        if (passes(f, r) && from[r] !== null && from[r] !== undefined) f.allowed[String(from[r])] = true;
+      }
+      f.version = filterVersion;
+    }
+    var key = A[source.join.to][i];
+    return key !== null && key !== undefined && f.allowed[String(key)] === true;
+  }
+  var filterVersion = 0;
+  function rowsOf(cid, base) {
+    var chosen = selectionOf(cid);
+    if (chosen >= 0) return [chosen];
+    var rows = [];
+    for (var i = 0; i < N; i++) if (passesFor(cid, i)) rows.push(i);
+    return rows;
+  }
+  // effectifs d'un filtre : selon les autres filtres de même portée (en-tête, ou même onglet)
+  function passesExcept(skip, i) {
+    for (var k = 0; k < filters.length; k++) {
+      var f = filters[k];
+      if (f === skip || (f.dataset || null) !== ((skip && skip.dataset) || null)) continue;
+      if ((!f.cid || (skip && skip.cid && f.page === skip.page)) && !passes(f, i)) return false;
+    }
+    return true;
+  }
+
+  function applyFilters() {
+    filterVersion++;
+    var previous = selected;
+    selected = -1;
+    views.forEach(function (view) {
+      if (previous >= 0) restyle(view, previous);
+      for (var i = 0; i < N; i++) {
+        var on = passesFor(view.cid, i);
+        if (on === view.visible[i]) continue;
+        view.visible[i] = on;
+        if (view.layers[i]) view.layers[i].options.interactive = on;
+        restyle(view, i);
+      }
+    });
+    refreshFilterUi();
+    refresh();
+  }
+
+  function refreshFilterUi() {
+    filterBar.hidden = !filters.some(function (f) { return !f.cid; });
+    filters.forEach(function (f) {
+      f.box.className = isActive(f) ? "active" : "";
+      if (f.kind === "dates") {
+        f.text.textContent = dayLabel(f.lo) + " – " + dayLabel(f.hi);
+        f.summary.textContent = f.label + (rangeActive(f) ? " : " + f.text.textContent : "");
+        return;
+      } else if (f.kind === "range") {
+        f.text.textContent = number.format(f.lo) + " – " + number.format(f.hi);
+        f.summary.textContent = f.label + (rangeActive(f) ? " : " + f.text.textContent : "");
+        return;
+      }
+      var counts = {};
+      var n = f.dataset ? T[f.dataset].count : N;
+      for (var i = 0; i < n; i++) if (passesExcept(f, i)) { var k = keyOf(f.column[i]); counts[k] = (counts[k] || 0) + 1; }
+      f.items.forEach(function (item) { item.count.textContent = number.format(counts[item.key] || 0); });
+      var n = chosenCount(f);
+      f.summary.textContent = f.label + (n ? " (" + n + ")" : "");
+    });
+  }
+
+  function buildFilter(name, holder, ds) {
+    var column = columnsOf(ds)[name];
+    if (!column) return null;
+    var seen = {}, numeric = true, lo = Infinity, hi = -Infinity, integer = true;
+    column.forEach(function (v) {
+      seen[keyOf(v)] = true;
+      if (v === null || v === undefined) return;
+      if (!valid(v)) { numeric = false; return; }
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+      if (v % 1 !== 0) integer = false;
+    });
+    var keys = Object.keys(seen);
+    var f = { name: name, label: labelOf(ds, name), column: column, chosen: {}, items: [], dataset: isMain(ds) ? null : ds };
+    f.box = document.createElement("details");
+    f.summary = el("summary", f.label);
+    var panel = el("div", null, "filter-panel");
+    f.box.append(f.summary, panel);
+    var days = [], allDays = true;
+    column.forEach(function (v) {
+      if (v === null || v === undefined) return;
+      var d = dayOf(v);
+      if (d === null) allDays = false; else days.push(d);
+    });
+    days.sort();
+    if (allDays && days.length && days[0] !== days[days.length - 1]) {      // filtre temporel
+      f.kind = "dates";
+      f.min = f.lo = days[0];
+      f.max = f.hi = days[days.length - 1];
+      var start = document.createElement("input"), end = document.createElement("input");
+      [start, end].forEach(function (input) {
+        input.type = "date"; input.min = f.min; input.max = f.max;
+      });
+      start.setAttribute("aria-label", name + " : début");
+      end.setAttribute("aria-label", name + " : fin");
+      start.value = f.min; end.value = f.max;
+      f.text = el("div");
+      start.addEventListener("change", function () {
+        f.lo = start.value && start.value >= f.min ? start.value : f.min;
+        if (f.lo > f.hi) f.lo = f.hi;
+        start.value = f.lo; applyFilters();
+      });
+      end.addEventListener("change", function () {
+        f.hi = end.value && end.value <= f.max ? end.value : f.max;
+        if (f.hi < f.lo) f.hi = f.lo;
+        end.value = f.hi; applyFilters();
+      });
+      f.reset = function () { f.lo = f.min; f.hi = f.max; start.value = f.min; end.value = f.max; };
+      var from = el("label", "du "), to = el("label", "au ");
+      from.appendChild(start); to.appendChild(end);
+      panel.append(f.text, from, to);
+    } else if (numeric && keys.length > 12 && isFinite(lo) && hi > lo) {
+      f.kind = "range";
+      f.min = f.lo = lo;
+      f.max = f.hi = hi;
+      var step = integer ? 1 : (hi - lo) / 200;
+      var from = document.createElement("input"), to = document.createElement("input");
+      [from, to].forEach(function (input) {
+        input.type = "range"; input.min = lo; input.max = hi; input.step = step;
+        input.setAttribute("aria-label", name);
+      });
+      from.value = lo; to.value = hi;
+      f.text = el("div");
+      from.addEventListener("input", function () { f.lo = Math.min(Number(from.value), f.hi); from.value = f.lo; applyFilters(); });
+      to.addEventListener("input", function () { f.hi = Math.max(Number(to.value), f.lo); to.value = f.hi; applyFilters(); });
+      f.reset = function () { f.lo = f.min; f.hi = f.max; from.value = lo; to.value = hi; };
+      panel.append(f.text, from, to);
+    } else {
+      f.kind = "list";
+      keys.sort(function (a, b) {
+        if (a === NULL_KEY) return 1;
+        if (b === NULL_KEY) return -1;
+        return numeric ? Number(a) - Number(b) : a.localeCompare(b, D.locale || "fr-FR");
+      });
+      keys.forEach(function (key) {
+        var label = document.createElement("label");
+        var box = document.createElement("input");
+        box.type = "checkbox";
+        var count = el("em");
+        label.append(box, el("span", key === NULL_KEY ? "(vide)" : key), count);
+        box.addEventListener("change", function () {
+          if (box.checked) f.chosen[key] = true; else delete f.chosen[key];
+          applyFilters();
+        });
+        f.items.push({ key: key, box: box, count: count });
+        panel.appendChild(label);
+      });
+      f.reset = function () { f.chosen = {}; f.items.forEach(function (item) { item.box.checked = false; }); };
+    }
+    (holder || filterBar).appendChild(f.box);
+    return f;
+  }
+
+  if (filterComponent && canFilter) {
+    var names = filterComponent.options.fields || [filterComponent.options.field];
+    names.forEach(function (name) { var f = buildFilter(name); if (f) filters.push(f); });
+  }
+  // filtres posés dans un onglet : une tuile, avec la liste de ce qu'ils filtrent
+  var filterTiles = [];
+  var titleOf = {};
+  D.components.forEach(function (c) { titleOf[c.id] = (c.options || {}).title || c.id; });
+  (byType.filter || []).forEach(function (c) {
+    if (c.id === "filter" || !pageOfComponent[c.id]) return;
+    var tile = el("section", null, "tile filter-tile"), row = el("div", null, "filters tile-filters");
+    tile.id = "tile-" + c.id;
+    tile.hidden = true;
+    var names = c.options.fields || [c.options.field];
+    names.forEach(function (name) {
+      var f = buildFilter(name, row, c.options.dataset);
+      if (!f) return;
+      f.cid = c.id;
+      f.page = pageOfComponent[c.id];
+      f.targets = c.options.targets && c.options.targets.length ? c.options.targets : null;
+      filters.push(f);
+    });
+    tile.appendChild(row);
+    if (c.options.targets && c.options.targets.length) {
+      var labels = c.options.targets.map(function (id) {
+        var target = componentById[id];
+        if (target && target.type === "table") return target.options.title || "tableau";
+        return id === "map" ? "carte" : titleOf[id] || id;
+      });
+      tile.appendChild(el("small", "Filtre : " + labels.join(", "), "filter-scope"));
+    }
+    document.querySelector("main").appendChild(tile);
+    filterTiles.push({ id: c.id, tile: tile });
+  });
+  if (filters.length) refreshFilterUi();
+  function clearFilters() {
+    filters.forEach(function (f) { f.reset(); });
+    applyFilters();
+  }
+  // Compatibilité : un seul choix sur le premier filtre en liste (utilisé par les contrôles automatiques).
+  function setFilter(value) {
+    var f = filters.filter(function (x) { return x.kind === "list"; })[0];
+    if (!f) return;
+    f.reset();
+    if (value) {
+      f.chosen[value] = true;
+      f.items.forEach(function (item) { item.box.checked = item.key === value; });
+    }
+    applyFilters();
+  }
+  function setRange(name, low, high) {
+    var f = filters.filter(function (x) { return x.name === name && x.kind === "range"; })[0];
+    if (!f) return;
+    f.lo = Math.max(f.min, low);
+    f.hi = Math.min(f.max, high);
+    applyFilters();
+  }
+  document.getElementById("reset").addEventListener("click", function () {
+    clearFilters();
+    if (mapVisible()) fitMap();
+  });
+
+  // ---- actions des tuiles : agrandir, recentrer, tableau, CSV, imprimer ----
+  function csvCell(v) {
+    var s = v === null || v === undefined ? "" : typeof v === "number" ? String(v).replace(".", ",") : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && typeof v !== "number") s = "'" + s;   // pas de formule dans un tableur
+    return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function downloadBlob(name, blob) {
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 0);
+  }
+  function downloadCsv(name, header, rows) {
+    var lines = [header].concat(rows).map(function (r) { return r.map(csvCell).join(";"); });
+    downloadBlob(name + ".csv", new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  }
+  // ---- carte en SVG : la vue affichée (entités visibles), son titre et sa légende ----
+  function xml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function mapSvg(view) {
+    view = view || mainView;
+    var map = view.map, size = map.getSize(), parts = [];
+    function attrs(o) {
+      return ' fill="' + xml(o.fill === false ? "none" : o.fillColor || o.color || "#888") +
+        '" fill-opacity="' + (o.fillOpacity === undefined ? 0.2 : o.fillOpacity) + '" stroke="' +
+        xml(o.stroke === false ? "none" : o.color || "#333") + '" stroke-width="' + (o.weight || 1) +
+        '" stroke-opacity="' + (o.opacity === undefined ? 1 : o.opacity) + '"';
+    }
+    function rings(latlngs, out) {
+      if (!latlngs.length) return out;
+      if (latlngs[0].lat === undefined) { latlngs.forEach(function (l) { rings(l, out); }); return out; }
+      out.push("M" + latlngs.map(function (ll) {
+        var p = map.latLngToContainerPoint(ll);
+        return p.x.toFixed(1) + " " + p.y.toFixed(1);
+      }).join("L") + "Z");
+      return out;
+    }
+    Object.keys(view.layers).forEach(function (k) {
+      var layer = view.layers[k], o = layer.options;
+      if (!view.visible[k] || o.fillOpacity === 0 && o.stroke === false) return;
+      if (layer.getRadius) {
+        var p = map.latLngToContainerPoint(layer.getLatLng());
+        parts.push('<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + layer.getRadius() + '"' +
+                   attrs(o) + "/>");
+      } else {
+        parts.push('<path fill-rule="evenodd" d="' + rings(layer.getLatLngs(), []).join("") + '"' + attrs(o) + "/>");
+      }
+    });
+    Object.keys(view.symbols).forEach(function (k) {
+      var symbol = view.symbols[k];
+      if (!symbol || !view.visible[k]) return;
+      var circles = symbol.getLayers ? symbol.getLayers() : symbol.getRadius ? [symbol] : [];
+      circles.forEach(function (circle) {
+        var p = map.latLngToContainerPoint(circle.getLatLng());
+        parts.push('<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + circle.getRadius() + '"' +
+                   attrs(circle.options) + "/>");
+      });
+      var element = symbol.getElement && symbol.getElement();
+      if (element) {
+        var at = map.latLngToContainerPoint(symbol.getLatLng()), anchor = symbol.options.icon.options.iconAnchor;
+        var shape = element.firstChild.cloneNode(true);
+        shape.setAttribute("x", (at.x - anchor[0]).toFixed(1));
+        shape.setAttribute("y", (at.y - anchor[1]).toFixed(1));
+        parts.push(new XMLSerializer().serializeToString(shape));
+      }
+    });
+    var keys = view.tile.querySelectorAll(".legend .key"), y = 44, legend = [];
+    keys.forEach(function (key) {
+      legend.push('<rect x="' + (size.x + 16) + '" y="' + (y - 11) + '" width="14" height="14" fill="' +
+                  xml(key.querySelector("i").style.backgroundColor) + '"/><text x="' + (size.x + 36) + '" y="' + y +
+                  '">' + xml(key.querySelector("span").textContent) + "</text>");
+      y += 20;
+    });
+    var B = view.block;
+    if (B.template === "bivariate") {
+      [2, 1, 0].forEach(function (row, r) {
+        [0, 1, 2].forEach(function (col) {
+          legend.push('<rect x="' + (size.x + 16 + col * 22) + '" y="' + (y + r * 22) + '" width="22" height="22" fill="' +
+                      xml(B.colors[3 * row + col]) + '"/>');
+        });
+      });
+      legend.push('<text x="' + (size.x + 16) + '" y="' + (y - 6) + '">↑ ' + xml(B.yLabel) + '</text><text x="' +
+                  (size.x + 16) + '" y="' + (y + 82) + '">' + xml(B.xLabel) + " →</text>");
+      y += 90;
+    }
+    var width = size.x + (keys.length || B.template === "bivariate" ? 260 : 0), height = Math.max(size.y + 34, y);
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="' + SVG_NS + '" width="' + width +
+      '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '" font-family="sans-serif" font-size="12">' +
+      '<rect width="100%" height="100%" fill="#fff"/><text x="0" y="18" font-size="15" font-weight="bold">' +
+      xml(view.tile.querySelector("h2").textContent) + "</text>" +
+      '<svg x="0" y="30" width="' + size.x + '" height="' + size.y + '" overflow="hidden">' + parts.join("") +
+      "</svg>" + legend.join("") + "</svg>";
+  }
+  function downloadSvg(view) {
+    var blob = new Blob([mapSvg(view)], { type: "image/svg+xml;charset=utf-8" });
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "carte.svg";
+    document.body.appendChild(link);
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 0);
+  }
+  window.geodashboardMapSvg = mapSvg;                 // contrôle automatique de l'export
+
+  function setExpanded(tile, on) {
+    tile.classList.toggle("expanded", on);
+    var button = tile.querySelector(".expand");
+    if (button) button.textContent = on ? "Réduire" : "Agrandir";
+    if (tile.classList.contains("chart-tile")) refresh();          // redessiné à la nouvelle taille
+    views.forEach(function (view) {
+      if (view.tile === tile) setTimeout(function () { view.map.invalidateSize(); }, 0);
+    });
+  }
+  function addLegendControl(map, node) {
+    var control = L.control({ position: "bottomleft" });
+    control.onAdd = function () {
+      L.DomEvent.disableClickPropagation(node);
+      L.DomEvent.disableScrollPropagation(node);
+      return node;
+    };
+    control.addTo(map);
+  }
+  buildExtraMaps();
+  buildCharts();
+  buildDecor();
+  buildTables();
+  Array.prototype.forEach.call(document.querySelectorAll(".expand"), function (button) {
+    button.addEventListener("click", function () {
+      var tile = document.getElementById(button.getAttribute("data-tile"));
+      setExpanded(tile, !tile.classList.contains("expanded"));
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    Array.prototype.forEach.call(document.querySelectorAll(".tile.expanded"), function (t) { setExpanded(t, false); });
+  });
+  document.getElementById("map-fit").addEventListener("click", function () { fitView(mainView); });
+  document.getElementById("map-svg").addEventListener("click", function () { downloadSvg(mainView); });
+  document.getElementById("map-svg").hidden = !M;
+  document.getElementById("print").addEventListener("click", function () { window.print(); });
+  document.getElementById("table-csv").addEventListener("click", function () {
+    var component = (byType.table || [])[0];
+    var fields = component ? component.options.fields || [] : [];
+    downloadCsv("tableau", fields.map(function (f) { return labelOf(null, f); }), tableRows.map(function (i) { return fields.map(function (f) { return A[f][i]; }); }));
+  });
+  var sourceLine = "Source : " + sourceName(MAIN);
+  Array.prototype.forEach.call(document.querySelectorAll(".tile-src:not(.chart-src)"), function (line) {
+    line.textContent = sourceLine;
+  });
+  if (M) document.getElementById("map-title").textContent = M.label || "Carte";
+  addLegendControl(mainView.map, document.getElementById("legend-box"));
+
+  document.title = D.title;
+  document.getElementById("title").textContent = D.title;
+  var exported = [];                                 // date et version : en pied de la page Sources
+  if (D.environment && D.environment.generatedAt) exported.push("export du " + D.environment.generatedAt);
+  if (D.environment && D.environment.qgis) exported.push("QGIS " + D.environment.qgis);
+  document.getElementById("sources-list").setAttribute("data-export", exported.join(" — "));
+  buildSourcesBox();
+  buildLegend();
+  buildTabs();
+  var wanted = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1));
+  showPage(wanted >= 0 ? wanted : 0);
+  window.addEventListener("hashchange", function () {      // précédent / suivant du navigateur
+    var k = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1));
+    if (k >= 0 && k !== pageIndex) showPage(k);
+  });
+
+  window.GDApp = {
+    state: function () {
+      var first = filters.filter(function (x) { return x.kind === "list"; })[0];
+      return { selected: selected, filter: first ? Object.keys(first.chosen).join("|") : "",
+               visible: mainView.visible.filter(Boolean).length };
+    },
+    filters: function () {
+      return filters.map(function (f) {
+        return { field: f.name, kind: f.kind, active: isActive(f),
+                 values: f.items.map(function (i) { return i.key + ":" + i.count.textContent; }) };
+      });
+    },
+    setRange: setRange,
+    select: select,
+    setFilter: setFilter,
+    pages: function () { return pages.map(function (p) { return p.id; }); },
+    page: function () { return current.id; },
+    showPage: showPage,
+    mapVisible: mapVisible,
+    layerCount: function () { return mainView.layers.filter(Boolean).length; },
+    mapsState: function () {
+      return views.filter(function (v) { return v.block; }).map(function (v) {
+        return { id: v.cid, shown: !v.tile.hidden, layers: v.layers.filter(Boolean).length,
+                 visible: v.visible.filter(Boolean).length,
+                 symbols: v.symbols.filter(function (s) { return s && v.map.hasLayer(s); }).length,
+                 zoom: v.fitted ? v.map.getZoom() : null };
+      });
+    },
+    clickLayer: function (i) { mainView.layers[i].fire("click"); }
+  };
+}());

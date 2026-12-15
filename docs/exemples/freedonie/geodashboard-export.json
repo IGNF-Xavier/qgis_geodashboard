@@ -1,0 +1,94 @@
+{
+  "format": "geodashboard-export",
+  "engine": 1,
+  "generator": {
+    "name": "QGIS GeoDashboard Builder",
+    "version": "0.20.1"
+  },
+  "count": 6,
+  "fields": [
+    "Population totale",
+    "Ménages",
+    "Entite",
+    "Part de femmes (%)",
+    "Taux de chômage (%)"
+  ],
+  "sources": [
+    "Example Demography Districts 2024",
+    "Démographie du pays",
+    "Démographie du pays : par âge (2024)",
+    "Travail dans le pays (2019)",
+    "Travail dans le pays (2024)",
+    "Emploi par secteur : 2019 / 2024",
+    "Taux de chômage (%) : 2019 / 2024",
+    "Emploi par secteur (%) : 2019 / 2024",
+    "Population : chiffres clés",
+    "Travail et économie : chiffres clés"
+  ],
+  "tables": {
+    "d0": [
+      "Libelle",
+      "Valeur",
+      "Pourcentage"
+    ],
+    "d0_age": [
+      "Age",
+      "Hommes",
+      "Femmes"
+    ],
+    "d1": [],
+    "d2": [
+      "Libelle",
+      "Valeur",
+      "Pourcentage"
+    ],
+    "c3_0": [
+      "Court",
+      "A_2019",
+      "A_2024"
+    ],
+    "c4_1": [
+      "Court",
+      "A_2019",
+      "A_2024"
+    ],
+    "c5_2": [
+      "Court",
+      "A_2019",
+      "A_2024"
+    ],
+    "k1": [
+      "C1",
+      "C2",
+      "C3"
+    ],
+    "k2": [
+      "C1",
+      "C2"
+    ]
+  },
+  "files": [
+    "assets/app.js",
+    "assets/style.css",
+    "assets/vendor/LICENSE-leaflet.txt",
+    "assets/vendor/leaflet.css",
+    "assets/vendor/leaflet.js",
+    "data/attributes.js",
+    "data/dashboard.js",
+    "data/geometry.js",
+    "data/tables.js",
+    "index.html"
+  ],
+  "sha256": {
+    "assets/app.js": "fc1bb13f6a68b776da2ae08b92e2867881e367aaf9b43de1771dca5efc2de238",
+    "assets/style.css": "ae5cec6aa9899685438c6bbb45b5faed55fb20c4b04def0338fab59b7f7c2829",
+    "assets/vendor/LICENSE-leaflet.txt": "8015a4160199d67ea0e2cbe6462aad3cd86b6d28344c96b54e1fe094a9ce6da8",
+    "assets/vendor/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
+    "assets/vendor/leaflet.js": "3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff",
+    "data/attributes.js": "089e7dd1e5f7cc0b7fb8238cb6d355fdaa907e68394ce1da4e94172d3dc3210c",
+    "data/dashboard.js": "fda5a95dc5dbe529bd7d0460e1775d92ffe68526ee58b6fe8b9d98aafdf57c9c",
+    "data/geometry.js": "3e3f2b4dad1701491f4b38559409439c340433c46884e41ac21fdfd74baa6e5f",
+    "data/tables.js": "ba29d51093168f27e1efea5bfda425e72bd90b6baa36f4c0d32817acdc8764e3",
+    "index.html": "07815f307f89fd630d41a3f1fa885205d59e4228e4fa03d376f2ed4cd0050904"
+  }
+}
