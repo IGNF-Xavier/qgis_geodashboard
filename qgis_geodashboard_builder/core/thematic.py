@@ -3,6 +3,7 @@ l'export et au canevas de l'éditeur (Python pur).
 
 - `colored_symbols` : cercles proportionnels à une valeur, colorés par les classes d'une autre ;
 - `pie`, `bars`     : camemberts (proportionnels au total ou de taille fixe) ou barres par entité ;
+- `stacked`, `text` : barres empilées, ou diagramme texte (les valeurs écrites sur la carte) ;
 - `dots`            : densité de points, un point pour `dot_value` unités ;
 - `bivariate`       : aplats croisant deux variables en trois classes chacune (neuf couleurs)."""
 
@@ -12,10 +13,17 @@ import math
 import random
 from collections.abc import Callable
 
-THEMATIC_TEMPLATES = ("colored_symbols", "pie", "bars", "dots", "bivariate")
-ANCHORED = ("colored_symbols", "pie", "bars")          # un symbole posé à un point de l'entité
-THEMATIC_LABELS = {"colored_symbols": "Cercles proportionnels colorés par un taux", "pie": "Camemberts",
-                   "bars": "Barres sur la carte", "dots": "Densité de points",
+THEMATIC_TEMPLATES = ("colored_symbols", "pie", "bars", "stacked", "text", "dots", "bivariate",
+                      "dorling", "cartogram")
+CARTOGRAM_TEMPLATES = ("dorling", "cartogram")    # géométries remplacées à l'export
+# une variable pour la taille, une seconde pour la couleur
+SIZE_COLOR = ("colored_symbols", *CARTOGRAM_TEMPLATES)
+SERIES_TEMPLATES = ("pie", "bars", "stacked", "text")   # plusieurs champs par entité
+ANCHORED = ("colored_symbols", *SERIES_TEMPLATES)      # un symbole posé à un point de l'entité
+THEMATIC_LABELS = {"dorling": "Cercles de Dorling", "cartogram": "Anamorphose contiguë",
+                   "colored_symbols": "Cercles proportionnels colorés par un taux", "pie": "Camemberts",
+                   "bars": "Barres sur la carte", "stacked": "Barres empilées sur la carte",
+                   "text": "Diagramme texte", "dots": "Densité de points",
                    "bivariate": "Aplats bivariés (deux variables)"}
 MAX_PARTS = 8
 MAX_DOTS = 20000
@@ -23,6 +31,13 @@ TARGET_DOTS = 2000
 MAX_RADIUS = 28
 PIE_RADIUS, FIXED_RADIUS = 24, 12
 BAR_WIDTH, BAR_HEIGHT = 6, 40
+STACK_WIDTH = 12
+TEXT_WIDTH, TEXT_LINE = 44, 12
+MIN_SIZE, MAX_SIZE = 8, 160           # taille d'un symbole reprise d'une couche, en pixels
+
+
+def min_series(template: str) -> int:
+    return 1 if template == "text" else 2
 # trois classes par variable : indice = 3 × classe verticale + classe horizontale (J. Stevens)
 BIVARIATE_COLORS = ("#E8E8E8", "#ACE4E4", "#5AC8C8", "#DFB0D6", "#A5ADD3", "#5698B9",
                     "#BE64AC", "#8C62AA", "#3B4994")

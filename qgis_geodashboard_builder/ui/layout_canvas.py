@@ -92,7 +92,7 @@ from ..core.maps import MAIN_MAP, MAX_EXTRA_MAPS, is_category
 from ..core.model import Component, Dashboard, Frame, Page
 from ..core.present import color_of, format_number, radius_of, rows_for
 from ..core.templates import MAX_FILTERS
-from ..core.thematic import BAR_HEIGHT, BAR_WIDTH, FIXED_RADIUS, scatter_points
+from ..core.thematic import BAR_WIDTH, STACK_WIDTH, TEXT_LINE, TEXT_WIDTH, scatter_points
 from ..core.wizard import DECOR_TYPES
 
 CELL = (PAGE_WIDTH - (COLUMNS - 1) * GAP) / COLUMNS
@@ -119,7 +119,7 @@ def rect_frame(rect: QRectF, kind: str) -> Frame:
     return clamp(Frame(x, y, w, h), kind)
 
 
-OVERLAYS = ("colored_symbols", "pie", "bars", "dots")
+OVERLAYS = ("colored_symbols", "pie", "bars", "stacked", "text", "dots")
 
 
 def circle_radius(block: dict, i: int) -> float:
@@ -152,6 +152,31 @@ def shape_of(geometry) -> QPainterPath | QPointF | None:
     for polygon in polygons:
         for ring in polygon:
             path.addPolygon(QPolygonF([QPointF(p.x(), p.y()) for p in ring]))
+            path.closeSubpath()
+    return path
+
+
+def entity_of(geometry) -> list | None:
+    """Géométrie QGIS → polygones en listes de points, pour l'anamorphose ; None sinon."""
+    if geometry is None or geometry.isEmpty():
+        return None
+    if geometry.type() == _POINT:
+        point = geometry.centroid().asPoint()
+        return [[[(point.x(), point.y())]]]
+    if geometry.type() != _POLYGON:
+        return None
+    polygons = geometry.asMultiPolygon() if geometry.isMultipart() else [geometry.asPolygon()]
+    return [[[(p.x(), p.y()) for p in ring] for ring in polygon] for polygon in polygons]
+
+
+def path_of(entity: list | None) -> QPainterPath | None:
+    if not entity:
+        return None
+    path = QPainterPath()
+    path.setFillRule(Qt.FillRule.OddEvenFill)
+    for polygon in entity:
+        for ring in polygon:
+            path.addPolygon(QPolygonF([QPointF(x, y) for x, y in ring]))
             path.closeSubpath()
     return path
 
@@ -959,12 +984,36 @@ class Tile(QGraphicsObject):
             if kind == "bars":
                 left = at.x() - len(parts) * BAR_WIDTH / 2
                 for s, value in enumerate(parts):
-                    height = max(1.0, BAR_HEIGHT * value / block["maxPart"]) if value else 0.0
+                    height = max(1.0, block["height"] * value / block["maxPart"]) if value else 0.0
                     painter.setBrush(QBrush(QColor(block["colors"][s])))
                     painter.drawRect(QRectF(left + s * BAR_WIDTH, at.y() - height, BAR_WIDTH, height))
                 continue
             total = block["totals"][i]
-            radius = (FIXED_RADIUS if block["fixed"]
+            if kind == "stacked":
+                share = 1 if block["fixed"] else total / (block["maxTotal"] or 1)
+                full = block["height"] * share
+                top = at.y()
+                for s, value in enumerate(parts):
+                    if value:
+                        height = full * value / total
+                        top -= height
+                        painter.setBrush(QBrush(QColor(block["colors"][s])))
+                        painter.drawRect(QRectF(at.x() - STACK_WIDTH / 2, top, STACK_WIDTH, height))
+                continue
+            if kind == "text":
+                painter.setFont(_font(8))
+                top = at.y() - TEXT_LINE * len(parts) / 2
+                for s, value in enumerate(parts):
+                    cell = QRectF(at.x() - TEXT_WIDTH / 2, top + s * TEXT_LINE, TEXT_WIDTH, TEXT_LINE)
+                    color = QColor(block["colors"][s])
+                    painter.setBrush(QBrush(color))
+                    painter.drawRect(cell)
+                    painter.save()
+                    painter.setPen(QColor("#000000" if color.lightness() > 140 else "#FFFFFF"))
+                    painter.drawText(cell, Qt.AlignmentFlag.AlignCenter, format_number(value))
+                    painter.restore()
+                continue
+            radius = (block["fixedRadius"] if block["fixed"]
                       else max(4.0, block["radius"] * (total / (block["maxTotal"] or 1)) ** 0.5))
             circle = QRectF(at.x() - radius, at.y() - radius, 2 * radius, 2 * radius)
             start = 90 * 16
@@ -1003,7 +1052,7 @@ class Tile(QGraphicsObject):
             _text(painter, QRectF(box.right() + 4, box.y() + 4, 160, 14), "↑ " + block["yLabel"])
             _text(painter, QRectF(box.right() + 4, box.y() + 34, 160, 14), "→ " + block["xLabel"])
             return
-        if block["template"] in ("pie", "bars"):
+        if block["template"] in ("pie", "bars", "stacked", "text"):
             items = list(zip(block["colors"], block["series"], strict=True))
         elif block["template"] == "dots":
             items = [(block["color"], f"1 point = {format_number(block['dotValue'])}")]
@@ -1014,7 +1063,7 @@ class Tile(QGraphicsObject):
                      for fill, opacity, stroke, label in zip(
                          block["colors"], block["opacities"], block["strokes"], block["categories"],
                          strict=True)]
-        elif block["template"] in ("choropleth", "colored_symbols"):
+        elif block["template"] in ("choropleth", "colored_symbols", "dorling", "cartogram"):
             items = [(c, f"{format_number(lo)} – {format_number(hi)}")
                      for c, (lo, hi) in zip(block["colors"], block["ranges"], strict=False)]
         else:

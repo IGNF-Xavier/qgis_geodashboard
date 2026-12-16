@@ -1,6 +1,6 @@
 # H. Feuille de route
 
-> **État au 15 décembre 2026 (version 0.20.1).** Ce qui est fait, puis ce qui reste. Aucune date n'est engagée.
+> **État au 16 décembre 2026 (version 0.21.0).** Ce qui est fait, puis ce qui reste. Aucune date n'est engagée.
 > Le détail par version est dans le
 > [journal des modifications](https://github.com/IGNF-Xavier/qgis_geodashboard/blob/main/CHANGELOG.md).
 
@@ -15,8 +15,9 @@
 | 0.14.0 à 0.16.0 | Dossier de travail, export SVG et PNG, onglet d'accueil, sources par table |
 | 0.17.0 à 0.18.0 | Aide intégrée, catalogue d'indicateurs, bibliothèque de modèles, libellés des champs |
 | 0.19.0 à 0.20.1 | Profils, curation, traductions, proposition automatique, jeu d'exemple, documentation et site |
+| 0.21.0 | Cercles de Dorling, anamorphose contiguë, barres empilées, diagramme texte, reprise des diagrammes QGIS |
 
-Les premières versions publiées sur GitHub sont la 0.20.0 et la 0.20.1 (pré-versions). Les versions antérieures
+Les premières versions publiées sur GitHub sont la 0.20.0 et les suivantes (pré-versions). Les versions antérieures
 sont des jalons de développement, non publiés.
 
 ## Ce qui reste envisagé

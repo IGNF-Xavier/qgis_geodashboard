@@ -11,6 +11,7 @@ from pathlib import Path
 from qgis.core import Qgis, QgsTask, QgsVectorLayer
 
 from ..core import config
+from ..core.cartogram import CartogramError, distort_geojson
 from ..core.classification import ClassificationResult
 from ..core.cleaning import Cleaning, apply_cleaning
 from ..core.decor import image_problem
@@ -19,7 +20,7 @@ from ..core.maps import MAIN_MAP
 from ..core.model import Dashboard, Geometry
 from ..core.rules import DEFAULT_RULES
 from ..core.templates import required_fields
-from ..core.thematic import ANCHORED, THEMATIC_TEMPLATES, geometry_points
+from ..core.thematic import ANCHORED, CARTOGRAM_TEMPLATES, THEMATIC_TEMPLATES, geometry_points
 from ..exporters.html_folder import write_export
 from ..exporters.manifest import (
     ExportCancelled,
@@ -175,11 +176,19 @@ class ExportJob:
             main_block["points"] = [geometry_points(shape, count, i)
                                     for i, (shape, count) in enumerate(zip(shapes, main_block["dots"],
                                                                           strict=True))]
+        geometry_text, shape_notes = geometry_result.json_text, []
+        if main_block and main_block["template"] in CARTOGRAM_TEMPLATES:    # formes déformées
+            try:
+                shapes, shape_notes = distort_geojson(main_block["template"], json.loads(geometry_text),
+                                                      main_block["sizeValues"])
+            except CartogramError as error:
+                raise ExportError(f"anamorphose : {error}") from error
+            geometry_text = json.dumps(shapes, separators=(",", ":"))
         if is_canceled():
             raise ExportCancelled()
         report(90)
         target = self.target
-        written = write_export(target, payload, geometry_result.json_text)      # point de non-retour
+        written = write_export(target, payload, geometry_text)      # point de non-retour
         findings = verify_export(target)
         blocking = errors(findings)
         if blocking:
@@ -187,7 +196,7 @@ class ExportJob:
             raise ExportError("contrôle de l'export en échec : "
                               + "; ".join(f"{p.where}: {p.message}" for p in blocking))
         warnings = ([f"{p.where}: {p.message}" for p in findings] + cleaning_report.messages()
-                    + list(geometry_result.warnings) + volume_warnings(geometry_result))
+                    + list(geometry_result.warnings) + volume_warnings(geometry_result) + shape_notes)
         zip_path = zip_folder(target) if self.make_zip else None
         if classification is not None:
             warnings += classification.warnings

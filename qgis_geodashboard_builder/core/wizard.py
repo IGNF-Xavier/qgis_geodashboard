@@ -9,13 +9,14 @@ from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Ro
 from .profiler import TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
 from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
-from .thematic import THEMATIC_TEMPLATES
+from .thematic import SERIES_TEMPLATES, SIZE_COLOR, THEMATIC_TEMPLATES
 
 NUMERIC_ROLES = (Role.COUNT, Role.MEASURE, Role.RATE)
 MAX_CARD_FIELDS = 2
 
 NO_MAP = "none"                     # dashboard sans carte : graphiques, chiffres, tableau
 QGIS_STYLE = "qgis"                 # carte au style de la couche, repris tel quel
+QGIS_DIAGRAM = "qgis_diagram"       # choix de l'éditeur : devient pie, bars, stacked ou text
 
 
 @dataclass
@@ -32,6 +33,9 @@ class MapChoice:
     series: list[str] | None = None
     dot_value: float | None = None
     fixed_size: bool = False
+    series_colors: list[str] | None = None
+    symbol_size: float | None = None
+    from_layer: bool = False
 
 
 ABOUT_TITLE = "Accueil"
@@ -122,7 +126,9 @@ def restore(dashboard: Dashboard) -> Saved:
                                spec.classification or "quantile", spec.classes or 5, spec.palette,
                                list(spec.thresholds) if spec.thresholds else None, spec.color,
                                spec.color_denominator, list(spec.series) if spec.series else None,
-                               spec.dot_value, spec.fixed_size)
+                               spec.dot_value, spec.fixed_size,
+                               list(spec.series_colors) if spec.series_colors else None,
+                               spec.symbol_size, spec.from_layer)
     options = {c.type: c.options for c in dashboard.components
                if c.type != "filter" and (c.type != "table" or c.id == "table")}
     options["filter"] = next((c.options for c in dashboard.components if c.id == "filter"), {})
@@ -238,7 +244,7 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
                     charts: list[dict] | None = None,
                     labels: dict[str, str] | None = None) -> Dashboard:
     variable, denominator = choice.variable, choice.denominator
-    if choice.template in (NO_MAP, QGIS_STYLE, "pie", "bars", "dots", "colored_symbols"):
+    if choice.template in (NO_MAP, QGIS_STYLE, *SERIES_TEMPLATES, "dots", *SIZE_COLOR):
         denominator = None
     shown = list(cards) if cards is not None else default_cards(table, roles, variable, denominator, labels)
     indicators = list(shown)
@@ -251,15 +257,17 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
     elif choice.template in THEMATIC_TEMPLATES:
         spec = MapSpec(choice.template, classification=choice.classification, classes=choice.classes,
                        palette="sequential")
-        if choice.template not in ("pie", "bars"):
+        if choice.template not in SERIES_TEMPLATES:
             spec.field = variable
             if denominator:
                 spec.indicator, spec.field = "map-ratio", None
-        if choice.template in ("colored_symbols", "bivariate"):
+        if choice.template in (*SIZE_COLOR, "bivariate"):
             spec.color, spec.color_denominator = choice.color, choice.color_denominator or None
-        if choice.template in ("pie", "bars"):
+        if choice.template in SERIES_TEMPLATES:
             spec.series = list(choice.series or [])
-            spec.fixed_size = choice.fixed_size and choice.template == "pie"
+            spec.fixed_size = choice.fixed_size and choice.template in ("pie", "stacked")
+            spec.series_colors = list(choice.series_colors) if choice.series_colors else None
+            spec.symbol_size, spec.from_layer = choice.symbol_size, choice.from_layer
         if choice.template == "dots":
             spec.dot_value = choice.dot_value
     elif choice.template == NO_MAP or not variable:

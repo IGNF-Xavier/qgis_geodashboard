@@ -6,10 +6,11 @@ identifiant en est une de plus, sur la même couche : un champ, un dénominateur
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 
 from .model import Component, Dashboard
-from .thematic import MAX_PARTS
+from .thematic import MAX_PARTS, MAX_SIZE, MIN_SIZE, SERIES_TEMPLATES, SIZE_COLOR, min_series
 
 MAIN_MAP = "map"
 MAX_EXTRA_MAPS = 8
@@ -41,16 +42,24 @@ def is_category(values: Sequence) -> bool:
 def check_thematic(spec: Mapping) -> list[tuple[str, str]]:
     """Ce qu'exige en plus chaque représentation à symboles ou bivariée (clés du fichier)."""
     template, problems = spec.get("template"), []
-    if template in ("colored_symbols", "dots", "bivariate") and not (spec.get("field")
+    if template in (*SIZE_COLOR, "dots", "bivariate") and not (spec.get("field")
                                                                     or spec.get("indicator")):
         problems.append(("field", "variable à cartographier obligatoire"))
-    if template in ("colored_symbols", "bivariate") and not isinstance(spec.get("color"), str):
+    if template in (*SIZE_COLOR, "bivariate") and not isinstance(spec.get("color"), str):
         problems.append(("color", "seconde variable obligatoire"))
     series = spec.get("series")
     if series is not None and not (isinstance(series, list) and all(isinstance(x, str) for x in series)):
         problems.append(("series", "liste de noms de champs attendue"))
-    elif template in ("pie", "bars") and not 2 <= len(series or []) <= MAX_PARTS:
-        problems.append(("series", f"de 2 à {MAX_PARTS} champs attendus"))
+    elif template in SERIES_TEMPLATES and not min_series(template) <= len(series or []) <= MAX_PARTS:
+        problems.append(("series", f"de {min_series(template)} à {MAX_PARTS} champs attendus"))
+    colors = spec.get("seriesColors")
+    if colors is not None and not (isinstance(colors, list) and all(
+            isinstance(c, str) and re.fullmatch("#[0-9A-Fa-f]{6}", c) for c in colors)):
+        problems.append(("seriesColors", "liste de couleurs #RRGGBB attendue"))
+    size = spec.get("symbolSize")
+    if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float))
+                             or not MIN_SIZE <= size <= MAX_SIZE):
+        problems.append(("symbolSize", f"nombre de {MIN_SIZE} à {MAX_SIZE} attendu"))
     value = spec.get("dotValue")
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
         problems.append(("dotValue", "nombre positif attendu"))

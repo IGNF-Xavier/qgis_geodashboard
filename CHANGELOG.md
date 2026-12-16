@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 0.21.0 — version de test
+
+- Deux représentations de plus : barres empilées sur la carte et diagramme texte.
+- Anamorphoses : cercles de Dorling et anamorphose contiguë (surface selon une variable, couleur selon une
+  seconde), calculées à l'export.
+- Cartes à symboles par variable : un champ non numérique est désormais refusé avec un message.
+- « Diagrammes de la couche QGIS » : reprend le camembert, l'histogramme, les barres empilées ou le diagramme
+  texte réglés dans la couche (champs, couleurs, taille), relus à chaque export. Format : `map.seriesColors`,
+  `map.symbolSize`, `map.fromLayer` (facultatifs).
+
 ## 0.20.2 — version de test
 
 - Aide intégrée et documentation : limites et plafonds corrigés (60 graphiques, 24 cartes de chiffres ; seuils

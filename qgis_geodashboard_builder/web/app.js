@@ -151,7 +151,7 @@
     return Math.max(2, B.maxRadius * Math.sqrt(v / B.maxValue));
   }
   // ---- symboles posés sur les entités : cercles colorés, camemberts, barres, points ----
-  var OVERLAYS = ["colored_symbols", "pie", "bars", "dots"];
+  var OVERLAYS = ["colored_symbols", "pie", "bars", "stacked", "text", "dots"];
   function overlay(B) { return OVERLAYS.indexOf(B.template) >= 0; }
   function classColor(B, v) {
     if (v === null || v === undefined) return B.noData;
@@ -165,7 +165,7 @@
   }
   function pieShape(B, i) {
     var parts = B.parts[i];
-    var radius = B.fixed ? 12 : Math.max(4, B.radius * Math.sqrt(B.totals[i] / (B.maxTotal || 1)));
+    var radius = B.fixed ? B.fixedRadius : Math.max(4, B.radius * Math.sqrt(B.totals[i] / (B.maxTotal || 1)));
     var svg = svgEl("svg", { width: 2 * radius, height: 2 * radius, viewBox: "-1.05 -1.05 2.1 2.1" });
     var start = -Math.PI / 2;
     parts.forEach(function (v, s) {
@@ -183,16 +183,48 @@
     return { svg: svg, width: 2 * radius, height: 2 * radius };
   }
   function barShape(B, i) {
-    var parts = B.parts[i], width = parts.length * 6 + 2, height = 42;
+    var parts = B.parts[i], width = parts.length * 6 + 2, height = B.height + 2;
     var svg = svgEl("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height });
     parts.forEach(function (v, s) {
-      var h = v ? Math.max(1, 40 * v / B.maxPart) : 0;
+      var h = v ? Math.max(1, B.height * v / B.maxPart) : 0;
       svg.appendChild(tip(svgEl("rect", { x: 1 + s * 6, y: height - 1 - h, width: 6, height: h, fill: B.colors[s],
                                           stroke: "#333", "stroke-width": 0.4 }), B.series[s] + " : " + number.format(v)));
     });
     svg.appendChild(svgEl("line", { x1: 0, x2: width, y1: height - 1, y2: height - 1, stroke: "#333" }));
     return { svg: svg, width: width, height: height };
   }
+  function stackShape(B, i) {
+    var parts = B.parts[i], width = 14, height = B.height + 2, top = height - 1;
+    var full = B.fixed ? B.height : B.height * B.totals[i] / (B.maxTotal || 1);
+    var svg = svgEl("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height });
+    parts.forEach(function (v, s) {
+      if (!v) return;
+      var h = full * v / B.totals[i];
+      top -= h;
+      svg.appendChild(tip(svgEl("rect", { x: 1, y: top, width: 12, height: h, fill: B.colors[s], stroke: "#333",
+                                          "stroke-width": 0.4 }), B.series[s] + " : " + number.format(v)));
+    });
+    svg.appendChild(svgEl("line", { x1: 0, x2: width, y1: height - 1, y2: height - 1, stroke: "#333" }));
+    return { svg: svg, width: width, height: height };
+  }
+  function darkText(color) {             // texte noir sur fond clair, blanc sur fond foncé
+    var n = parseInt(color.slice(1), 16);
+    return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140;
+  }
+  function textShape(B, i) {
+    var parts = B.parts[i], width = 44, height = parts.length * 12;
+    var svg = svgEl("svg", { width: width, height: height, viewBox: "0 0 " + width + " " + height });
+    parts.forEach(function (v, s) {
+      svg.appendChild(tip(svgEl("rect", { x: 0, y: s * 12, width: width, height: 12, fill: B.colors[s],
+                                          stroke: "#333", "stroke-width": 0.4 }), B.series[s] + " : " + number.format(v)));
+      var text = svgEl("text", { x: width / 2, y: s * 12 + 9.5, "text-anchor": "middle", "font-size": 9.5,
+                                 "font-family": "sans-serif", fill: darkText(B.colors[s]) ? "#000" : "#fff" });
+      text.textContent = number.format(v);
+      svg.appendChild(text);
+    });
+    return { svg: svg, width: width, height: height };
+  }
+  var SHAPES = { pie: pieShape, bars: barShape, stacked: stackShape, text: textShape };
   function makeSymbol(view, i) {
     var B = view.block, at = B.anchors && B.anchors[i], layer = null;
     if (B.template === "dots") {
@@ -211,10 +243,10 @@
                                    fillColor: classColor(B, B.colorValues[i]), bubblingMouseEvents: false });
     } else {
       if (!B.parts[i]) return null;
-      var shape = B.template === "pie" ? pieShape(B, i) : barShape(B, i);
+      var shape = SHAPES[B.template](B, i);
       layer = L.marker(at, { keyboard: false, icon: L.divIcon({
         html: shape.svg, className: "map-symbol", iconSize: [shape.width, shape.height],
-        iconAnchor: [shape.width / 2, B.template === "pie" ? shape.height / 2 : shape.height] }) });
+        iconAnchor: [shape.width / 2, /^(pie|text)$/.test(B.template) ? shape.height / 2 : shape.height] }) });
     }
     if (canSelect) layer.on("click", function (e) { L.DomEvent.stopPropagation(e); select(i); });
     return layer;
@@ -1662,11 +1694,13 @@
         key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
       });
       if (M.counts[M.ranges.length]) key(M.noData, "Sans donnée (" + number.format(M.counts[M.ranges.length]) + ")");
-    } else if (M.template === "pie" || M.template === "bars") {
+    } else if (SHAPES[M.template]) {
       M.series.forEach(function (s, k) { key(M.colors[k], s); });
-      box.appendChild(el("div", M.template === "bars" ? "Hauteur maximale : " + legendNumber(M.maxPart) :
-        M.fixed ? "Camemberts de même taille" : "Surface proportionnelle au total (maximum : " +
-        legendNumber(M.maxTotal) + ")"));
+      var note = M.template === "bars" ? "Hauteur maximale : " + legendNumber(M.maxPart) :
+        M.template === "text" ? "" : M.fixed ? "Symboles de même taille" :
+        (M.template === "pie" ? "Surface" : "Hauteur") + " proportionnelle au total (maximum : " +
+        legendNumber(M.maxTotal) + ")";
+      if (note) box.appendChild(el("div", note));
     } else if (M.template === "dots") {
       key(M.color, "1 point = " + legendNumber(M.dotValue));
       box.appendChild(el("div", "Points placés au hasard dans chaque entité", "warn"));
@@ -1689,7 +1723,8 @@
       var rest = M.counts[M.categories.length];
       if (rest) key(M.noData, M.notDrawn + " (" + number.format(rest) + ")");
       (M.warnings || []).forEach(function (w) { box.appendChild(el("div", w, "warn")); });
-    } else if (M.template === "choropleth") {
+    } else if (M.template === "choropleth" || M.template === "dorling" || M.template === "cartogram") {
+      if (M.note) box.appendChild(el("div", M.note));
       M.ranges.forEach(function (r, k) {
         key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
       });

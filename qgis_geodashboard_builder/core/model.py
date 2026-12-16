@@ -94,7 +94,10 @@ class MapSpec:
     color_denominator: str | None = None
     series: list[str] | None = None         # champs des camemberts et des barres
     dot_value: float | None = None          # densité de points : unités par point (None : automatique)
-    fixed_size: bool = False                # camemberts de même taille
+    fixed_size: bool = False                # camemberts, barres empilées : même taille
+    series_colors: list[str] | None = None  # couleurs des champs représentés (None : palette)
+    symbol_size: float | None = None        # diamètre ou hauteur maximale, en pixels
+    from_layer: bool = False                # réglages repris des diagrammes de la couche QGIS
 
 
 @dataclass

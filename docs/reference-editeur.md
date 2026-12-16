@@ -90,8 +90,13 @@ ne sont pas proposées.
 | Symboles proportionnels | un effectif ou une mesure absolue : la surface du cercle suit la valeur |
 | Cercles colorés par un taux | taille = une variable, couleur = classes d'une seconde variable |
 | Camemberts, barres sur la carte | 2 à 8 champs cochés |
+| Barres empilées sur la carte | la hauteur montre le total, les tranches la répartition |
+| Diagramme texte | 1 à 8 valeurs écrites sur chaque entité |
+| Cercles de Dorling | des cercles de surface proportionnelle, sans chevauchement |
+| Anamorphose contiguë | des territoires déformés selon la variable, toujours voisins (polygones) |
 | Densité de points | un point pour une quantité (polygones) |
 | Aplats bivariés | deux variables, trois classes chacune (polygones) |
+| Diagrammes de la couche QGIS | reprend les diagrammes réglés dans la couche : type, champs, couleurs, taille |
 | Style de la couche QGIS | reprend la symbologie de la couche : classes, couleurs, contours |
 | Pas de carte | chiffres, graphiques et tableau seulement |
 

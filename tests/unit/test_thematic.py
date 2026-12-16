@@ -81,3 +81,17 @@ def test_configuration_round_trip_and_checks():
     assert saved.choice.template == "pie" and saved.choice.series == ["A", "B"]
     raw = config.to_dict(dashboard(MapSpec("colored_symbols", field="POP")))
     assert any(p.where == "$.map.color" for p in config.validate(raw))
+
+
+def test_series_templates_keep_layer_colours_and_size():
+    from qgis_geodashboard_builder.core.maps import check_thematic
+    from qgis_geodashboard_builder.core.thematic import SERIES_TEMPLATES, min_series
+
+    assert SERIES_TEMPLATES == ("pie", "bars", "stacked", "text")
+    assert min_series("text") == 1 and min_series("stacked") == 2
+    good = {"template": "stacked", "series": ["a", "b"], "seriesColors": ["#FF0000", "#0000ff"],
+            "symbolSize": 40}
+    assert check_thematic(good) == []
+    assert check_thematic({"template": "text", "series": ["a"]}) == []
+    bad = dict(good, seriesColors=["red"], symbolSize=4000)
+    assert {key for key, _ in check_thematic(bad)} == {"seriesColors", "symbolSize"}

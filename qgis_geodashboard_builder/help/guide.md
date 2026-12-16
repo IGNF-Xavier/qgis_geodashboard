@@ -145,12 +145,29 @@ rôle reste à confirmer.
   de chaleur, aucun symbole) ne sont pas repris ; une entité que QGIS ne dessine pas (valeur hors
   classe, catégorie décochée) est grisée ; les couleurs calculées par expression et les règles
   limitées à une plage d'échelles ne sont pas prises en charge (non testé) ; 100 classes au plus.
+- **Diagrammes de la couche QGIS** (dans Représentation, proposé en premier quand la couche en a) :
+  camembert, histogramme, barres empilées ou diagramme texte réglés dans les propriétés de la couche,
+  avec leurs champs, leurs couleurs et leur taille, relus à chaque export. Limites : attributs calculés
+  par expression refusés ; une taille proportionnelle est recalculée sur les champs représentés, la
+  classe de taille QGIS n'est pas reprise ; libellés de légende QGIS, contours, orientation et placement
+  ne sont pas repris ; diagrammes « empilés » composés (plusieurs diagrammes par entité) non pris en charge.
+- **Anamorphoses** : la variable de surface doit être un effectif positif. Calcul fait à l'export ;
+  les filtres et la sélection ne recalculent pas les formes, et les cartes comparées reprennent les
+  mêmes formes. Au plus 1 500 entités ; l'aperçu de la mise en page reste non déformé au-delà de 500.
+  L'anamorphose contiguë est approchée : l'export signale l'écart quand il dépasse 20 %. Un territoire
+  sans valeur garde une surface neutre (contiguë) ou disparaît de la carte (Dorling).
 - **Autres représentations** (dans Représentation, après les choix recommandés ; elles ne sont pas
   jugées par l'extension, et les seuils saisis à la main ne s'y appliquent pas) :
   - *Cercles proportionnels colorés par un taux* : la surface suit la variable, la couleur suit les
     classes d'une seconde variable (« Couleur selon », rapportée au besoin à un dénominateur) ;
   - *Camemberts* et *Barres sur la carte* : 2 à 8 champs cochés ; camemberts de surface
     proportionnelle au total ou de même taille ; valeurs négatives ou absentes comptées pour zéro ;
+  - *Barres empilées sur la carte* : les champs empilés ; hauteur proportionnelle au total ou de même taille ;
+  - *Diagramme texte* : les valeurs de 1 à 8 champs écrites sur chaque entité, sur la couleur du champ ;
+  - *Cercles de Dorling* : chaque territoire devient un cercle de surface proportionnelle à la variable,
+    les cercles s'écartent sans se chevaucher ; couleur selon une seconde variable ;
+  - *Anamorphose contiguë* (polygones) : les territoires sont déformés pour que leur surface suive la
+    variable, sans se séparer de leurs voisins ; couleur selon une seconde variable ;
   - *Densité de points* (polygones) : un point pour une quantité, choisie ou automatique ; la place
     des points dans l'entité est tirée au hasard (20 000 points au plus) ;
   - *Aplats bivariés* (polygones) : deux variables, trois classes chacune, neuf couleurs.

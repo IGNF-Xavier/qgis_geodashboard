@@ -10,11 +10,17 @@ from ..core.classification import ClassificationResult, assign_class, class_coun
 from ..core.indicators import row_values
 from ..core.model import Dashboard, Indicator
 from ..core.thematic import (
+    BAR_HEIGHT,
     BIVARIATE_COLORS,
+    CARTOGRAM_TEMPLATES,
+    FIXED_RADIUS,
     MAX_DOTS,
     MAX_PARTS,
     MAX_RADIUS,
     PIE_RADIUS,
+    SERIES_TEMPLATES,
+    SIZE_COLOR,
+    min_series,
     nice_value,
 )
 
@@ -60,7 +66,7 @@ def primary(dashboard: Dashboard, columns: Mapping[str, Sequence]) -> list[float
 def needs(dashboard: Dashboard, columns: Mapping[str, Sequence]) -> dict[str, tuple[list, int]]:
     """Valeurs à classer : {clé: (valeurs, nombre de classes imposé, 0 si libre)}."""
     spec = dashboard.map
-    if spec.template == "colored_symbols":
+    if spec.template in SIZE_COLOR:
         return {"map": (measure(columns, spec.color, spec.color_denominator), 0)}
     if spec.template == "bivariate":
         return {"map": (primary(dashboard, columns), 3),
@@ -73,21 +79,27 @@ def thematic_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
     spec = dashboard.map
     template = spec.template
     block: dict = {"template": template, "noData": palettes.NO_DATA, "baseFill": BASE_FILL}
-    if template in ("pie", "bars"):
+    if template in SERIES_TEMPLATES:
         names = [n for n in spec.series or [] if n][:MAX_PARTS]
-        if len(names) < 2:
-            raise ThematicError("au moins deux champs sont nécessaires")
+        if len(names) < min_series(template):
+            raise ThematicError("au moins deux champs sont nécessaires" if min_series(template) > 1
+                                else "au moins un champ est nécessaire")
         series = [measure(columns, n, None) for n in names]
         parts, totals = [], []
         for row in zip(*series, strict=True):
             values = [v if v is not None and v > 0 else 0.0 for v in row]
             parts.append(values if any(values) else None)
             totals.append(math.fsum(values))
-        block.update(series=names, colors=palettes.colors("qualitative", len(names)), parts=parts,
-                     totals=totals, maxTotal=max(totals, default=0),
+        colors = list(spec.series_colors or [])[:len(names)]
+        colors += palettes.colors("qualitative", len(names))[len(colors):]
+        size = spec.symbol_size
+        title = {"pie": "Répartition", "stacked": "Répartition", "bars": "Comparaison", "text": "Valeurs"}
+        block.update(series=names, colors=colors, parts=parts, totals=totals,
+                     maxTotal=max(totals, default=0),
                      maxPart=max((v for p in parts if p for v in p), default=0),
-                     fixed=bool(spec.fixed_size), radius=PIE_RADIUS,
-                     label=("Répartition : " if template == "pie" else "Comparaison : ") + ", ".join(names))
+                     fixed=bool(spec.fixed_size), radius=size / 2 if size else PIE_RADIUS,
+                     fixedRadius=size / 2 if size else FIXED_RADIUS, height=size or BAR_HEIGHT,
+                     label=f"{title[template]} : " + ", ".join(names))
         return block
     values = primary(dashboard, columns)
     name = spec.field
@@ -106,6 +118,14 @@ def thematic_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
     first = results.get("map")
     if first is None:
         raise ThematicError("aucune valeur à classer")
+    if template in CARTOGRAM_TEMPLATES:      # aplats sur les formes déformées : couleur = seconde variable
+        shape = "des cercles" if template == "dorling" else "des territoires"
+        block.update(label=f"{name} (surface) et {second_label} (couleur)", sizeLabel=name,
+                     colorLabel=second_label, values=second, sizeValues=values,
+                     note=f"Surface {shape} proportionnelle à : {name}",
+                     ranges=[list(r) for r in first.ranges], counts=class_counts(first.ranges, second),
+                     colors=palettes.colors(spec.palette or "sequential", len(first.ranges)))
+        return block
     if template == "colored_symbols":
         present = [v for v in values if v is not None and v > 0]
         block.update(label=f"{name} (taille) et {second_label} (couleur)", sizeLabel=name,

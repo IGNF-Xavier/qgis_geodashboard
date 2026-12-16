@@ -45,6 +45,7 @@ from .. import compat
 from ..adapters.base import FieldSchema, LayerSchema
 from ..adapters.registry import apply_hints, default_registry
 from ..core import catalogue, config, library, reuse, wizard
+from ..core.cartogram import CartogramError, distort
 from ..core.charts import (
     CHART_KINDS,
     DEFAULT_BINS,
@@ -70,11 +71,20 @@ from ..core.maps import MAIN_MAP
 from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
 from ..core.profiler import Kind, profile_table
 from ..core.templates import DEFAULT_PAGE_TITLES, MAX_CARDS, MAX_FILTERS, required_fields
-from ..core.thematic import MAX_PARTS, THEMATIC_LABELS, THEMATIC_TEMPLATES
+from ..core.thematic import (
+    CARTOGRAM_TEMPLATES,
+    MAX_PARTS,
+    SERIES_TEMPLATES,
+    SIZE_COLOR,
+    THEMATIC_LABELS,
+    THEMATIC_TEMPLATES,
+    min_series,
+)
 from ..exporters.manifest import ExportError, extra_map_blocks, map_block, plan_export
 from ..qgis_io import layer_metadata, project_store, workspace
 from ..qgis_io.exporter import ExportJob, ExportTask, classify_maps
 from ..qgis_io.geometry_export import GeometryExportError
+from ..qgis_io.layer_diagram import diagram_problem, has_diagram, read_layer_diagram
 from ..qgis_io.layer_reader import (
     LayerError,
     ReadColumnsTask,
@@ -86,7 +96,7 @@ from ..qgis_io.layer_reader import (
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
 from .catalogue_dialog import CatalogueDialog, user_catalogue_path
 from .help_panel import HelpPanel, handle_text, toggle_text
-from .layout_canvas import Content, LayoutCanvas, shape_of
+from .layout_canvas import Content, LayoutCanvas, entity_of, path_of, shape_of
 from .library_dialog import LibraryDialog, library_folder
 
 TITLE = "GeoDashboard Builder"
@@ -98,11 +108,17 @@ ROLE_LABELS = {
 }
 TEMPLATE_LABELS = {"choropleth": "Carte choroplèthe", "proportional_symbols": "Symboles proportionnels",
                    "categorical": "Carte par catégories",
-                   "qgis": "Style de la couche QGIS"}
+                   "qgis": "Style de la couche QGIS", "qgis_diagram": "Diagrammes de la couche QGIS"}
 THEMATIC_ADVICE = {
+    "dorling": "chaque territoire devient un cercle dont la surface suit la variable ; les cercles "
+               "s'écartent sans se chevaucher. Compare bien les poids, mais perd les formes.",
+    "cartogram": "les territoires sont déformés pour que leur surface suive la variable, en restant "
+                 "voisins. Le résultat est approché quand les contrastes sont forts.",
     "colored_symbols": "la surface du cercle montre un effectif, sa couleur les classes d'un taux.",
     "pie": "la répartition entre plusieurs champs par entité ; au-delà de quelques secteurs, les "
            "angles se comparent mal.",
+    "stacked": "les champs empilés par entité : la hauteur montre le total, les tranches la répartition.",
+    "text": "les valeurs elles-mêmes, écrites sur la carte ; lisible avec peu d'entités et peu de champs.",
     "bars": "les champs côte à côte par entité, plus faciles à comparer que des secteurs.",
     "dots": "un point pour une quantité donnée, placé au hasard dans l'entité : la position d'un "
             "point n'a pas de sens.",
@@ -114,6 +130,7 @@ CLASSIFICATION_LABELS = {"quantile": "Quantiles", "equal_interval": "Intervalles
                          "jenks": "Seuils naturels (Jenks)", "manual": "Seuils saisis à la main"}
 SECTIONS = ("Données", "Champs et nettoyage", "Carte et dashboard", "Cartes d'indicateurs", "Graphiques",
             "Mise en page", "Export")
+MAX_PREVIEW_DISTORTED = 500
 CHARTS = 4
 LAYOUT = 5
 EXPORT = 6
@@ -150,6 +167,9 @@ class WizardDialog(QDialog):
         self.shapes: list | None = None     # géométries de l'aperçu natif, et leur couche
         self.shapes_layer: str | None = None
         self.shapes_task = None
+        self.geometries: list = []
+        self.distorted: tuple | None = None
+        self.preview_block: dict | None = None
         self.extra: list[dict] = []        # tables complémentaires : id, couche, colonnes, profil, jointure
         self.extra_tasks: list = []
         self.cards: list[Indicator] | None = None      # None : cartes proposées, qui suivent la carte
@@ -867,7 +887,8 @@ class WizardDialog(QDialog):
             self.variable_box.blockSignals(True)
             self.variable_box.setCurrentIndex(max(0, self.variable_box.findData(choice.variable)))
             self.variable_box.blockSignals(False)
-            self._keep = {"denominator": choice.denominator, "template": choice.template}
+            template = wizard.QGIS_DIAGRAM if choice.from_layer else choice.template
+            self._keep = {"denominator": choice.denominator, "template": template}
             self.on_variable_changed()
             self.method_box.setCurrentIndex(max(0, self.method_box.findData(choice.classification)))
             self.classes_spin.setValue(choice.classes)
@@ -1178,7 +1199,7 @@ class WizardDialog(QDialog):
         self.dot_spin.setRange(0, 1e9)
         self.dot_spin.setDecimals(0)
         self.dot_spin.setSpecialValueText("Automatique")
-        self.fixed_check = QCheckBox("Camemberts de même taille")
+        self.fixed_check = QCheckBox("Symboles de même taille")
         self.thematic_rows: dict[str, QWidget] = {}
         for label, widget in (("Titre", self.title_edit),
                               ("Onglet d'accueil : intitulé", self.about_title_edit),
@@ -1193,7 +1214,7 @@ class WizardDialog(QDialog):
                               ("Seuils (saisie manuelle)", self.thresholds_edit),
                               ("Couleur selon (seconde variable)", self.color_box),
                               ("Couleur : rapporter à", self.color_denom_box),
-                              ("Champs représentés (2 à 8)", self.series_list),
+                              ("Champs représentés (8 au plus)", self.series_list),
                               ("Un point représente", self.dot_spin), ("", self.fixed_check),
                               ("Filtres du dashboard", self.filter_list)):
             holder = QWidget()
@@ -1311,12 +1332,15 @@ class WizardDialog(QDialog):
 
     def thematic_problem(self) -> str:
         template = self.thematic_template()
-        if template in ("pie", "bars"):
-            if not 2 <= len(self.checked_series()) <= MAX_PARTS:
-                return f"Cochez de 2 à {MAX_PARTS} champs à représenter."
+        if template in SERIES_TEMPLATES:
+            least = min_series(template)
+            if not least <= len(self.checked_series()) <= MAX_PARTS:
+                return f"Cochez de {least} à {MAX_PARTS} champs à représenter."
         elif not self.variable_box.currentData():
             return "Choisissez la variable à cartographier."
-        elif template in ("colored_symbols", "bivariate") and not self.color_box.currentData():
+        elif self.variable_box.currentData() not in wizard.numeric_fields(self.table, self.roles):
+            return "Choisissez une variable numérique à cartographier."
+        elif template in (*SIZE_COLOR, "bivariate") and not self.color_box.currentData():
             return "Choisissez la seconde variable."
         return ""
 
@@ -1364,6 +1388,9 @@ class WizardDialog(QDialog):
     def qgis_style(self) -> bool:
         return self.template_box.currentData() == wizard.QGIS_STYLE
 
+    def qgis_diagram(self) -> bool:
+        return self.template_box.currentData() == wizard.QGIS_DIAGRAM
+
     def no_map(self) -> bool:
         return self.template_box.currentData() == wizard.NO_MAP
 
@@ -1384,10 +1411,13 @@ class WizardDialog(QDialog):
             # couche classée par l'utilisateur : son style est proposé d'abord
             at = 0 if has_custom_style(self.layer) else self.template_box.count()
             self.template_box.insertItem(at, TEMPLATE_LABELS["qgis"], wizard.QGIS_STYLE)
+        if self.geometry() is not None and has_diagram(self.layer):
+            self.template_box.insertItem(0, TEMPLATE_LABELS["qgis_diagram"], wizard.QGIS_DIAGRAM)
         geometry = self.geometry()
         if geometry is not None and self.table is not None and wizard.numeric_fields(self.table, self.roles):
             for key in THEMATIC_TEMPLATES:          # densité et aplats : des surfaces seulement
-                if key not in ("dots", "bivariate") or geometry is Geometry.POLYGON:
+                if (key not in ("dots", "bivariate", "cartogram") or geometry is Geometry.POLYGON) and (
+                        key != "dorling" or geometry is not Geometry.LINE):
                     self.template_box.addItem(THEMATIC_LABELS[key], key)
         self.template_box.addItem("Pas de carte (chiffres, graphiques, tableau)", wizard.NO_MAP)
         self.template_box.setCurrentIndex(0)
@@ -1424,6 +1454,14 @@ class WizardDialog(QDialog):
                          "réglés dans QGIS sont repris tels quels (relus à chaque export).")
             lines.append("Limite : motifs, dégradés et symboles composés sont réduits à une couleur "
                          "de remplissage et un contour.")
+        elif self.qgis_diagram():
+            problem = diagram_problem(self.layer)
+            if not problem:
+                diagram = read_layer_diagram(self.layer)
+                kind = THEMATIC_LABELS[diagram.template].lower()
+                lines.append(f"<b>Diagrammes de la couche</b> : {kind} ; "
+                             f"champs : {', '.join(self.display(n) for n in diagram.fields)}. Champs, "
+                             "couleurs et taille sont relus dans la couche à chaque export.")
         elif self.thematic_template():
             lines.append(f"<b>{THEMATIC_LABELS[self.thematic_template()]}</b> : "
                          f"{THEMATIC_ADVICE[self.thematic_template()]}")
@@ -1440,14 +1478,15 @@ class WizardDialog(QDialog):
         self.advice.setText("<br>".join(lines))
         template = self.thematic_template()
         classified = self.template_box.currentData() == "choropleth" or \
-            template in ("colored_symbols", "bivariate")
-        self.denominator_box.setEnabled(not self.no_map() and not self.qgis_style()
+            template in (*SIZE_COLOR, "bivariate")
+        from_layer = self.qgis_style() or self.qgis_diagram()
+        self.denominator_box.setEnabled(not self.no_map() and not from_layer
                                         and template in (None, "bivariate"))
         self.method_box.setEnabled(classified)
-        shown = {"Couleur selon (seconde variable)": template in ("colored_symbols", "bivariate"),
-                 "Couleur : rapporter à": template in ("colored_symbols", "bivariate"),
-                 "Champs représentés (2 à 8)": template in ("pie", "bars"),
-                 "Un point représente": template == "dots", "": template == "pie"}
+        shown = {"Couleur selon (seconde variable)": template in (*SIZE_COLOR, "bivariate"),
+                 "Couleur : rapporter à": template in (*SIZE_COLOR, "bivariate"),
+                 "Champs représentés (8 au plus)": template in SERIES_TEMPLATES,
+                 "Un point représente": template == "dots", "": template in ("pie", "stacked")}
         for label, visible in shown.items():
             self.thematic_rows[label].setVisible(visible)
         self.thresholds_changed()
@@ -1458,7 +1497,7 @@ class WizardDialog(QDialog):
         template = self.template_box.currentData()
         is_choropleth = template == "choropleth" and not self.no_map()
         manual = is_choropleth and self.method_box.currentData() == "manual"
-        self.classes_spin.setEnabled((is_choropleth and not manual) or template == "colored_symbols")
+        self.classes_spin.setEnabled((is_choropleth and not manual) or template in SIZE_COLOR)
         self.thresholds_edit.setEnabled(manual)
         self.update_buttons()
 
@@ -1468,6 +1507,11 @@ class WizardDialog(QDialog):
         variable = self.variable_box.currentData()
         if self.no_map() or self.qgis_style():
             return self.cards_problem() or self.charts_problem()
+        if self.qgis_diagram():
+            problem = diagram_problem(self.layer)
+            if problem:
+                problem = f"Diagramme de la couche non repris : {problem}."
+            return problem or self.cards_problem() or self.charts_problem()
         if self.thematic_template():
             problem = self.thematic_problem()
             if not problem and self.method_box.currentData() == "manual":
@@ -1760,6 +1804,12 @@ class WizardDialog(QDialog):
             return wizard.MapChoice(None, wizard.NO_MAP)
         if self.qgis_style():
             return wizard.MapChoice(self.variable_box.currentData(), wizard.QGIS_STYLE)
+        if self.qgis_diagram() and not diagram_problem(self.layer):
+            diagram = read_layer_diagram(self.layer)
+            return wizard.MapChoice(
+                self.variable_box.currentData(), diagram.template, series=list(diagram.fields),
+                fixed_size=diagram.fixed, series_colors=list(diagram.colors), symbol_size=diagram.size,
+                from_layer=True)
         if self.thematic_template():
             return wizard.MapChoice(
                 self.variable_box.currentData(), self.thematic_template(),
@@ -2313,6 +2363,9 @@ class WizardDialog(QDialog):
                 note = f" Carte non dessinée : {error}"
         tables = {e["id"]: e["columns"] for e in self.extra if e["columns"] is not None}
         shapes = self.shapes if self.shapes_layer == self.layer.id() else None
+        self.preview_block = block
+        if shapes is not None:
+            shapes = self.preview_shapes(block)
         self.layout_canvas.set_content(Content(dashboard, self.columns, tables, block, shapes, others,
                                                self.map_blocks))
         if note:
@@ -2329,6 +2382,25 @@ class WizardDialog(QDialog):
         results = classify_maps(dashboard, self.columns, style)
         block = map_block(dashboard, self.columns, results.get(MAIN_MAP), style, results)
         return block, extra_map_blocks(dashboard, self.columns, block, results, style)
+
+    def preview_shapes(self, block: dict | None) -> list:
+        """Formes dessinées par la mise en page : déformées comme à l'export pour les anamorphoses."""
+        if not block or block["template"] not in CARTOGRAM_TEMPLATES:
+            return self.shapes
+        if len(self.shapes) > MAX_PREVIEW_DISTORTED:    # calcul trop long pour l'éditeur
+            self.layout_canvas.status.setText("Aperçu sans déformation (trop d'entités) : "
+                                              "l'anamorphose est calculée à l'export.")
+            return self.shapes
+        key = (self.shapes_layer, block["template"], tuple(block["sizeValues"]))
+        if self.distorted is None or self.distorted[0] != key:
+            try:
+                entities, _notes = distort(block["template"], [entity_of(g) for g in self.geometries],
+                                           block["sizeValues"])
+            except CartogramError as error:
+                self.layout_canvas.status.setText(f"Anamorphose impossible : {error}")
+                return self.shapes
+            self.distorted = key, [path_of(e) for e in entities]
+        return self.distorted[1]
 
     def read_shapes(self) -> None:
         if self.shapes_task is not None:
@@ -2349,7 +2421,8 @@ class WizardDialog(QDialog):
             self.shapes_failed("nombre de géométries différent du nombre de lignes lues")
             return
         self.shapes, self.shapes_layer = [shape_of(g) for g in geometries], layer.id()
-        self.layout_canvas.set_shapes(self.shapes)
+        self.geometries, self.distorted = geometries, None
+        self.layout_canvas.set_shapes(self.preview_shapes(self.preview_block))
 
     def shapes_failed(self, message: str) -> None:
         self.shapes_task = None
