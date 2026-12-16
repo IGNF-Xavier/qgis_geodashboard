@@ -25,6 +25,8 @@ from .reader import short_label
 
 MAX_PAGES = 18
 MAX_LANDMARKS = 17
+MAP_HEIGHT = 12  # rangées de la carte proposée
+MANY_ENTITIES = 20  # au-delà, un graphique par entité ne montre que les premières
 
 
 @dataclass
@@ -247,29 +249,31 @@ class Item:
     wide: bool = False
 
     def height(self) -> int:
+        """Rangées de 40 px (10 px d'écart) nécessaires au contenu, pour ne pas laisser de blanc sous les
+        barres ; au-delà, la tuile défile."""
         if self.options.get("kind") == "pyramid":
-            return max(8, min(14, 5 + self.bars // 2))
-        return max(7, min(18, 5 + (self.bars * max(1, self.series)) // 2 + (1 if self.series > 1 else 0)))
-
-
-def place(items: list[Item], top: int = 0) -> list[tuple]:
-    """Rangée les graphiques sans trou : les larges (beaucoup de barres ou de séries) d'abord, puis deux par
-    ligne ; un graphique seul sur sa ligne prend toute la largeur."""
-    wide = [i for i in items if i.wide or i.bars > 16 or i.series > 2]
-    narrow = [i for i in items if i not in wide]
-    tiles, y = [], top
-    for item in wide:
-        h = item.height()
-        tiles.append((item, (0, y, 12, h)))
-        y += h
-    for k in range(0, len(narrow), 2):
-        pair = narrow[k : k + 2]
-        h = max(i.height() for i in pair)
-        if len(pair) == 1:
-            tiles.append((pair[0], (0, y, 12, h)))
+            pixels = 100 + 22 * self.bars
         else:
-            tiles += [(pair[0], (0, y, 6, h)), (pair[1], (6, y, 6, h))]
-        y += h
+            line = 22 if self.series == 1 else 8 + 16 * self.series
+            pixels = 70 + (24 if self.series > 1 else 0) + line * min(self.bars, 60)
+        return max(4, min(TALL, (pixels + 10 + 49) // 50))
+
+
+TALL = 14  # rangées : hauteur maximale d'un graphique proposé
+
+
+def place(items: list[Item], top: int = 0, left: int = 0, width: int = 12) -> list[tuple]:
+    """Deux colonnes remplies au plus court (aucun trou entre les graphiques) ; un graphique seul, ou une
+    zone étroite, prend toute la largeur donnée."""
+    columns = 1 if len(items) < 2 or width < 10 else 2
+    size = width // columns
+    bottoms = [top] * columns
+    tiles = []
+    for item in items:
+        k = bottoms.index(min(bottoms))
+        h = item.height()
+        tiles.append((item, (left + k * size, bottoms[k], size, h)))
+        bottoms[k] += h
     return tiles
 
 
@@ -529,7 +533,8 @@ def build(
                         .startswith(tuple(w.lower() for w in rules.total_words))
                     ]
                     landmarks += [
-                        (named({**r, "Court": short_label(r["Libelle"])}, False), r[measure])
+                        (f"{named({**r, 'Court': short_label(r['Libelle'])}, False)} · {unit['title']}",
+                         r[measure])
                         for r in totals[:3]
                         if measure == "Valeur"
                     ]
@@ -677,18 +682,20 @@ def build(
             )
     already = {i.field for i in indicators if i.field} | {big}  # déjà sur la carte ou en carte
     for name in (*values, *percents):
-        if name not in compared and name not in already:
-            main_items.append(
-                Item(
-                    {
-                        "kind": "grouped",
-                        "category": "Entite",
-                        "title": name,
-                        "series": [{"label": short_label(name), "field": name}],
-                    },
-                    main.layer.featureCount(),
-                )
+        if name in compared or name in already:
+            continue
+        many = main.layer.featureCount() > MANY_ENTITIES    # la page ne montre alors que les premières
+        main_items.append(
+            Item(
+                {
+                    "kind": "grouped",
+                    "category": "Entite",
+                    "title": f"{name} : les premières entités" if many else name,
+                    "series": [{"label": short_label(name), "field": name}],
+                },
+                min(main.layer.featureCount(), 15) if many else main.layer.featureCount(),
             )
+        )
     main_limit = cur.main_charts or cur.max_charts
     if len(main_items) > main_limit:
         notes.append(
@@ -704,7 +711,6 @@ def build(
             "head": [("filter", {"fields": ["Entite"]}, (0, 0, 3, 2))],
             "items": main_items,
             "cards": True,
-            "offset": 16,
         }
     ]
     by_tab: dict[str, dict] = {}
@@ -751,7 +757,6 @@ def build(
 
     final_pages: list[tuple[str, str, list]] = []
     card_ids = [c.id for c in dashboard.components if c.type == "indicator"]
-    table_count = 0
     for page in pages:
         tiles: list = []
         top = page.get("offset", 0)
@@ -790,28 +795,26 @@ def build(
         if page["id"] == "main":
             tiles.append((next_id("filter"), "filter", {"fields": ["Entite"]}, (0, 0, 3, 2)))
             tiles += [(cid, None, None, (3 + 2 * i, 0, 2, 2)) for i, cid in enumerate(card_ids[:4])]
-            tiles += [("map", None, None, (0, 2, 12, 14)), ("legend", None, None, None)]
-        for item, frame in place(page["items"], top):
+            tiles += [("map", None, None, (0, 2, 7, MAP_HEIGHT)), ("legend", None, None, None)]
+            beside, height = [], 0                       # à droite de la carte, puis dessous
+            for item in page["items"]:
+                if height >= MAP_HEIGHT - 3:
+                    break
+                beside.append(item)
+                height += item.height()
+            below = place(page["items"][len(beside):], 2 + max(MAP_HEIGHT, height))
+            placed = place(beside, 2, 7, 5) + below
+        else:
+            placed = place(page["items"], top)
+        for item, frame in placed:
             tiles.append((next_id("chart"), "chart", item.options, frame))
-        if page["id"] != "main" and len(page.get("units", [])) == 1 and page["units"][0]["dataset"]:
-            table_count += 1
-            bottom = max([t[3][1] + t[3][3] for t in tiles if t[3]], default=0)
-            tiles.append(
-                (
-                    f"table-{table_count}",
-                    "table",
-                    {
-                        "dataset": page["units"][0]["dataset"],
-                        "title": page["title"],
-                        "fields": ["Libelle", "Valeur", "Pourcentage"],
-                    },
-                    (0, bottom, 12, 9),
-                )
-            )
         final_pages.append((page["id"], page["title"], tiles))
 
     # -- repères nationaux
     reperes: list = []
+    seen_marks: set = set()
+    landmarks = [m for m in landmarks if (m[0].casefold(), m[1]) not in seen_marks
+                 and not seen_marks.add((m[0].casefold(), m[1]))]
     if landmarks:
         landmarks = landmarks[:MAX_LANDMARKS]
         fields = [(f"R{n + 1}", True) for n in range(len(landmarks))]

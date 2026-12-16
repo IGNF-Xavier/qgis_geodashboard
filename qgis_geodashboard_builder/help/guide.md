@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.0.2, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.3, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à

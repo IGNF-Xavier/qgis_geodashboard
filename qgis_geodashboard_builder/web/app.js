@@ -12,6 +12,7 @@
   var NULL_KEY = "\u0000vide";
   var MAX_TABLE_ROWS = 100;
   var MAX_BARS = 15;
+  var MANY_CATEGORIES = 20;     // barres à une série : au-delà, triées et limitées aux premières
   var MAX_GROUPS = 60;          // barres groupées ou empilées : au-delà, illisible
   var SEARCH_FROM = 12;         // liste de filtre plus longue : un champ de recherche
   function fold(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
@@ -1433,6 +1434,13 @@
     spread.zero = spread.low < 0 ? 80 * -spread.low / spread.span : 0;
     if (many) target.appendChild(swatchLegend(data.series, PALETTE));
     var limit = kind === "bar" ? MAX_BARS : MAX_GROUPS;
+    if (kind === "grouped" && data.series.length === 1 && data.categories.length > MANY_CATEGORIES) {
+      var order = data.categories.map(function (c, k) { return k; })     // une seule série : les plus grandes
+        .sort(function (a, b) { return (data.values[b][0] || 0) - (data.values[a][0] || 0); });
+      data = Object.assign({}, data, { categories: order.map(function (k) { return data.categories[k]; }),
+        values: order.map(function (k) { return data.values[k]; }) });
+      limit = MAX_BARS;
+    }
     data.categories.slice(0, limit).forEach(function (c, k) {
       var row = data.values[k];
       if (kind === "grouped") {

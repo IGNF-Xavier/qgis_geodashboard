@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 1.0.3 — version expérimentale
+
+- Dashboard proposé à partir de couches statistiques : carte à gauche et graphiques à côté, hauteur des
+  graphiques ajustée à leur contenu, deux colonnes sans trou, repères nationaux sans doublon et rattachés à
+  leur thème, plus de tableau brut au bas des onglets.
+- Barres à une série sur plus de 20 catégories : triées, limitées aux 15 premières.
+
 ## 1.0.2 — version expérimentale
 
 - Filtres et graphiques acceptent jusqu'à 1 000 valeurs distinctes (noms de communes, codes) : la liste d'un
