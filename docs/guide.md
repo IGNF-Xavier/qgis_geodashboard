@@ -4,7 +4,7 @@ title: Guide utilisateur
 
 # Guide utilisateur
 
-Version 1.0.1, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.2, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -235,7 +235,9 @@ classification, seuils, taille des symboles) sont sous **Réglages avancés**.
   de 2 à 9 classes, ou seuils saisis à la main (« 10 ; 20,5 ; 30 » : limites entre les classes,
   strictement croissantes ; la première classe part du minimum, la dernière va au maximum). Les bornes sont calculées par QGIS sur les valeurs renseignées. Les entités
   sans donnée forment une classe grise à part.
-- **Filtre** et **graphique par** : un champ de catégories (2 à 12 valeurs).
+- **Filtre** et **graphique par** : un champ de catégories, jusqu'à 1 000 valeurs distinctes (les communes
+  d'un département). Au-delà de 12 valeurs, la liste du filtre a un champ de recherche ; un graphique en
+  barres montre les 15 premières.
 - **Disposition** : « Une seule page » met la carte, la légende, le graphique et le tableau
   ensemble ; « Onglets » les répartit en Carte, Analyse (graphique et tableau) et Sources. Dans les
   deux cas, un onglet Sources existe. Les noms des onglets sont modifiables. C'est un point de

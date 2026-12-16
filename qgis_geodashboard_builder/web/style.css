@@ -154,6 +154,8 @@ th { position: sticky; top: 0; background: #fff; }
                 border: 1px solid #c3c9d3; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, .15); }
 .filter-panel label { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
 .filter-panel label span { flex: 1; }
+.filter-panel label[hidden] { display: none; }
+.filter-panel input[type=search] { width: 100%; margin-bottom: 4px; padding: 4px 6px; box-sizing: border-box; }
 .filter-panel label em { color: #6a7280; font-style: normal; }
 .filter-panel input[type=range] { width: 100%; }
 .filter-clear { margin-top: 4px; }

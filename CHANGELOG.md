@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 1.0.2 — version expérimentale
+
+- Filtres et graphiques acceptent jusqu'à 1 000 valeurs distinctes (noms de communes, codes) : la liste d'un
+  filtre a un champ de recherche.
+- Export : les contours sont de nouveau simplifiés quand des entités sont en plusieurs morceaux (îles) ; le
+  dashboard est nettement plus léger.
+
 ## 1.0.1 — version expérimentale
 
 - Écran d'accueil refait : bandeau, cartes illustrées, reprise et profils côte à côte.

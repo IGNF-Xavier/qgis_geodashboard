@@ -423,3 +423,19 @@ def test_symbol_and_bivariate_maps_are_exported(make_layer, tmp_path, spec):
         assert len(block["anchors"]) == 6 and 40 < block["anchors"][0][0] < 52      # latitude
     if spec.template == "dots":
         assert [len(p) for p in block["points"]] == [5] * 6
+
+
+def test_simplification_copes_with_multipart_features():
+    """Une commune avec une île ne doit pas faire renoncer à simplifier toute la couche."""
+    wavy = ",".join(f"{x * 10} {(x % 2) * 0.5}" for x in range(101))
+    mainland = f"(({wavy},1000 100,0 100,0 0))"
+    island = "((2000 0,2100 0,2100 100,2000 100,2000 0))"
+    shapes = [QgsGeometry.fromWkt(f"MULTIPOLYGON({mainland},{island})"),
+              QgsGeometry.fromWkt("POLYGON((0 100,1000 100,1000 200,0 200,0 100))")]
+    crs = QgsCoordinateReferenceSystem("EPSG:3857")
+    plain = prepare_geometries(shapes, crs, tolerance_ratio=0)
+    simple = prepare_geometries(shapes, crs, tolerance_ratio=0.02)
+    assert simple.simplified and not simple.warnings and simple.vertices < plain.vertices
+    items = json.loads(simple.json_text)
+    assert items[0]["type"] == "MultiPolygon" and len(items[0]["coordinates"]) == 2
+    assert items[1]["type"] == "Polygon"

@@ -2576,7 +2576,8 @@ class WizardDialog(QDialog):
 
     def _fill_split_values(self, dataset: str | None, name: str | None, chosen: list) -> None:
         columns = self.data_of(dataset)[2] or {}
-        values = sorted({str(v) for v in columns.get(name, []) if v is not None})[:200] if name else []
+        values = sorted({str(v) for v in columns.get(name, []) if v is not None}) if name else []
+        values = values[:wizard.MAX_CATEGORIES]
         for k, box in enumerate((self.chart_split_a, self.chart_split_b)):
             box.clear()
             for value in values:

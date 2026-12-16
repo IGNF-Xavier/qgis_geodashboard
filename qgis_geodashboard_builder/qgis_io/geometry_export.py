@@ -110,12 +110,17 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
             box.combineExtentWith(items[i].boundingBox())
         tolerance = math.hypot(box.width(), box.height()) * tolerance_ratio
         try:
-            collection = QgsGeometry.collectGeometry([items[i] for i in present])
+            # la couverture se simplifie morceau par morceau (îles), puis chaque entité est recomposée
+            pieces = [items[i].asGeometryCollection() for i in present]
+            collection = QgsGeometry.collectGeometry([part for group in pieces for part in group])
             parts = collection.simplifyCoverageVW(tolerance, False).asGeometryCollection()
-            if len(parts) != len(present):
+            if len(parts) != sum(len(group) for group in pieces):
                 raise RuntimeError("nombre de parties inattendu")
-            for i, part in zip(present, parts, strict=True):
-                items[i] = part
+            start = 0
+            for i, group in zip(present, pieces, strict=True):
+                part = parts[start:start + len(group)]
+                items[i] = part[0] if len(part) == 1 else QgsGeometry.collectGeometry(part)
+                start += len(group)
             simplified = True
         except Exception as error:  # noqa: BLE001 - repli sans simplification
             warnings.append(f"simplification impossible ({error}) : géométries exportées telles quelles")

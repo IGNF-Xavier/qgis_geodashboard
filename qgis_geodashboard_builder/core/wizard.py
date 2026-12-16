@@ -208,20 +208,29 @@ def denominator_candidates(table: TableProfile, roles: dict[str, Role], variable
             if c.name != variable and roles.get(c.name) in (Role.COUNT, Role.MEASURE)]
 
 
+# au-delà de ce nombre de valeurs distinctes, ni filtre ni graphique (les communes d'un département tiennent)
+MAX_CATEGORIES = 1000
+
+
 def nominal_fields(table: TableProfile, roles: dict[str, Role], max_categories: int = 12) -> list[str]:
     """Champs utilisables comme filtre ou catégorie de graphique."""
     return [c.name for c in table.columns
             if roles.get(c.name) is Role.NOMINAL and 1 < c.distinct <= max_categories]
 
 
-def filter_candidates(table: TableProfile, roles: dict[str, Role], max_categories: int = 12) -> list[str]:
-    """Champs filtrables : catégories (liste à cocher) et champs numériques (curseur)."""
-    nominal = nominal_fields(table, roles, max_categories)
+def filter_candidates(table: TableProfile, roles: dict[str, Role]) -> list[str]:
+    """Champs filtrables : catégories (liste à cocher), champs numériques (curseur), puis les longues listes
+    (communes, codes...), proposées en dernier : on y cherche une valeur."""
+    short = nominal_fields(table, roles)
     numeric = [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES and c.distinct > 1]
-    return [*nominal, *numeric]
+    long = [c.name for c in table.columns if c.name not in short
+            and roles.get(c.name) in (Role.NOMINAL, Role.NAME, Role.CODE)
+            and 1 < c.distinct <= MAX_CATEGORIES]
+    return [*short, *numeric, *long]
 
 
-def chart_categories(table: TableProfile, roles: dict[str, Role], max_categories: int = 200) -> list[str]:
+def chart_categories(table: TableProfile, roles: dict[str, Role],
+                     max_categories: int = MAX_CATEGORIES) -> list[str]:
     """Champs utilisables comme catégories ou classes d'un graphique (classes d'âge, régions...). Ceux qui
     ont peu de valeurs viennent d'abord ; au-delà, un graphique par entité reste possible (districts)."""
     found = [c for c in table.columns

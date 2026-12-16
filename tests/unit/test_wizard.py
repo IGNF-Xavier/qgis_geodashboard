@@ -158,7 +158,8 @@ def test_filter_candidates_include_categories_and_numbers_but_not_identifiers(ta
     roles = {**roles, "POP": Role.COUNT, "TAUX_CHOM": Role.RATE}
     candidates = wizard.filter_candidates(table, roles)
     assert "ZONE" in candidates and "POP" in candidates and "TAUX_CHOM" in candidates
-    assert "ID" not in candidates and "NOM" not in candidates
+    assert "ID" not in candidates
+    assert candidates[0] == "ZONE" and candidates[-1] == "NOM"            # les longues listes en dernier
 
 
 def test_several_filters_are_kept_in_the_dashboard_and_restored(table, roles):
@@ -247,3 +248,13 @@ def test_home_facts_and_table_notes_round_trip():
     assert saved.about_facts == "Territoire : 129 districts\nPériode : 2009-2024"
     assert saved.description.startswith("# Projet") and saved.about_title == "Présentation"
     assert saved.tables[0]["notes"] == ["Belstat 2025"] and saved.decor == []
+
+
+def test_a_thousand_names_stay_usable_as_filter_and_chart_category():
+    from types import SimpleNamespace
+
+    column = SimpleNamespace
+    table = column(columns=[column(name="COMMUNE", distinct=890), column(name="RUE", distinct=1500)])
+    roles = {"COMMUNE": Role.NAME, "RUE": Role.NAME}
+    assert wizard.filter_candidates(table, roles) == ["COMMUNE"]
+    assert wizard.chart_categories(table, roles) == ["COMMUNE"]

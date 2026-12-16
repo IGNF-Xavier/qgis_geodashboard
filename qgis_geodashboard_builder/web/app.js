@@ -12,6 +12,9 @@
   var NULL_KEY = "\u0000vide";
   var MAX_TABLE_ROWS = 100;
   var MAX_BARS = 15;
+  var MAX_GROUPS = 60;          // barres groupées ou empilées : au-delà, illisible
+  var SEARCH_FROM = 12;         // liste de filtre plus longue : un champ de recherche
+  function fold(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   // espace de noms (un identifiant, pas une adresse consultée), écrit sans URL littérale
   var SVG_NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
 
@@ -1429,7 +1432,7 @@
     spread.span = (spread.high - spread.low) || max;
     spread.zero = spread.low < 0 ? 80 * -spread.low / spread.span : 0;
     if (many) target.appendChild(swatchLegend(data.series, PALETTE));
-    var limit = kind === "bar" ? MAX_BARS : data.categories.length;
+    var limit = kind === "bar" ? MAX_BARS : MAX_GROUPS;
     data.categories.slice(0, limit).forEach(function (c, k) {
       var row = data.values[k];
       if (kind === "grouped") {
@@ -2087,6 +2090,16 @@
         if (b === NULL_KEY) return -1;
         return numeric ? Number(a) - Number(b) : a.localeCompare(b, D.locale || "fr-FR");
       });
+      if (keys.length > SEARCH_FROM) {                  // longue liste (communes...) : on cherche dedans
+        var search = document.createElement("input");
+        search.type = "search"; search.placeholder = "Rechercher…";
+        search.setAttribute("aria-label", "Rechercher : " + f.label);
+        search.addEventListener("input", function () {
+          var wanted = fold(search.value);
+          f.items.forEach(function (item) { item.box.parentNode.hidden = fold(item.key).indexOf(wanted) < 0; });
+        });
+        panel.appendChild(search);
+      }
       keys.forEach(function (key) {
         var label = document.createElement("label");
         var box = document.createElement("input");
@@ -2100,7 +2113,12 @@
         f.items.push({ key: key, box: box, count: count });
         panel.appendChild(label);
       });
-      f.reset = function () { f.chosen = {}; f.items.forEach(function (item) { item.box.checked = false; }); };
+      f.reset = function () {
+        f.chosen = {};
+        f.items.forEach(function (item) { item.box.checked = false; item.box.parentNode.hidden = false; });
+        var typed = panel.querySelector("input[type=search]");
+        if (typed) typed.value = "";
+      };
     }
     (holder || filterBar).appendChild(f.box);
     return f;
