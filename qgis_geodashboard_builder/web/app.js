@@ -148,7 +148,7 @@
   function radiusOf(B, i) {
     var v = B.values[i];
     if (!valid(v) || v <= 0 || !B.maxValue) return 0;
-    return Math.max(2, B.maxRadius * Math.sqrt(v / B.maxValue));
+    return Math.max(2, B.maxRadius * Math.pow(v / B.maxValue, B.exponent || 0.5));
   }
   // ---- symboles posés sur les entités : cercles colorés, camemberts, barres, points ----
   var OVERLAYS = ["colored_symbols", "pie", "bars", "stacked", "text", "dots"];
@@ -553,6 +553,55 @@
       tile.style.gridRow = (f[1] + 1) + " / span " + f[3];
       tile.style.setProperty("--h", f[3]);
       tile.style.order = f[1] * grid.columns + f[0];
+    });
+  }
+
+  // Sous un filtre, un graphique ou un tableau peut avoir bien moins à montrer : sa tuile rétrécit à la
+  // hauteur de son contenu et ce qui est dessous remonte. Sans filtre, la disposition voulue revient.
+  var MIN_FIT_ROWS = 2;
+  function contentRows(tile) {
+    var body = tile.querySelector(".tile-body");
+    if (!body || !body.lastElementChild) return null;
+    var top = body.getBoundingClientRect().top - body.scrollTop, bottom = 0;
+    Array.prototype.forEach.call(body.children, function (child) {
+      bottom = Math.max(bottom, child.getBoundingClientRect().bottom - top);
+    });
+    var around = tile.offsetHeight - body.clientHeight;           // titre, source, marges
+    return Math.max(MIN_FIT_ROWS, Math.ceil((bottom + around + grid.gap) / (grid.row + grid.gap)));
+  }
+  function fitTiles(filtered) {
+    var frames = (current && current.frames) || {};
+    var items = Object.keys(frames).map(function (id) {
+      var tile = tileOf(id), f = frames[id];
+      return tile && !tile.hidden ? { id: id, tile: tile, x: f[0], y: f[1], w: f[2], h: f[3] } : null;
+    }).filter(Boolean);
+    placeTiles();
+    var grouped = items.some(function (t) { return t.tile.classList.contains("group-tile"); });
+    if (!filtered || grouped || window.matchMedia("(max-width: 760px)").matches) return;
+    var shrinking = chartTiles.concat(tableTiles).map(function (s) { return s.tile; });
+    var main = document.getElementById("table-box");
+    if (main) shrinking.push(main);
+    items.forEach(function (t) {
+      var need = shrinking.indexOf(t.tile) >= 0 && !t.tile.classList.contains("expanded") ?
+        contentRows(t.tile) : null;
+      t.fit = need === null ? t.h : Math.min(t.h, need);
+    });
+    items.forEach(function (t) {              // côte à côte et de même hauteur : ils le restent
+      t.newH = Math.max.apply(null, items.filter(function (o) { return o.y === t.y && o.h === t.h; })
+        .map(function (o) { return o.fit; }));
+    });
+    items.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    items.forEach(function (t) {
+      var above = items.filter(function (o) {
+        return o !== t && o.y + o.h <= t.y && o.x < t.x + t.w && t.x < o.x + o.w;
+      });
+      t.newY = t.y;
+      if (above.length) {
+        var gap = t.y - Math.max.apply(null, above.map(function (o) { return o.y + o.h; }));
+        t.newY = gap + Math.max.apply(null, above.map(function (o) { return o.newY + o.newH; }));
+      }
+      t.tile.style.gridRow = (t.newY + 1) + " / span " + t.newH;
+      t.tile.style.setProperty("--h", t.newH);
     });
   }
 
@@ -1177,22 +1226,23 @@
   function chartTitle(o) {
     if (o.title) return o.title;
     var kind = o.kind || "bar";
-    if (kind === "bar") return (indicators[o.indicator] || {}).label + " par " + o.category;
+    function L(name) { return name ? labelOf(o.dataset, name) : name; }
+    if (kind === "bar") return (indicators[o.indicator] || {}).label + " par " + L(o.category);
     if (kind === "pyramid") return "Pyramide";
     if (kind === "fields") return "Répartition";
     if (kind === "ternary") return o.series.map(function (s) { return s.label; }).join(" / ");
-    if (kind === "sankey" || kind === "matrix") return "Flux de " + o.origin + " vers " + o.destination;
-    if (kind === "lorenz") return "Concentration de " + o.x;
-    if (kind === "rank") return "Rang-taille de " + o.x;
+    if (kind === "sankey" || kind === "matrix") return "Flux de " + L(o.origin) + " vers " + L(o.destination);
+    if (kind === "lorenz") return "Concentration de " + L(o.x);
+    if (kind === "rank") return "Rang-taille de " + L(o.x);
     if (kind === "histogram" || kind === "box") {
-      var what = o.denominator ? o.x + " / " + o.denominator : o.x;
+      var what = o.denominator ? L(o.x) + " / " + L(o.denominator) : L(o.x);
       if (kind === "histogram") return "Distribution de " + what;
-      return "Dispersion de " + what + (o.category ? " par " + o.category : "");
+      return "Dispersion de " + what + (o.category ? " par " + L(o.category) : "");
     }
-    if (kind === "scatter") return o.y + " selon " + o.x;
+    if (kind === "scatter") return L(o.y) + " selon " + L(o.x);
     if (kind === "time") return (indicators[o.indicator] || {}).label + " par " +
       ({ year: "année", month: "mois", day: "jour" }[o.period || "year"]);
-    return "Répartition par " + o.category;
+    return "Répartition par " + L(o.category);
   }
 
   function swatchLegend(names, colors) {
@@ -1662,8 +1712,10 @@
   function refresh() {
     var rows = rowsInScope();
     refreshCards(rows);
+    placeTiles();                       // les graphiques se dessinent dans leur cadre d'origine
     refreshChart(rows);
     refreshTable(rows);
+    fitTiles(rows.length < N);
     var status = number.format(rows.length) + " / " + number.format(N) + " entités";
     document.getElementById("status").textContent =
       selected >= 0 && current && current.id === selectedPage ? "1 entité sélectionnée sur " + number.format(N) : status;
@@ -1677,6 +1729,37 @@
     if (!M) { show("legend-box", false); return; }
     fillLegend(document.getElementById("legend"), M);
   }
+  function roundValue(v) {               // 1, 2, 2,5 ou 5 fois une puissance de dix, au plus près
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    return [1, 2, 2.5, 5, 10].reduce(function (best, m) {
+      return Math.abs(m * p - v) < Math.abs(best - v) ? m * p : best;
+    }, p);
+  }
+  // cercles emboîtés, posés sur la même base, à l'échelle de ceux de la carte
+  function circleLegend(box, max, maxRadius, exponent, color, minRadius) {
+    if (!max || max <= 0) return;
+    function radius(v) { return Math.max(minRadius || 2, maxRadius * Math.pow(v / max, exponent)); }
+    var p = Math.pow(10, Math.floor(Math.log10(max)) - 1);
+    var values = [Math.floor(max / p) * p];
+    [0.5, 0.25, 0.1, 0.025].forEach(function (share) {
+      var v = roundValue(max * share), last = values[values.length - 1];
+      if (v < last && 2 * (radius(last) - radius(v)) >= 11) values.push(v);   // place pour l'étiquette
+    });
+    var R = radius(values[0]), width = 2 * R + 70, height = 2 * R + 14, base = height - 2;
+    var svg = svgEl("svg", { "class": "circles", width: width, height: height,
+                             viewBox: "0 0 " + width + " " + height, "font-family": "sans-serif", "font-size": 11 });
+    values.forEach(function (v) {
+      var r = radius(v), top = base - 2 * r;
+      svg.appendChild(svgEl("circle", { cx: R + 1, cy: base - r, r: r, fill: color, stroke: "#fff",
+                                        "stroke-width": 1.2 }));
+      svg.appendChild(svgEl("line", { x1: R + 1, x2: 2 * R + 8, y1: top, y2: top, stroke: "#555",
+                                      "stroke-width": 0.6 }));
+      var text = svgEl("text", { x: 2 * R + 11, y: top + 4, fill: "#222" });
+      text.textContent = legendNumber(v);
+      svg.appendChild(text);
+    });
+    box.appendChild(svg);
+  }
   function fillLegend(box, M) {
     box.textContent = "";
     function key(color, text) {
@@ -1688,7 +1771,9 @@
     }
     box.appendChild(el("div", M.label));
     if (M.template === "colored_symbols") {
-      box.appendChild(el("div", "Surface : " + M.sizeLabel + " (maximum : " + legendNumber(M.maxValue) + ")"));
+      box.appendChild(el("div", (M.exponent > 0.5 ? "Taille (compensation de Flannery) : " : "Surface : ") + M.sizeLabel +
+                         " (maximum : " + legendNumber(M.maxValue) + ")"));
+      circleLegend(box, M.maxValue, M.maxRadius, M.exponent || 0.5, "#8a9099");
       box.appendChild(el("div", "Couleur : " + M.colorLabel));
       M.ranges.forEach(function (r, k) {
         key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
@@ -1701,6 +1786,7 @@
         (M.template === "pie" ? "Surface" : "Hauteur") + " proportionnelle au total (maximum : " +
         legendNumber(M.maxTotal) + ")";
       if (note) box.appendChild(el("div", note));
+      if (M.template === "pie" && !M.fixed) circleLegend(box, M.maxTotal, M.radius, 0.5, "#8a9099", 4);
     } else if (M.template === "dots") {
       key(M.color, "1 point = " + legendNumber(M.dotValue));
       box.appendChild(el("div", "Points placés au hasard dans chaque entité", "warn"));
@@ -1737,7 +1823,9 @@
       }).length;
       if (unmatched) key(M.noData, "Sans donnée (" + number.format(unmatched) + ")");
     } else {
-      box.appendChild(el("div", "Surface proportionnelle à la valeur (maximum : " + legendNumber(M.maxValue) + ")"));
+      box.appendChild(el("div", (M.exponent > 0.5 ? "Tailles compensées (Flannery)" : "Surface proportionnelle à la valeur") +
+                         " (maximum : " + legendNumber(M.maxValue) + ")"));
+      circleLegend(box, M.maxValue, M.maxRadius, M.exponent || 0.5, M.colors[0]);
     }
   }
 
@@ -2149,14 +2237,40 @@
         parts.push(new XMLSerializer().serializeToString(shape));
       }
     });
-    var keys = view.tile.querySelectorAll(".legend .key"), y = 44, legend = [];
-    keys.forEach(function (key) {
-      legend.push('<rect x="' + (size.x + 16) + '" y="' + (y - 11) + '" width="14" height="14" fill="' +
-                  xml(key.querySelector("i").style.backgroundColor) + '"/><text x="' + (size.x + 36) + '" y="' + y +
-                  '">' + xml(key.querySelector("span").textContent) + "</text>");
-      y += 20;
+    var B = view.block, y = 44, legend = [];
+    function write(x, text) {                     // lignes d'environ 38 caractères
+      var line = "";
+      text.split(" ").concat([null]).forEach(function (word) {
+        if (line && (word === null || (line + " " + word).length > 38)) {
+          legend.push('<text x="' + x + '" y="' + y + '">' + xml(line) + "</text>");
+          y += 18;
+          line = "";
+        }
+        if (word !== null) line = line ? line + " " + word : word;
+      });
+    }
+    // toute la légende de la page, sauf son titre : pastilles et notes
+    var box = view.tile.querySelector(".legend-content, #legend");
+    Array.prototype.forEach.call(box ? box.children : [], function (entry) {
+      if (entry.textContent === B.label) return;
+      if (entry.classList.contains("circles")) {
+        var copy = entry.cloneNode(true);
+        copy.setAttribute("x", size.x + 16);
+        copy.setAttribute("y", y - 8);
+        legend.push(new XMLSerializer().serializeToString(copy));
+        y += Number(entry.getAttribute("height")) + 6;
+        return;
+      }
+      if (entry.classList.contains("key")) {
+        legend.push('<rect x="' + (size.x + 16) + '" y="' + (y - 11) + '" width="14" height="14" fill="' +
+                    xml(entry.querySelector("i").style.backgroundColor) + '"/>');
+        write(size.x + 36, entry.textContent);
+        y += 2;
+      } else if (B.template !== "bivariate" && entry.textContent) {
+        write(size.x + 16, entry.textContent);
+        y += 2;
+      }
     });
-    var B = view.block;
     if (B.template === "bivariate") {
       [2, 1, 0].forEach(function (row, r) {
         [0, 1, 2].forEach(function (col) {
@@ -2168,13 +2282,13 @@
                   (size.x + 16) + '" y="' + (y + 82) + '">' + xml(B.xLabel) + " →</text>");
       y += 90;
     }
-    var width = size.x + (keys.length || B.template === "bivariate" ? 260 : 0), height = Math.max(size.y + 34, y);
+    var width = size.x + (legend.length ? 260 : 0), height = Math.max(size.y + 34, y);
     return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="' + SVG_NS + '" width="' + width +
       '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '" font-family="sans-serif" font-size="12">' +
       '<rect width="100%" height="100%" fill="#fff"/><text x="0" y="18" font-size="15" font-weight="bold">' +
       xml(view.tile.querySelector("h2").textContent) + "</text>" +
       '<svg x="0" y="30" width="' + size.x + '" height="' + size.y + '" overflow="hidden">' + parts.join("") +
-      "</svg>" + legend.join("") + "</svg>";
+      '</svg><g class="legend">' + legend.join("") + "</g></svg>";
   }
   function downloadSvg(view) {
     var blob = new Blob([mapSvg(view)], { type: "image/svg+xml;charset=utf-8" });

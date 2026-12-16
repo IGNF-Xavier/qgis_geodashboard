@@ -21,7 +21,7 @@ from ..core.maps import MAIN_MAP, extra_maps, is_category
 from ..core.model import Dashboard, Indicator
 from ..core.style import LayerStyle
 from ..core.templates import build_pages, required_fields
-from ..core.thematic import THEMATIC_TEMPLATES
+from ..core.thematic import FLANNERY_EXPONENT, THEMATIC_TEMPLATES
 from . import thematic
 
 ENGINE_VERSION = 1
@@ -262,6 +262,7 @@ def map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
     else:
         present = [v for v in values if v is not None and v > 0]
         block.update(maxValue=max(present) if present else 0, maxRadius=PROPORTIONAL_MAX_RADIUS,
+                     exponent=FLANNERY_EXPONENT if spec.flannery else 0.5,
                      colors=palettes.colors("sequential", 1))
     block["noData"] = palettes.NO_DATA
     return block

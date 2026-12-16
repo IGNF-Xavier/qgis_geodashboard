@@ -23,10 +23,11 @@ ici de bout en bout.
 
 ![Le dashboard obtenu : onglet Population](assets/img/t2-dashboard-p1.png)
 
-## 1. Copier le jeu d'exemple
+## 1. Essayer en un clic, ou copier le jeu d'exemple
 
-Menu **Extensions > GeoDashboard Builder > Copier le jeu d'exemple (données fictives)…**, choisissez un dossier
-(par exemple `Documents`). Un dossier `exemple_geodashboard` est créé avec :
+Sur l'accueil, **Essayer : statistiques fictives** charge les données et propose le dashboard. Pour suivre le
+circuit pas à pas : **Gérer les profils… > Jeu d'exemple complet…**, choisissez un dossier (par exemple
+`Documents`). Un dossier `exemple_geodashboard` est créé avec :
 
 ```text
 exemple_geodashboard/
@@ -55,17 +56,16 @@ Créez un dossier **vide** (par exemple `sortie_freedonie`) et copiez-y `curatio
 `curation_libelles.csv` du jeu d'exemple. À chaque proposition, l'extension y cherche ces deux fichiers et les
 applique.
 
-> Pour ne pas copier les fichiers chaque fois, déposez-les une fois pour toutes dans le dossier des profils
-> avec **Déposer des fichiers de profil, curation ou traductions…** (voir le [chapitre 7](#decrire-ses-donnees)).
-> La curation du dossier de sortie reste prioritaire.
+> Pour ne pas copier les fichiers chaque fois, importez-les une fois pour toutes dans un profil
+> (**Gérer les profils… > Importer…**) et choisissez ce profil au moment de proposer. La curation du dossier de
+> sortie reste prioritaire.
 
 ## 4. Lancer la proposition
 
-Menu **Extensions > GeoDashboard Builder > Proposer un dashboard à partir de couches statistiques…** puis le
-dossier de sortie. L'extension :
+Accueil > **À partir de couches statistiques** : cochez les couches, indiquez le dossier de sortie, puis
+**Proposer un dashboard**. L'extension :
 
-1. reconnaît les couches décrites par un profil (sélectionnées dans le panneau Couches, sinon toutes celles du
-   projet) ;
+1. reconnaît les couches décrites par un profil (vous cochez celles à utiliser) ;
 2. les **normalise** : une ligne par statistique, avec libellé, valeur, pourcentage, année et source ;
 3. applique la **curation** et les **traductions** ;
 4. construit un dashboard complet et ouvre l'éditeur dessus.
@@ -153,7 +153,7 @@ Agriculture;Agriculture
 
 1. Ouvrez le fichier dans un tableur (séparateur « ; », encodage UTF-8).
 2. Remplissez la colonne « Traduction ». Une ligne laissée vide garde le texte d'origine.
-3. Relancez **Proposer un dashboard…** sur le même dossier : les lignes renseignées sont appliquées, et celles que
+3. Relancez **Proposer un dashboard** sur le même dossier : les lignes renseignées sont appliquées, et celles que
    vous aviez déjà saisies sont conservées.
 
 Dans le jeu d'exemple, le fichier est déjà rempli : essayez d'en vider une ligne, relancez, et le libellé
@@ -163,16 +163,18 @@ reprend son texte d'origine.
 
 Le jeu d'exemple marche parce que le profil `example-statistics` décrit ses champs. Pour vos propres tables :
 
-1. Menu **Copier le profil d'exemple…** : enregistre `mon-modele.json`.
+Le plus simple : **Gérer les profils… > Nouvelles règles de lecture…**, choisissez une de vos couches et la forme
+de ses colonnes ; le formulaire indique combien de statistiques sont reconnues. Pour un réglage fin :
+
+1. **Gérer les profils… > Exemple de règles de lecture…** : enregistre `mon-modele.json`.
 2. Ouvrez-le et adaptez au moins :
-   - `id` : un identifiant nouveau (sinon le fichier **surcharge** le profil livré, clé par clé) ;
+   - `id` : un identifiant nouveau (sinon le fichier **surcharge** les règles livrées, clé par clé) ;
    - `slotPrefix` et `slotSuffixes` (ou `fieldPattern`) : les noms de vos champs de statistiques ;
    - `nameFields`, `identifierFields` : le champ du nom de l'entité et celui de l'identifiant ;
    - `missingNumbers` : les codes qui signifient « pas de valeur » (`-999999`, `-9999`…).
-3. Déposez-le : **Déposer des fichiers de profil, curation ou traductions…**. Le fichier est reconnu à son
-   contenu, validé, copié dans `<profil QGIS>/geodashboard/profiles/` et pris en compte **sans redémarrer QGIS**.
-4. Ajoutez votre couche au projet : si le profil la reconnaît, elle apparaît dans « Proposer… » ; sinon,
-   revoyez les noms de champs du profil (tableau ci-dessous).
+3. **Importer…** : le fichier est reconnu à son contenu, validé et pris en compte **sans redémarrer QGIS**.
+4. Ajoutez votre couche au projet : reconnue, elle peut être cochée dans « À partir de couches statistiques » ;
+   sinon, revoyez les noms de champs (tableau ci-dessous).
 
 Le profil est choisi automatiquement : pour chaque couche, celui qui la reconnaît le mieux (1,0 = reconnaissance
 complète, 0,8 = colonnes, 0,6 = partielle).
@@ -189,6 +191,6 @@ complète, 0,8 = colonnes, 0,6 = partielle).
 ## 8. Garder son travail
 
 Après la proposition, un **dossier de travail** (`travail/`) est écrit dans le dossier de sortie : le dashboard et
-ses tables. Rouvrez-le plus tard par **Ouvrir un dashboard…** (section 1 de l'éditeur), vos réglages sont
+ses tables. Rouvrez-le plus tard par **Ouvrir un dossier de travail…** (accueil), vos réglages sont
 conservés. Pour partager le mode de fabrication plutôt que le résultat, **donnez à vos collègues les trois
-fichiers** (profil, curation, traductions) : ils les déposent par le menu et obtiennent le même dashboard.
+fichiers** (profil, curation, traductions) : ou le profil exporté (**Exporter pour partager…**) : ils l'importent et obtiennent le même dashboard.

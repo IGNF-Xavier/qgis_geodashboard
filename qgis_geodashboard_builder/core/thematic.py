@@ -29,6 +29,10 @@ MAX_PARTS = 8
 MAX_DOTS = 20000
 TARGET_DOTS = 2000
 MAX_RADIUS = 28
+# compensation de Flannery : le rayon croît un peu plus vite que la racine carrée, car l'œil
+# sous-estime la surface des grands cercles
+FLANNERY_EXPONENT = 0.5716
+CIRCLE_TEMPLATES = ("proportional_symbols", "colored_symbols")
 PIE_RADIUS, FIXED_RADIUS = 24, 12
 BAR_WIDTH, BAR_HEIGHT = 6, 40
 STACK_WIDTH = 12

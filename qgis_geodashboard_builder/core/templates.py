@@ -8,8 +8,8 @@ from .charts import MAX_CHARTS, chart_fields, check_options
 from .maps import extra_maps
 from .model import Component, Dashboard, Indicator, Interaction, MapSpec, Page, Source
 
-MAX_INDICATORS = 30
-MAX_CARDS = 24
+MAX_INDICATORS = 200       # un dashboard à onglets (proposition) en compte plusieurs dizaines
+MAX_CARDS = 120            # sur l'ensemble des onglets
 MAX_FILTERS = 5
 
 

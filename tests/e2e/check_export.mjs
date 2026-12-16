@@ -94,7 +94,8 @@ try {
     const svg = await evaluate("window.geodashboardMapSvg()");
     const parsed = await evaluate(`(() => { const d = new DOMParser().parseFromString(${JSON.stringify(svg)}, "image/svg+xml");
       return !d.querySelector("parsererror") && d.querySelectorAll("path, circle").length; })()`);
-    check("carte en SVG (entités et légende)", parsed > 0 && svg.includes("<rect x="), `${parsed} formes`);
+    const legend = /<g class="legend">.*<text /.test(svg);
+    check("carte en SVG (entités et légende)", parsed > 0 && legend, `${parsed} formes`);
     // graphiques : image SVG, agrandissement qui redessine à la nouvelle taille
     const startTab = await evaluate("[...document.querySelectorAll('[role=tab]')].findIndex((b) => b.getAttribute('aria-selected') === 'true')");
     const tabsCount = await evaluate("document.querySelectorAll('[role=tab]').length");

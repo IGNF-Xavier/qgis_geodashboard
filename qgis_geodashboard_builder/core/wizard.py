@@ -9,7 +9,7 @@ from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Ro
 from .profiler import TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
 from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
-from .thematic import SERIES_TEMPLATES, SIZE_COLOR, THEMATIC_TEMPLATES
+from .thematic import CIRCLE_TEMPLATES, SERIES_TEMPLATES, SIZE_COLOR, THEMATIC_TEMPLATES
 
 NUMERIC_ROLES = (Role.COUNT, Role.MEASURE, Role.RATE)
 MAX_CARD_FIELDS = 2
@@ -36,6 +36,7 @@ class MapChoice:
     series_colors: list[str] | None = None
     symbol_size: float | None = None
     from_layer: bool = False
+    flannery: bool = False
 
 
 ABOUT_TITLE = "Accueil"
@@ -128,13 +129,14 @@ def restore(dashboard: Dashboard) -> Saved:
                                spec.color_denominator, list(spec.series) if spec.series else None,
                                spec.dot_value, spec.fixed_size,
                                list(spec.series_colors) if spec.series_colors else None,
-                               spec.symbol_size, spec.from_layer)
+                               spec.symbol_size, spec.from_layer, spec.flannery)
     options = {c.type: c.options for c in dashboard.components
                if c.type != "filter" and (c.type != "table" or c.id == "table")}
     options["filter"] = next((c.options for c in dashboard.components if c.id == "filter"), {})
     layout = "tabs" if any(p.id in ("map", "analysis") for p in dashboard.pages) else "single"
     titles = {p.id: p.title for p in dashboard.pages if p.title != DEFAULT_PAGE_TITLES.get(p.id)}
     source = dashboard.sources[0] if dashboard.sources else None
+    names = _renumbered(dashboard)
     return Saved(
         dashboard.title, source.layer_name if source else "", choice,
         _filter_fields(options.get("filter", {})), options.get("chart", {}).get("category"),
@@ -148,14 +150,15 @@ def restore(dashboard: Dashboard) -> Saved:
         [{"id": t.id, "name": t.layer_name, "join_field": t.join_field, "join_to": t.join_to,
           "notes": list(t.notes)}
          for t in dashboard.sources[1:]],
-        {p.id: dict(p.frames) for p in dashboard.pages if p.frames},
+        {p.id: {names.get(c, c): f for c, f in p.frames.items()} for p in dashboard.pages if p.frames},
         [{"id": c.id, "type": c.type, "options": dict(c.options),
           "page": next((p.id for p in dashboard.pages if c.id in p.components), None)}
          for c in dashboard.components
          if c.type in DECOR_TYPES and c.id not in (ABOUT_TEXT, ABOUT_FACTS, "filter", "table", "map")],
         next((c.options.get("text", "") for c in dashboard.components if c.id == ABOUT_TEXT), ""),
-        [{"id": p.id, "title": p.title, "components": list(p.components)} for p in dashboard.pages],
-        [c.id for c in dashboard.components if c.id != "filter"
+        [{"id": p.id, "title": p.title, "components": [names.get(c, c) for c in p.components]}
+         for p in dashboard.pages],
+        [names.get(c.id, c.id) for c in dashboard.components if c.id != "filter"
          and not any(c.id in p.components for p in dashboard.pages)],
         dict(dashboard.metadata.get("print") or {}),
         table_fields=list(options.get("table", {}).get("fields", [])),
@@ -164,6 +167,20 @@ def restore(dashboard: Dashboard) -> Saved:
                           if c.id == ABOUT_FACTS), ""),
         labels={f.name: f.label for f in dashboard.fields if f.label},
     )
+
+
+def _renumbered(dashboard: Dashboard) -> dict[str, str]:
+    """Identifiant enregistré → celui que `build_dashboard` redonnera aux cartes et aux graphiques.
+
+    Un dashboard proposé les nomme autrement (par onglet) : sans cette correspondance, les onglets et la
+    disposition désigneraient d'autres éléments après la reprise."""
+    known = {i.id for i in dashboard.indicators}
+    cards = [c.id for c in dashboard.components
+             if c.type == "indicator" and c.options.get("indicator") in known]
+    charts = [c.id for c in dashboard.components if c.type == "chart"]
+    names = {cid: f"indicator-{n}" for n, cid in enumerate(cards, start=1)}
+    names.update({cid: "chart" if n == 1 else f"chart-{n}" for n, cid in enumerate(charts, start=1)})
+    return names
 
 
 def _filter_fields(options: dict) -> list[str]:
@@ -204,10 +221,12 @@ def filter_candidates(table: TableProfile, roles: dict[str, Role], max_categorie
     return [*nominal, *numeric]
 
 
-def chart_categories(table: TableProfile, roles: dict[str, Role], max_categories: int = 30) -> list[str]:
-    """Champs utilisables comme catégories ou classes d'un graphique (classes d'âge, régions...)."""
-    return [c.name for c in table.columns
-            if roles.get(c.name) not in NUMERIC_ROLES and 1 < c.distinct <= max_categories]
+def chart_categories(table: TableProfile, roles: dict[str, Role], max_categories: int = 200) -> list[str]:
+    """Champs utilisables comme catégories ou classes d'un graphique (classes d'âge, régions...). Ceux qui
+    ont peu de valeurs viennent d'abord ; au-delà, un graphique par entité reste possible (districts)."""
+    found = [c for c in table.columns
+             if roles.get(c.name) not in NUMERIC_ROLES and 1 < c.distinct <= max_categories]
+    return [c.name for c in sorted(found, key=lambda c: c.distinct > 30)]
 
 
 def temporal_fields(table: TableProfile, roles: dict[str, Role]) -> list[str]:
@@ -284,6 +303,9 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
             spec.field = variable
         if choice.template != "choropleth":
             spec.classification = spec.classes = spec.thresholds = None
+
+    if spec is not None and spec.template in CIRCLE_TEMPLATES:
+        spec.flannery = choice.flannery
 
     label = next((c.name for c in table.columns if roles.get(c.name) is Role.NAME), None)
     table_fields = [f for f in (label, variable, denominator) if f]

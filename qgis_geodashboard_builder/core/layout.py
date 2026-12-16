@@ -16,7 +16,7 @@ COLUMNS = 12
 ROW = 40                     # hauteur d'une ligne (px dans la page HTML)
 GAP = 10                     # espace entre tuiles (px)
 PAGE_WIDTH = 1200            # largeur de référence de l'éditeur
-MAX_ROWS = 200
+MAX_ROWS = 1200           # une page longue reste permise (jusqu'à 60 graphiques empilés)
 MAX_HEIGHT = 40
 PLACEABLE = ("map", "indicator", "chart", "table", "sources", "text", "image", "filter", "group")
 

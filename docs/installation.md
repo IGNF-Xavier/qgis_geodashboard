@@ -17,8 +17,8 @@ title: Installation
 3. Si le plugin n'apparaît pas : dans les paramètres du gestionnaire d'extensions, cochez
    « Afficher aussi les extensions expérimentales ».
 
-Le menu **Extensions > GeoDashboard Builder** contient l'éditeur, l'aide et les entrées consacrées aux couches
-statistiques (normaliser, proposer un dashboard, déposer des fichiers de profil, jeu d'exemple).
+L'unique entrée **Extensions > GeoDashboard Builder** ouvre la fenêtre : son accueil réunit tous les parcours
+(créer, reprendre, profils, essais sur données fictives).
 
 ## Depuis le code
 

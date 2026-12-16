@@ -1,4 +1,14 @@
-# Profils de modèles de données
+# Profils
+
+Un **profil** réunit sous un nom ce qu'on réutilise d'un dashboard à l'autre : règles de lecture de tables
+statistiques, curation, traductions et présentation. Tous les éléments sont facultatifs. On les gère depuis
+l'accueil (**Gérer les profils…**) : importer des fichiers ou un ZIP, exporter pour partager, dupliquer,
+supprimer, créer des règles de lecture à partir d'une couche. Pendant la construction, le bandeau permet de
+choisir un profil, de l'**Enregistrer** ou de l'**Enregistrer sous** un autre nom. Ils sont rangés dans
+`<profil QGIS>/geodashboard/profils/<nom>/` (`profil.json`, `lecture.json`, `curation.json`, `libelles.csv`,
+`presentation.geodashboard.json`).
+
+## Règles de lecture
 
 Un profil est un fichier JSON qui décrit comment lire un type de couche. Un profil d'exemple (champs fictifs) est livré
 (`qgis_geodashboard_builder/profiles/builtin/example-statistics.json`) : copiez-le comme point de départ. Rien n'est à recompiler ni à réinstaller : un fichier
@@ -35,7 +45,7 @@ Non couvert : une couche où chaque entité occupe plusieurs lignes (une ligne p
 | `missingNumbers`, `suggestedNumbers`, `alsoMissing`, `missingTexts` | valeurs manquantes (officielles, ambiguës, constatées, textes) |
 | `sources` | registre des sources : `prefix`, `id`, `citation` (séries `SRC_ID`, `SRC_2_ID`… et `SRC_TEXT`…) d'où viennent les citations |
 | `percentMax` | seuil de contrôle des pourcentages |
-| `maxFields` | champs par couche normalisée (5 à 58 : l'assistant en lit 60 au plus) |
+| `maxFields` | champs par couche normalisée (5 à 58 : l'éditeur en lit 60 au plus) |
 | `themes` | rangement des tables nationales : `separator`, `totalWords`, `dominantShare`, `minGroup`, `maxGroups`, `maxBars`, `pairs` (couples gauche/droite pour les pyramides : `left`, `right` expressions, `leftLabel`, `rightLabel`, `strip`) |
 
 ## Exemple : un modèle compact
@@ -60,7 +70,7 @@ La proposition automatique lit les libellés tels que la livraison les donne. La
 
 - **`curation_libelles.csv`**, le tableau à remplir. La proposition l'écrit elle-même : une ligne par texte
   rencontré (noms de champs, thèmes, libellés), colonne « Texte d'origine » et colonne « Traduction » vide.
-  Remplissez la traduction dans Excel ou dans QGIS (les libellés des champs d'une couche se saisissent aussi dans l'assistant, étape « Champs et nettoyage »), puis relancez la proposition : les lignes renseignées sont
+  Remplissez la traduction dans Excel ou dans QGIS (les libellés des champs d'une couche se saisissent aussi dans l'éditeur, section « Champs et nettoyage »), puis relancez la proposition : les lignes renseignées sont
   appliquées, les lignes vides gardent le texte d'origine, les traductions déjà saisies sont conservées.
 - **`curation.json`**, pour ce qui n'est pas une traduction :
 
@@ -81,7 +91,7 @@ La proposition automatique lit les libellés tels que la livraison les donne. La
 
 Les couches qui ne diffèrent que par l'année (2019, 2024…) sont fusionnées en graphiques à plusieurs séries.
 
-## Où mettre les fichiers
+## Fichiers communs à tous les profils
 
 Tous dans `<profil QGIS>/geodashboard/` :
 
@@ -91,24 +101,22 @@ Tous dans `<profil QGIS>/geodashboard/` :
 | `curation.json` | curation par défaut (le `curation.json` du dossier de sortie a la priorité) |
 | `curation_libelles.csv` | traductions des libellés (`Texte d'origine;Traduction`) |
 
-## Déposer ses fichiers sans toucher au dossier
+## Importer ses fichiers sans toucher au dossier
 
-Menu **GeoDashboard Builder** :
+**Gérer les profils…** :
 
-- **Copier le profil d'exemple…** : enregistre `mon-modele.json`, à adapter (`id`, noms de champs, codes manquants).
-- **Déposer des fichiers de profil, curation ou traductions…** : choisissez un ou plusieurs `.json` / `.csv`.
-  Chaque fichier est reconnu à son contenu (profil : clés `id`, `slotPrefix`, `fieldPattern`… ; curation : `tabs`,
-  `charts`, `cards`… ; traductions : CSV `Texte d'origine;Traduction`), validé, puis copié au bon endroit. Un fichier
-  illisible ou vide est refusé, une clé inconnue est signalée sans bloquer. Un fichier déjà présent est remplacé et
-  sa version précédente gardée en `.bak`. Les profils déposés sont pris en compte tout de suite, sans redémarrer
-  QGIS.
-- **Copier le jeu d'exemple (données fictives)…** : crée un dossier `exemple_geodashboard` avec 4 couches
-  fictives (pays imaginaire « Freedonie »), un profil, une curation, des traductions françaises et un `LISEZMOI.txt`.
-  C'est le moyen le plus rapide de voir tout le circuit, puis de remplacer chaque fichier par le vôtre.
-- **Ouvrir le dossier des profils et curations** : ouvre `<profil QGIS>/geodashboard/` dans l'explorateur.
+- **Nouvelles règles de lecture…** : un formulaire, à partir d'une couche du projet, sans écrire de JSON.
+- **Exemple de règles de lecture…** : enregistre `mon-modele.json`, à adapter (`id`, noms de champs, codes
+  manquants).
+- **Importer…** : un ou plusieurs `.json` / `.csv`, ou le ZIP d'un profil. Chaque fichier est reconnu à son
+  contenu (règles : `id`, `slotPrefix`, `fieldPattern`… ; curation : `tabs`, `charts`, `cards`… ;
+  traductions : CSV `Texte d'origine;Traduction`) et validé. Un fichier illisible est refusé, une clé inconnue
+  signalée sans bloquer. Aucun redémarrage de QGIS n'est nécessaire.
+- **Jeu d'exemple complet…** : crée un dossier `exemple_geodashboard` avec 4 couches fictives (pays imaginaire
+  « Freedonie »), des règles, une curation, des traductions françaises et un `LISEZMOI.txt`.
+- **Ouvrir le dossier** et **Dossier de modèles partagé…** : pour partager entre collègues.
 
-Les profils sont enregistrés comme adaptateurs ; pour garder un modèle confidentiel, ne le déposez que par ce
-menu : il n'est jamais dans le plugin.
+Les profils sont propres à votre poste : un modèle confidentiel n'entre jamais dans le plugin.
 
 Clés propres à la proposition : `sourceName` (nom de la source principale, onglet Accueil) et `deliveryNote`
 (première note de l'onglet Sources, par exemple une restriction de diffusion).

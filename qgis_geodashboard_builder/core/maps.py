@@ -60,6 +60,8 @@ def check_thematic(spec: Mapping) -> list[tuple[str, str]]:
     if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float))
                              or not MIN_SIZE <= size <= MAX_SIZE):
         problems.append(("symbolSize", f"nombre de {MIN_SIZE} à {MAX_SIZE} attendu"))
+    if not isinstance(spec.get("flannery", False), (bool, type(None))):
+        problems.append(("flannery", "vrai ou faux attendu"))
     value = spec.get("dotValue")
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
         problems.append(("dotValue", "nombre positif attendu"))

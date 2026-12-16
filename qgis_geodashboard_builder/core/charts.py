@@ -191,16 +191,22 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
     return problems
 
 
-def default_title(options: Mapping, indicator_label: str | None = None) -> str:
+def default_title(options: Mapping, indicator_label: str | None = None,
+                  names: Mapping[str, str] | None = None) -> str:
+    """Titre automatique ; `names` : libellés saisis, par nom de champ."""
+    def name(key: str):
+        value = options.get(key)
+        return (names or {}).get(value) or value
+
     kind = kind_of(options)
     if options.get("title"):
         return str(options["title"])
     if kind == "bar":
-        return f"{indicator_label or 'Valeur'} par {options.get('category')}"
+        return f"{indicator_label or 'Valeur'} par {name('category')}"
     if kind == "pyramid":
         return "Pyramide"
     if kind == "scatter":
-        return f"{options.get('y')} selon {options.get('x')}"
+        return f"{name('y')} selon {name('x')}"
     if kind == "time":
         return f"{indicator_label or 'Valeur'} par {PERIODS.get(options.get('period', 'year'), '').lower()}"
     if kind == "fields":
@@ -208,20 +214,20 @@ def default_title(options: Mapping, indicator_label: str | None = None) -> str:
     if kind == "ternary":
         return " / ".join(s.get("label", "") for s in _items(options.get("series"))) or "Triangle"
     if kind in FLOWS:
-        return f"Flux de {options.get('origin')} vers {options.get('destination')}"
+        return f"Flux de {name('origin')} vers {name('destination')}"
     if kind == "lorenz":
-        return f"Concentration de {options.get('x')}"
+        return f"Concentration de {name('x')}"
     if kind == "rank":
-        return f"Rang-taille de {options.get('x')}"
+        return f"Rang-taille de {name('x')}"
     if kind in DISTRIBUTIONS:
-        what = options.get("x")
+        what = name("x")
         if options.get("denominator"):
-            what = f"{what} / {options['denominator']}"
+            what = f"{what} / {name('denominator')}"
         if kind == "histogram":
             return f"Distribution de {what}"
-        by = f" par {options['category']}" if options.get("category") else ""
+        by = f" par {name('category')}" if options.get("category") else ""
         return f"Dispersion de {what}{by}"
-    return f"Répartition par {options.get('category')}"
+    return f"Répartition par {name('category')}"
 
 
 @dataclass

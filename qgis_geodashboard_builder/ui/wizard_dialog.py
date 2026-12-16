@@ -8,17 +8,21 @@ import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from qgis.core import QgsApplication, QgsProject, QgsSettings, QgsVectorLayer
-from qgis.PyQt.QtCore import Qt, QUrl
-from qgis.PyQt.QtGui import QDesktopServices, QKeySequence, QShortcut
+from qgis.core import QgsApplication, QgsProject, QgsProviderRegistry, QgsSettings, QgsVectorLayer
+from qgis.gui import QgsCollapsibleGroupBox
+from qgis.PyQt.QtCore import QSize, Qt, QTimer, QUrl
+from qgis.PyQt.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
@@ -33,6 +37,7 @@ from qgis.PyQt.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QSplitter,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -73,6 +78,7 @@ from ..core.profiler import Kind, profile_table
 from ..core.templates import DEFAULT_PAGE_TITLES, MAX_CARDS, MAX_FILTERS, required_fields
 from ..core.thematic import (
     CARTOGRAM_TEMPLATES,
+    CIRCLE_TEMPLATES,
     MAX_PARTS,
     SERIES_TEMPLATES,
     SIZE_COLOR,
@@ -80,7 +86,12 @@ from ..core.thematic import (
     THEMATIC_TEMPLATES,
     min_series,
 )
+from ..exporters.html_folder import is_previous_export
 from ..exporters.manifest import ExportError, extra_map_blocks, map_block, plan_export
+from ..profiles.actions import ProfileActions
+from ..profiles.install import export_example_set
+from ..profiles.normalise import pick_profile
+from ..profiles.store import StoreError
 from ..qgis_io import layer_metadata, project_store, workspace
 from ..qgis_io.exporter import ExportJob, ExportTask, classify_maps
 from ..qgis_io.geometry_export import GeometryExportError
@@ -96,8 +107,10 @@ from ..qgis_io.layer_reader import (
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
 from .catalogue_dialog import CatalogueDialog, user_catalogue_path
 from .help_panel import HelpPanel, handle_text, toggle_text
+from .home_page import HomePage, StatisticsPage
 from .layout_canvas import Content, LayoutCanvas, entity_of, path_of, shape_of
-from .library_dialog import LibraryDialog, library_folder
+from .library_folder import library_folder
+from .profiles_dialog import ProfilesDialog
 
 TITLE = "GeoDashboard Builder"
 MAX_FIELDS = 60
@@ -128,12 +141,28 @@ VERDICT_LABELS = {"recommended": "recommandé", "possible": "possible", "discour
                   "impossible": "impossible"}
 CLASSIFICATION_LABELS = {"quantile": "Quantiles", "equal_interval": "Intervalles égaux",
                          "jenks": "Seuils naturels (Jenks)", "manual": "Seuils saisis à la main"}
-SECTIONS = ("Données", "Champs et nettoyage", "Carte et dashboard", "Cartes d'indicateurs", "Graphiques",
-            "Mise en page", "Export")
+SECTIONS = ("Données", "Champs et nettoyage", "Carte", "Chiffres", "Graphiques", "Dashboard", "Export")
+CANVAS_SECTIONS = (2, 3, 4, 5)          # aperçu au centre, réglages à droite
+PANEL_WIDTH = 430
+THUMBS = Path(__file__).resolve().parent / "thumbs"
+PANEL_TITLES = ("Les données", "Les champs", "Réglages de la carte", "Réglages des chiffres",
+                "Réglages des graphiques", "Réglages du dashboard entier", "Export")
+# Deux niveaux bien distincts : le bandeau du projet de dashboard, et les zones de travail encadrées.
+LOOK = """
+QFrame#projectBar {{ background: palette(base); border: 1px solid palette(mid); border-radius: 6px; }}
+QFrame#workZone {{ border: 1px solid palette(mid); border-radius: 6px; }}
+QLabel#zoneTitle {{ background: palette(midlight); padding: 5px 8px; font-weight: bold; border: none; }}
+QLabel#projectCaption {{ color: palette(highlight); font-weight: bold; }}
+QPushButton, QToolButton, QComboBox, QLabel, QLineEdit, QCheckBox, QGroupBox, QListWidget, QTableWidget,
+QPlainTextEdit, QSpinBox, QDoubleSpinBox, QHeaderView {{ font-size: {size}pt; }}
+"""
+SHORT_LABELS = {"qgis": "Style QGIS", "qgis_diagram": "Diagrammes QGIS", "no_map": "Sans carte"}
 MAX_PREVIEW_DISTORTED = 500
 CHARTS = 4
 LAYOUT = 5
 EXPORT = 6
+HOME, STATISTICS, EDITOR = 0, 1, 2
+SIMPLE_EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "communes_exemple.gpkg"
 FAILURES = (ExportError, FileExistsError, ClassificationError, GeometryExportError, LayerError, OSError)
 
 
@@ -146,7 +175,7 @@ class WizardDialog(QDialog):
         super().__init__(parent)
         self.project = project or QgsProject.instance()
         self.setWindowTitle(TITLE)
-        self.resize(1040, 640)
+        self.resize(1320, 780)
         self.layer: QgsVectorLayer | None = None
         self.table = None
         self.roles: dict[str, Role] = {}
@@ -177,6 +206,14 @@ class WizardDialog(QDialog):
         self.pending_saved: wizard.Saved | None = None
         self.saved_dashboard: Dashboard | None = None
         self.saved_layer: QgsVectorLayer | None = None
+        self.profile_actions = ProfileActions()
+        self.then_show: int | None = None          # section à montrer après la reprise en cours
+        self.pending_export: str | None = None     # réexport demandé depuis l'accueil
+        self.pending_example = False
+        self.snapshot = ""                # dashboard tel que lu ou tel que le profil l'a posé
+        self.rendered = ""                # dashboard que montre l'aperçu
+        self.refreshing = False
+        self.propose_after_read = False    # parcours « à partir d'une couche » : montrer tout de suite
         self.map_notes: list[str] = []
         self.export_mode = "export"
         self.message_label: QLabel | None = None
@@ -185,18 +222,35 @@ class WizardDialog(QDialog):
         self.table_columns: list[str] | None = None   # colonnes du tableau, si reprises d'un dashboard
         self.opened_layers: dict[str, QgsVectorLayer] = {}   # dossier de travail ouvert : couche par source
 
-        root = QHBoxLayout(self)
+        outer = QHBoxLayout(self)
+        self.screens = QStackedWidget()
+        outer.addWidget(self.screens, 1)
+        self.home, self.statistics = HomePage(), StatisticsPage()
+        self.editor = QWidget()
+        self.screens.addWidget(self._scrolling(self.home))
+        self.screens.addWidget(self.statistics)
+        self.screens.addWidget(self.editor)
+        editor_layout = QVBoxLayout(self.editor)
+        editor_layout.setContentsMargins(0, 0, 0, 0)
+        editor_layout.addWidget(self._profile_bar())
+        root = QHBoxLayout()
+        editor_layout.addLayout(root, 1)
         self.sidebar = QListWidget()
-        self.sidebar.setFixedWidth(230)
+        self.sidebar.setFixedWidth(200)
         self.sidebar.setWordWrap(True)
         self.sidebar.setSpacing(2)
         for name in SECTIONS:
             self.sidebar.addItem(QListWidgetItem(name))
-        root.addWidget(self.sidebar)
+        left = QVBoxLayout()
+        left.addWidget(self._palette())
+        left.addWidget(self.sidebar, 1)
+        root.addLayout(left)
         body = QVBoxLayout()
         root.addLayout(body, 1)
         self.pages = QStackedWidget()
-        body.addWidget(self.pages, 1)
+        self.splitter = QSplitter()
+        self.splitter.setChildrenCollapsible(False)
+        body.addWidget(self.splitter, 1)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setVisible(False)
@@ -205,14 +259,36 @@ class WizardDialog(QDialog):
         for build in (self._page_data, self._page_fields, self._page_map, self._page_cards,
                       self._page_charts, self._page_layout, self._page_export):
             self.pages.addWidget(self._scrolling(build()))
+        for row in (*self.dashboard_rows, self.print_row):      # réglages du dashboard entier
+            self.dashboard_layout.addWidget(row)
+        self.dashboard_layout.addStretch(1)
+        self.canvas_box, _title = self._zone("Aperçu du dashboard — cliquez un élément pour le régler",
+                                             self.layout_canvas)
+        self.panel_box, self.panel_title = self._zone(PANEL_TITLES[0], self.pages)
+        for box in self.pages.findChildren(QComboBox):       # un libellé long ne doit pas élargir le panneau
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(12)
+        self.splitter.addWidget(self.canvas_box)
+        self.splitter.addWidget(self.panel_box)
+        points = max(self.sidebar.font().pointSizeF(), self.font().pointSizeF(), 9.0)
+        self.setStyleSheet(LOOK.format(size=round(points, 1)))
+        self.splitter.setStretchFactor(0, 1)
+        self.layout_canvas.selection_changed.connect(self.tile_selected)
+        self.live = QTimer(self)                  # l'aperçu suit les réglages, sans à-coups
+        self.live.setSingleShot(True)
+        self.live.setInterval(300)
+        self.live.timeout.connect(self.refresh_if_changed)
+        for signal in (self.classes_spin.valueChanged, self.dot_spin.valueChanged, self.fixed_check.toggled,
+                       self.flannery_check.toggled, self.color_box.activated, self.print_size.activated):
+            signal.connect(lambda _value: self.live.start())
         self.status_label = QLabel()
         self.status_label.setWordWrap(True)
         body.addWidget(self.status_label)
         buttons = QHBoxLayout()
+        self.home_button = QPushButton("Accueil")
         self.preview_button = QPushButton("Aperçu dans le navigateur")
         self.back_button, self.next_button = QPushButton("Précédent"), QPushButton("Suivant")
         self.close_button = QPushButton("Fermer")
-        buttons.addWidget(self.preview_button)
         buttons.addWidget(self.progress, 1)
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
@@ -221,17 +297,21 @@ class WizardDialog(QDialog):
         body.addLayout(buttons)
         self.help_button = QPushButton()
         self.help_button.setToolTip("Aide : le guide, au chapitre de la section ouverte (F1).")
-        buttons.insertWidget(1, self.help_button)
+        self.export_go_button = QPushButton("Exporter…")
+        self.export_go_button.clicked.connect(lambda: self.go(EXPORT))
+        for button in (self.preview_button, self.export_go_button, self.help_button, self.home_button):
+            self.top_row.addWidget(button)
+        self.title_edit.textChanged.connect(self.heading.setText)
         self.help_panel = HelpPanel()
         self.help_panel.setMinimumWidth(320)
         self.help_panel.setMaximumWidth(460)
-        root.addWidget(self.help_panel)
+        outer.addWidget(self.help_panel)
         self.help_handle = QToolButton()
         self.help_handle.setAutoRaise(True)
         self.help_handle.setFixedWidth(24)
         self.help_handle.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         self.help_handle.setToolTip("Déplier ou replier l'aide (F1)")
-        root.addWidget(self.help_handle)
+        outer.addWidget(self.help_handle)
         self.help_handle.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
         self.help_button.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
         QShortcut(QKeySequence("F1"), self, activated=lambda: self.show_help(self.help_panel.isHidden()))
@@ -241,22 +321,300 @@ class WizardDialog(QDialog):
         self.next_button.clicked.connect(lambda: self.go(self.pages.currentIndex() + 1))
         self.close_button.clicked.connect(self.close)
         self.preview_button.clicked.connect(self.preview)
+        self.home_button.clicked.connect(self.show_home)
+        self.connect_home()
         self.fill_layers()
         self.check_saved()
+        self.fill_profiles()
         self.go(0)
+        self.show_home()
+
+    # ---- accueil et parcours
+    def connect_home(self) -> None:
+        home, stats = self.home, self.statistics
+        home.help_button.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
+        home.from_layer.connect(self.start_from_layer)
+        home.from_statistics.connect(self.show_statistics)
+        home.example.connect(self.open_example)
+        home.open_saved.connect(self.resume)
+        home.export_again.connect(self.export_again)
+        home.open_other.connect(self.open_workspace)
+        home.manage_profiles.connect(self.manage_profiles)
+        stats.back.connect(self.show_home)
+        stats.propose.connect(self.propose_statistics)
+        stats.prepare.connect(self.prepare_statistics)
+        stats.manage_profiles.connect(self.manage_profiles)
+
+    def show_home(self) -> None:
+        self.check_saved()
+        self.screens.setCurrentIndex(HOME)
+
+    def start_from_layer(self) -> None:
+        self.propose_after_read = True
+        if self.layer is None:
+            self.fill_layers()
+        self.go(0)
+
+    def show_statistics(self) -> None:
+        actions = self.profile_actions
+        entries = [e for e in actions.store(library_folder()).entries() if e.curation or e.labels]
+        self.statistics.fill(self.project, actions.profiles(), entries)
+        self.screens.setCurrentIndex(STATISTICS)
+
+    def manage_profiles(self) -> None:
+        dialog = ProfilesDialog(self.profile_actions.store(library_folder()), self, self.project)
+        compat.exec_dialog(dialog)
+        self.profiles_changed()
+
+    def profiles_changed(self) -> None:
+        self.profile_actions.register()
+        self.fill_profiles()
+        if self.screens.currentIndex() == STATISTICS:
+            self.show_statistics()
+
+    # ---- profil choisi pendant la construction
+    def _profile_bar(self) -> QWidget:
+        self.profile_bar = QFrame()
+        self.profile_bar.setObjectName("projectBar")
+        row = self.top_row = QHBoxLayout(self.profile_bar)
+        caption = QLabel("Projet de dashboard")
+        caption.setObjectName("projectCaption")
+        row.addWidget(caption)
+        self.heading = QLabel()
+        font = self.heading.font()
+        font.setBold(True)
+        self.heading.setFont(font)
+        self.heading.setMaximumWidth(280)
+        row.addWidget(self.heading)
+        row.addSpacing(16)
+        row.addWidget(QLabel("Profil"))
+        self.profile_box = _combo()
+        self.profile_box.setToolTip("Reprend la présentation enregistrée dans un profil ; ceux qui "
+                                    "correspondent à vos données sont en tête.")
+        row.addWidget(self.profile_box, 1)
+        self.profile_save_button = QPushButton("Enregistrer")
+        self.profile_save_as_button = QPushButton("Enregistrer sous…")
+        self.profile_manage_button = QPushButton("Gérer…")
+        for button in (self.profile_save_button, self.profile_save_as_button, self.profile_manage_button):
+            row.addWidget(button)
+        self.profile_box.activated.connect(self.choose_profile)
+        self.profile_save_button.clicked.connect(self.save_profile)
+        self.profile_save_as_button.clicked.connect(lambda: self.save_profile_as())
+        self.profile_manage_button.clicked.connect(self.manage_profiles)
+        return self.profile_bar
+
+    def fill_profiles(self, select: str | None = None) -> None:
+        """Les profils qui ont une présentation ; « reconnu » : tout ce qu'il demande est dans les données."""
+        keep = select if select is not None else self.profile_box.currentData()
+        entries = []
+        if self.table is not None:
+            for entry in self.profile_actions.store(library_folder()).entries():
+                if entry.presentation is not None:
+                    fit = self.profile_fits(entry.presentation)
+                    if fit is not None:
+                        entries.append((not fit, entry.name.casefold(), entry))
+        self.profile_box.blockSignals(True)
+        self.profile_box.clear()
+        self.profile_box.addItem("(aucun)", "")
+        for partial, _name, entry in sorted(entries, key=lambda item: item[:2]):
+            self.profile_box.addItem(entry.name + ("" if partial else "  ✓ reconnu"), entry.key)
+        self.profile_box.setCurrentIndex(max(0, self.profile_box.findData(keep or "")))
+        self.profile_box.blockSignals(False)
+        ready = self.table is not None
+        self.profile_save_button.setEnabled(ready)
+        self.profile_save_as_button.setEnabled(ready)
+
+    def profile_fits(self, path: Path) -> bool | None:
+        """True : tout s'applique ; False : en partie ; None : fichier illisible."""
+        try:
+            saved = wizard.restore(config.load(path))
+        except (ConfigError, OSError, ValueError):
+            return None
+        available: dict = {None: set(self.raw_columns)}
+        for table in saved.tables:
+            layer = self.table_layer(table)
+            available[table["id"]] = None if layer is None else set(field_names(layer))
+        return not reuse.adapt(saved, available)[1]
+
+    def current_state(self) -> str:
+        if self.table is None:
+            return ""
+        try:
+            return config.dumps(self.build())
+        except (*FAILURES, ConfigError, ValueError):
+            return ""
+
+    def choose_profile(self, index: int) -> None:
+        entry = self.profile_actions.store(library_folder()).get(self.profile_box.itemData(index) or "")
+        if entry is None or entry.presentation is None:
+            return
+        if self.current_state() != self.snapshot and QMessageBox.question(
+                self, "Appliquer le profil",
+                f"Appliquer « {entry.name} » remplacera vos réglages en cours. Continuer ?"
+        ) != QMessageBox.StandardButton.Yes:
+            self.profile_box.setCurrentIndex(0)
+            return
+        self.apply_model(str(entry.presentation))
+        self.status_label.setText(self.model_report.text())
+        self.snapshot = self.current_state()
+
+    def save_profile(self) -> None:
+        """Met à jour le profil choisi ; s'il n'y en a pas qu'on puisse modifier, en crée un."""
+        store = self.profile_actions.store(library_folder())
+        entry = store.get(self.profile_box.currentData() or "")
+        if entry is None or not entry.key.startswith("profil:"):
+            self.save_profile_as()
+            return
+        self.save_profile_as(entry.name, replace_it=True)
+
+    def save_profile_as(self, name: str | None = None, replace_it: bool = False) -> None:
+        if self.table is None:
+            return
+        store = self.profile_actions.store(library_folder())
+        base = store.get(self.profile_box.currentData() or "")
+        if name is None:
+            name, ok = QInputDialog.getText(self, "Enregistrer le profil", "Nom du profil :",
+                                            text=self.title_edit.text())
+            if not ok or not name.strip():
+                return
+            if name.strip().casefold() in store.names():
+                if QMessageBox.question(self, "Profil existant", f"« {name.strip()} » existe déjà. "
+                                        "Le remplacer ?") != QMessageBox.StandardButton.Yes:
+                    return
+                replace_it = True
+        parts = ("reading", "curation", "labels")
+        files = {} if base is None else {p: getattr(base, p) for p in parts if getattr(base, p) is not None}
+        try:
+            dashboard = self.build()
+            reuse.relative_images(dashboard.components, str(store.root / library.slug(name)))
+            entry = store.save(name, base.description if base else "", dashboard=dashboard, files=files,
+                               replace=replace_it)
+        except (*FAILURES, ConfigError, StoreError, library.LibraryError, OSError) as error:
+            self.status_label.setText(f"Profil non enregistré : {error}")
+            return
+        self.snapshot = self.current_state()
+        if entry.reading is not None:
+            self.profile_actions.register()
+        self.fill_profiles(entry.key)
+        self.status_label.setText(f"Profil « {entry.name} » enregistré.")
+
+    def prepare_statistics(self, layers: list, folder: str) -> None:
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            done = self.profile_actions.normalise_into(Path(folder), layers, self.project)
+        except OSError as error:
+            self.statistics.message.setText(f"Préparation impossible : {error}")
+            return
+        self.fill_layers()
+        self.statistics.message.setText("<br>".join(done.lines))
+
+    def propose_statistics(self, layers: list, folder: str, entry=None) -> None:
+        self.statistics.message.setText("Proposition en cours…")
+        QApplication.processEvents()
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            done = self.profile_actions.propose_into(Path(folder), layers, entry)
+        except (OSError, ValueError) as error:
+            self.statistics.message.setText(f"Proposition impossible : {error}")
+            return
+        self.then_show = LAYOUT
+        self.open_workspace(done.manifest)
+
+    def open_example(self, kind: str) -> None:
+        """Charge un jeu fictif livré avec l'extension et ouvre un dashboard prêt à modifier."""
+        base = self.profile_actions.user_dir() / "exemples"
+        base.mkdir(parents=True, exist_ok=True)
+        try:
+            folder = Path(tempfile.mkdtemp(prefix=f"{kind}-", dir=base))
+            if kind == "simple":
+                self.open_simple_example(folder)
+            else:
+                self.open_statistical_example(folder)
+        except (OSError, ValueError) as error:
+            self.home.message.setText(f"Exemple impossible à ouvrir : {error}")
+
+    def open_simple_example(self, folder: Path) -> None:
+        source = folder / SIMPLE_EXAMPLE.name
+        shutil.copy2(SIMPLE_EXAMPLE, source)
+        layer = QgsVectorLayer(f"{source}|layername=communes_exemple", "Communes (exemple fictif)", "ogr")
+        if not layer.isValid():
+            raise ValueError("couche d'exemple illisible")
+        self.project.addMapLayer(layer)
+        self.fill_layers()
+        self.layer_combo.setCurrentIndex(self.layer_combo.findData(layer.id()))
+        self.pending_example = True
+        self.screens.setCurrentIndex(EDITOR)
+        self.read_data()
+
+    def show_example(self) -> None:
+        """Après la lecture des communes fictives : variable choisie et confirmée, dashboard affiché."""
+        self.go(2)
+        self.title_edit.setText("Communes fictives : emploi et population")
+        self.variable_box.setCurrentIndex(max(0, self.variable_box.findData("TAUX_CHOMAGE")))
+        if "TAUX_CHOMAGE" in self.confirm_boxes:
+            self.confirm_boxes["TAUX_CHOMAGE"].setChecked(True)
+        self.go(LAYOUT)
+        self.status_label.setText("Exemple fictif prêt : essayez, rien de réel n'est en jeu.")
+
+    def open_statistical_example(self, folder: Path) -> None:
+        export_example_set(folder)
+        layers = []
+        data = folder / "donnees_exemple.gpkg"
+        for name in QgsProviderRegistry.instance().providerMetadata("ogr").querySublayers(str(data)):
+            layer = QgsVectorLayer(f"{data}|layername={name.name()}", name.name(), "ogr")
+            if layer.isValid():
+                self.project.addMapLayer(layer)
+                layers.append(layer)
+        profiles = self.profile_actions.profiles()
+        pairs = [(layer, rule) for layer in layers if (rule := pick_profile(layer, profiles)) is not None]
+        if not pairs:
+            raise ValueError("aucune couche d'exemple reconnue")
+        done = self.profile_actions.propose_into(folder, pairs)
+        self.then_show = LAYOUT
+        self.open_workspace(done.manifest)
+
+    def export_again(self) -> None:
+        """Réexport en un clic : reprendre, puis écrire à la place de l'export précédent."""
+        folder = project_store.export_folder(self.project)
+        if not folder or not is_previous_export(Path(folder)):
+            return
+        self.pending_export = folder
+        self.resume()
+
+    def run_pending_export(self) -> None:
+        if self.pending_export is None:
+            return
+        if any(e["table"] is None for e in self.extra):       # tables complémentaires encore en lecture
+            QTimer.singleShot(100, self.run_pending_export)
+            return
+        folder, self.pending_export = self.pending_export, None
+        self.go(EXPORT)
+        self.folder_edit.setText(folder)
+        self.replace_box.setChecked(True)
+        self.export()
 
     # ---- navigation
     def go(self, index: int) -> None:
+        self.screens.setCurrentIndex(EDITOR)
         index = max(0, min(index, self.pages.count() - 1))
         if index == 3:
             self.fill_cards()
         if index == CHARTS:
             self.fill_charts()
-        if index == LAYOUT:
-            self.refresh_layout()
         if index == EXPORT:
             self.show_plan()
         self.pages.setCurrentIndex(index)
+        canvas = index in CANVAS_SECTIONS
+        self.canvas_box.setVisible(canvas)
+        self.panel_title.setText(PANEL_TITLES[index])
+        self.panel_box.setMaximumWidth(PANEL_WIDTH if canvas else 16777215)
+        self.panel_box.setMinimumWidth(360 if canvas else 0)
+        for button in (self.back_button, self.next_button):
+            button.setVisible(index < 2)
+        if index == LAYOUT or (canvas and self.current_state() != self.rendered):
+            self.refresh_layout()
+        if canvas:
+            QTimer.singleShot(0, self.layout_canvas.fit)     # une fois la place connue
         self.help_panel.show_section(index)
         self.back_button.setEnabled(index > 0)
         self.update_buttons()
@@ -270,6 +628,81 @@ class WizardDialog(QDialog):
             self.help_panel.show_section(self.pages.currentIndex())
         QgsSettings().setValue("geodashboard/help_open", visible)
 
+    # ---- écran de travail
+    @staticmethod
+    def _zone(title: str, content: QWidget) -> tuple[QFrame, QLabel]:
+        frame = QFrame()
+        frame.setObjectName("workZone")
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.setSpacing(0)
+        head = QLabel(title)
+        head.setObjectName("zoneTitle")
+        head.setWordWrap(True)
+        layout.addWidget(head)
+        layout.addWidget(content, 1)
+        return frame, head
+
+    def _palette(self) -> QWidget:
+        box = QGroupBox("Ajouter")
+        grid = QGridLayout(box)
+        self.palette_buttons: dict[str, QPushButton] = {}
+        for position, (key, label, tip) in enumerate((
+                ("map", "Carte", "La carte principale, ou une carte à comparer"),
+                ("card", "Chiffre", "Un chiffre clé"), ("chart", "Graphique", "Un graphique"),
+                ("filter", "Filtre", "Un filtre posé dans la page, pour les éléments choisis"),
+                ("text", "Texte", "Un texte libre ; titres et images dans « Ajouter » au-dessus de l'aperçu"),
+                ("data", "Données", "Une table ou une couche de plus"))):
+            button = QPushButton(label)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _checked=False, k=key: self.add_element(k))
+            grid.addWidget(button, position // 2, position % 2)
+            self.palette_buttons[key] = button
+        return box
+
+    def add_element(self, kind: str) -> None:
+        if self.table is None:
+            return
+        if kind == "data":
+            self.go(0)
+        elif kind == "card":
+            self.go(3)
+            self.add_card()
+        elif kind == "chart":
+            self.go(CHARTS)
+            self.add_chart()
+        elif kind == "map" and self.no_map():
+            self.go(2)
+            self.status_label.setText("Choisissez une représentation pour ajouter la carte.")
+        else:
+            self.go(LAYOUT)
+            options = {"style": "text"} if kind == "text" else None
+            self.layout_canvas.add_decor(kind, options)
+
+    def tile_selected(self) -> None:
+        """Cliquer un élément de l'aperçu ouvre ses réglages à droite."""
+        if self.refreshing or self.pages.currentIndex() not in CANVAS_SECTIONS:
+            return
+        tiles = self.layout_canvas.selected_tiles()
+        if len(tiles) != 1:
+            return
+        kind, cid = tiles[0].kind, tiles[0].cid
+        number = cid.rsplit("-", 1)[-1]
+        number = int(number) if number.isdigit() else 1
+        if kind == "map" and cid == "map":
+            self.go(2)
+        elif kind == "indicator":
+            self.go(3)
+            self.card_list.setCurrentRow(min(number, self.card_list.count()) - 1)
+        elif kind == "chart":
+            self.go(CHARTS)
+            self.chart_list.setCurrentRow(min(number, self.chart_list.count()) - 1)
+
+    def refresh_if_changed(self) -> None:
+        if (self.table is not None and self.screens.currentIndex() == EDITOR
+                and self.pages.currentIndex() in CANVAS_SECTIONS and self.current_state() != self.rendered):
+            self.refresh_layout()
+
     def sidebar_row(self, row: int) -> None:
         if row >= 0 and row != self.pages.currentIndex():
             self.go(row)
@@ -280,8 +713,6 @@ class WizardDialog(QDialog):
                  3: self.map_problem() == "", CHARTS: self.map_problem() == "",
                  LAYOUT: self.map_problem() == "", EXPORT: False}[index]
         self.next_button.setEnabled(ready)
-        self.model_button.setEnabled(self.table is not None and self.export_task is None)
-        self.library_button.setEnabled(self.table is not None and self.export_task is None)
         self.preview_button.setEnabled(self.export_task is None and self.table is not None
                                        and self.map_problem() == "")
         self.update_sidebar()
@@ -296,7 +727,8 @@ class WizardDialog(QDialog):
         problem = self.map_problem()
         variable = self.variable_box.currentData()
         template = self.template_box.currentText().split(" (")[0]
-        carte = problem or (template if self.no_map() else f"{template} · {variable}")
+        shown = self.effective_labels().get(variable, variable)
+        carte = problem or (template if self.no_map() else f"{template} · {shown}")
         exported = "exporté" if self.exported is not None else "prêt à exporter"
         cards = f"{len(self.current_cards())} carte(s)" + (" · à corriger" if self.cards_problem() else "")
         charts = f"{len(self.charts)} graphique(s)" + (" · à corriger" if self.charts_problem() else "")
@@ -307,6 +739,10 @@ class WizardDialog(QDialog):
     def update_sidebar(self) -> None:
         """Résumé de chaque section ; une section dont les prérequis manquent est grisée, avec la raison."""
         ready = self.table is not None
+        if hasattr(self, "live"):
+            self.live.start()
+        for button in getattr(self, "palette_buttons", {}).values():
+            button.setEnabled(ready)
         problem = self.map_problem() if ready else "Lisez d'abord les données."
         later = ready and problem in ("", self.cards_problem(), self.charts_problem())
         enabled = (True, ready, ready, later, later, ready and problem == "", ready and problem == "")
@@ -345,17 +781,6 @@ class WizardDialog(QDialog):
         self.resume_button.setVisible(False)
         layout.addWidget(self.resume_button)
         self.resume_button.clicked.connect(self.resume)
-        self.model_button = QPushButton("Appliquer un modèle…")
-        self.model_button.setToolTip("Reprend un dashboard enregistré comme modèle pour d'autres données de "
-                                     "même structure ; ce qui ne peut pas être restitué est listé.")
-        self.model_button.setEnabled(False)
-        layout.addWidget(self.model_button)
-        self.model_button.clicked.connect(lambda: self.apply_model())
-        self.library_button = QPushButton("Bibliothèque de modèles…")
-        self.library_button.setToolTip("Modèles gardés : parcourir, appliquer, supprimer.")
-        self.library_button.setEnabled(False)
-        layout.addWidget(self.library_button)
-        self.library_button.clicked.connect(self.open_library)
         self.workspace_open_button = QPushButton("Ouvrir un dashboard…")
         self.workspace_open_button.setToolTip("Recharge les données et la configuration d'un dossier de "
                                               "travail, pour revoir ou modifier un dashboard déjà fait.")
@@ -557,8 +982,10 @@ class WizardDialog(QDialog):
             dashboard = project_store.load_from_project(self.project)
         except ConfigError as error:
             self.saved_label.setText(f"Le dashboard enregistré dans le projet est illisible : {error}")
+            self.home.set_saved(self.saved_label.text(), False, "")
             return
         if dashboard is None or not dashboard.sources:
+            self.home.set_saved("", False, "")
             return
         match = project_store.find_layer(dashboard.sources[0], self.project)
         name = dashboard.sources[0].layer_name
@@ -566,12 +993,18 @@ class WizardDialog(QDialog):
         if match.status == project_store.MISSING:
             self.saved_label.setText(f"Dashboard enregistré « {dashboard.title} » : sa couche « {name} » "
                                      "est introuvable dans ce projet.")
+            self.home.set_saved(self.saved_label.text(), False, "")
             return
         self.saved_layer = match.layer
         suffix = "" if match.layer is not None else " Plusieurs couches portent ce nom : choisissez la bonne."
         self.saved_label.setText(f"Dashboard enregistré dans le projet : « {dashboard.title} » "
                                  f"(couche « {name} »).{suffix}")
         self.resume_button.setVisible(True)
+        folder = project_store.export_folder(self.project)
+        folder = folder if folder and is_previous_export(Path(folder)) else ""
+        if folder and not self.folder_edit.text():
+            self.folder_edit.setText(folder)
+        self.home.set_saved(self.saved_label.text(), True, folder)
 
     def resume(self) -> None:
         self.opened_layers = {}
@@ -580,6 +1013,7 @@ class WizardDialog(QDialog):
             return
         self.layer_combo.setCurrentIndex(max(0, self.layer_combo.findData(layer.id())))
         self.pending_saved = wizard.restore(self.saved_dashboard)
+        self.screens.setCurrentIndex(EDITOR)
         self.read_data()
 
     def current_layer(self) -> QgsVectorLayer | None:
@@ -692,8 +1126,18 @@ class WizardDialog(QDialog):
         if pending is not None:
             self.apply_saved(pending)
             self.restore_tables(pending.tables)
-            self.go(2)
+            section, self.then_show = self.then_show, None
+            self.go(2 if section is None else section)
             self.status_label.setText(f"Dashboard « {pending.title} » repris : modifiez ce que vous voulez.")
+            self.run_pending_export()
+        elif self.propose_after_read:
+            self.propose_after_read = False
+            self.go(2)
+        if self.pending_example:
+            self.pending_example = False
+            self.show_example()
+        self.fill_profiles()
+        self.snapshot = self.current_state()
         self.update_buttons()
 
     def restore_tables(self, tables: list[dict]) -> None:
@@ -745,9 +1189,9 @@ class WizardDialog(QDialog):
             self.result_label.setText(f"Dossier de travail non enregistré : {error}")
             return
         self.result_label.setText(
-            f"Dossier de travail enregistré : {folder}. Rouvrez-le par « Ouvrir un dashboard… » (section "
-            "Données). Il contient toutes les données des couches, champs non diffusés compris : ne le "
-            "publiez pas.")
+            f"Dossier de travail enregistré : {folder}. Rouvrez-le depuis l'accueil (« Ouvrir un dossier "
+            "de travail… »). Il contient toutes les données des couches, champs non diffusés compris : ne "
+            "le publiez pas.")
 
     def open_workspace(self, path: str | None = None) -> None:
         """Charge les couches d'un dossier de travail dans le projet et reprend sa configuration."""
@@ -794,39 +1238,7 @@ class WizardDialog(QDialog):
             self.result_label.setText(f"Enregistrement du modèle impossible : {error}")
             return
         self.result_label.setText(f"Modèle enregistré : {path}. Appliquez-le à d'autres données de même "
-                                  "structure depuis la section Données.")
-
-    def open_library(self) -> None:
-        dialog = LibraryDialog(self)
-        if compat.exec_dialog(dialog) and dialog.applied is not None:
-            self.apply_model(str(dialog.applied))
-
-    def save_to_library(self) -> None:
-        """Garde la configuration actuelle dans la bibliothèque, sous un nom et avec une description."""
-        if self.table is None:
-            return
-        name, ok = QInputDialog.getText(self, "Enregistrer dans la bibliothèque", "Nom du modèle :",
-                                        text=self.title_edit.text())
-        if not ok or not name.strip():
-            return
-        description, ok = QInputDialog.getText(self, "Enregistrer dans la bibliothèque",
-                                               "Description (pour quelles données, à quoi il sert) :")
-        if not ok:
-            return
-        folder = library_folder()
-        try:
-            dashboard = self.build()
-            replace_it = (folder / f"{library.slug(name)}{library.SUFFIX}").exists()
-            if replace_it and QMessageBox.question(
-                    self, "Modèle existant", f"« {name.strip()} » existe déjà. Le remplacer ?"
-            ) != QMessageBox.StandardButton.Yes:
-                return
-            reuse.relative_images(dashboard.components, str(folder))
-            path = library.save(dashboard, folder, name, description, replace=replace_it)
-        except (*FAILURES, ConfigError, library.LibraryError, OSError) as error:
-            self.result_label.setText(f"Enregistrement dans la bibliothèque impossible : {error}")
-            return
-        self.result_label.setText(f"Modèle gardé dans la bibliothèque : {path}")
+                                  "structure depuis l'accueil.")
 
     def apply_model(self, path: str | None = None) -> None:
         """Applique un modèle aux données lues : ce qui manque est retiré et listé."""
@@ -896,6 +1308,7 @@ class WizardDialog(QDialog):
             self.fill_thematic(choice.color, choice.color_denominator or "", choice.series or [])
             self.dot_spin.setValue(choice.dot_value or 0)
             self.fixed_check.setChecked(choice.fixed_size)
+            self.flannery_check.setChecked(choice.flannery)
             self.show_advice()
         self.set_filter_choices([self.filter_list.item(i).data(Qt.ItemDataRole.UserRole)
                                  for i in range(self.filter_list.count())], saved.filter_fields)
@@ -1153,7 +1566,56 @@ class WizardDialog(QDialog):
     def needs_confirmation(self, name: str) -> bool:
         return name not in self.confirmed and self.table.roles[name].needs_confirmation
 
-    # ---- page 3 : carte et dashboard
+    @staticmethod
+    def _row(label: str, widget: QWidget) -> QWidget:
+        """Libellé au-dessus du champ : lisible dans un panneau étroit."""
+        holder = QWidget()
+        row = QVBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        if label:
+            text = QLabel(label)
+            text.setWordWrap(True)
+            row.addWidget(text)
+        row.addWidget(widget)
+        return holder
+
+    def _template_grid(self) -> QListWidget:
+        grid = QListWidget()
+        grid.setViewMode(QListWidget.ViewMode.IconMode)
+        grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        grid.setMovement(QListWidget.Movement.Static)
+        grid.setIconSize(QSize(112, 84))
+        grid.setWordWrap(True)
+        grid.setSpacing(4)
+        grid.setMinimumHeight(260)
+        grid.currentRowChanged.connect(self.thumbnail_chosen)
+        return grid
+
+    def fill_template_grid(self) -> None:
+        """Les vignettes reprennent la liste des représentations possibles, dans le même ordre."""
+        grid = self.template_grid
+        grid.blockSignals(True)
+        grid.clear()
+        for index in range(self.template_box.count()):
+            key, text = self.template_box.itemData(index), self.template_box.itemText(index)
+            short = SHORT_LABELS.get(key) or text.split(" (")[0]
+            item = QListWidgetItem(QIcon(str(THUMBS / f"{key}.png")), short)
+            item.setToolTip(text)
+            item.setSizeHint(QSize(124, 124))
+            grid.addItem(item)
+        grid.setCurrentRow(self.template_box.currentIndex())
+        grid.blockSignals(False)
+
+    def thumbnail_chosen(self, row: int) -> None:
+        if row >= 0:
+            self.template_box.setCurrentIndex(row)
+
+    def confirm_variable(self) -> None:
+        name = self.variable_box.currentData()
+        if name in self.confirm_boxes:
+            self.confirm_boxes[name].setChecked(True)
+
+    # ---- page 3 : carte
     def _page_map(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -1200,59 +1662,69 @@ class WizardDialog(QDialog):
         self.dot_spin.setDecimals(0)
         self.dot_spin.setSpecialValueText("Automatique")
         self.fixed_check = QCheckBox("Symboles de même taille")
+        self.flannery_check = QCheckBox("Compensation de Flannery (tailles perçues)")
         self.thematic_rows: dict[str, QWidget] = {}
+        self.dashboard_rows: list[QWidget] = []
+        self.advanced_box = QgsCollapsibleGroupBox("Réglages avancés")
+        self.advanced_box.setSaveCollapsedState(False)
+        self.advanced_box.setCollapsed(True)
+        advanced = QVBoxLayout(self.advanced_box)
         for label, widget in (("Titre", self.title_edit),
                               ("Onglet d'accueil : intitulé", self.about_title_edit),
                               ("Onglet d'accueil : informations clés", self.about_facts_edit),
                               ("Onglet d'accueil : texte (mise en forme : # titre, **gras**, - liste)",
                                self.about_edit),
-                              ("", self.about_fill_button),
-                              ("Variable à cartographier", self.variable_box),
-                              ("Rapporter à (dénominateur)", self.denominator_box),
-                              ("Représentation", self.template_box), ("Classification", self.method_box),
-                              ("Nombre de classes", self.classes_spin),
-                              ("Seuils (saisie manuelle)", self.thresholds_edit),
-                              ("Couleur selon (seconde variable)", self.color_box),
-                              ("Couleur : rapporter à", self.color_denom_box),
-                              ("Champs représentés (8 au plus)", self.series_list),
-                              ("Un point représente", self.dot_spin), ("", self.fixed_check),
-                              ("Filtres du dashboard", self.filter_list)):
-            holder = QWidget()
-            row = QHBoxLayout(holder)
-            row.setContentsMargins(0, 0, 0, 0)
-            row.addWidget(QLabel(label), 1)
-            row.addWidget(widget, 2)
-            layout.addWidget(holder)
+                              ("", self.about_fill_button)):
+            self.dashboard_rows.append(self._row(label, widget))
+        self.template_grid = self._template_grid()
+        self.confirm_variable_button = QPushButton()
+        self.confirm_variable_button.setVisible(False)
+        self.confirm_variable_button.clicked.connect(self.confirm_variable)
+        for label, widget, fine in (
+                ("Variable à cartographier", self.variable_box, False),
+                ("Représentation", self.template_box, False),
+                ("Couleur selon (seconde variable)", self.color_box, False),
+                ("Champs représentés (8 au plus)", self.series_list, False),
+                ("Rapporter à (dénominateur)", self.denominator_box, True),
+                ("Classification", self.method_box, True),
+                ("Nombre de classes", self.classes_spin, True),
+                ("Seuils (saisie manuelle)", self.thresholds_edit, True),
+                ("Couleur : rapporter à", self.color_denom_box, True),
+                ("Un point représente", self.dot_spin, True), ("", self.fixed_check, True),
+                ("Cercles", self.flannery_check, True),
+                ("Filtres du dashboard", self.filter_list, False)):
+            holder = self._row(label, widget)
+            (advanced if fine else layout).addWidget(holder)
             self.thematic_rows[label] = holder
+            if widget is self.template_box:
+                holder.layout().addWidget(self.template_grid)
+                self.template_box.setVisible(False)          # les vignettes le remplacent à l'écran
+        layout.insertWidget(layout.indexOf(self.thematic_rows["Représentation"]) + 1,
+                            self.confirm_variable_button)
+        layout.insertWidget(layout.indexOf(self.thematic_rows["Filtres du dashboard"]), self.advanced_box)
         self.color_box.activated.connect(self.show_advice)
         self.color_denom_box.activated.connect(self.show_advice)
         self.series_list.itemChanged.connect(self.show_advice)
+        self.flannery_check.toggled.connect(self.show_advice)
         for key, label in CLASSIFICATION_LABELS.items():
             self.method_box.addItem(label, key)
         self.layout_box = _combo()
         self.layout_box.addItem("Une seule page, plus l'onglet Sources", "single")
         self.layout_box.addItem("Onglets : Carte, Analyse, Sources", "tabs")
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Disposition"), 1)
-        row.addWidget(self.layout_box, 2)
-        layout.addLayout(row)
+        self.dashboard_rows.append(self._row("Disposition", self.layout_box))
         self.page_title_edits: dict[str, QLineEdit] = {}
         self.page_title_rows: dict[str, QWidget] = {}
         for key, default in DEFAULT_PAGE_TITLES.items():
-            holder = QWidget()
-            inner = QHBoxLayout(holder)
-            inner.setContentsMargins(0, 0, 0, 0)
             edit = QLineEdit()
             edit.setPlaceholderText(default)
             edit.setMaxLength(60)
-            inner.addWidget(QLabel(f"  Nom de l'onglet « {default} »"), 1)
-            inner.addWidget(edit, 2)
-            layout.addWidget(holder)
+            holder = self._row(f"Nom de l'onglet « {default} »", edit)
+            self.dashboard_rows.append(holder)
             self.page_title_edits[key], self.page_title_rows[key] = edit, holder
         self.layout_box.currentIndexChanged.connect(self.layout_changed)
         self.layout_box.activated.connect(self.reset_tabs)
         self.layout_box.setToolTip("Onglets de départ ; ajoutez-en, renommez-les et choisissez leurs "
-                                   "éléments et leurs filtres dans la section Mise en page (menu Onglets).")
+                                   "éléments et leurs filtres avec le menu « Onglets » de l'aperçu.")
         self.layout_changed()
         self.advice = QLabel()
         self.advice.setWordWrap(True)
@@ -1427,6 +1899,7 @@ class WizardDialog(QDialog):
                 self.template_box.setCurrentIndex(index)
         self._keep = None
         self.template_box.blockSignals(False)
+        self.fill_template_grid()
         self.show_advice()
         self.update_buttons()
 
@@ -1436,6 +1909,12 @@ class WizardDialog(QDialog):
 
     def show_advice(self) -> None:
         variable = self.variable_box.currentData()
+        self.template_grid.blockSignals(True)
+        self.template_grid.setCurrentRow(self.template_box.currentIndex())
+        self.template_grid.blockSignals(False)
+        unconfirmed = bool(variable) and self.needs_confirmation(variable)
+        self.confirm_variable_button.setText(f"Confirmer « {variable} » comme mesure")
+        self.confirm_variable_button.setVisible(unconfirmed and "Confirmez" in self.map_problem())
         lines = list(self.map_notes)
         problem = self.map_problem()
         if problem:
@@ -1486,7 +1965,8 @@ class WizardDialog(QDialog):
         shown = {"Couleur selon (seconde variable)": template in (*SIZE_COLOR, "bivariate"),
                  "Couleur : rapporter à": template in (*SIZE_COLOR, "bivariate"),
                  "Champs représentés (8 au plus)": template in SERIES_TEMPLATES,
-                 "Un point représente": template == "dots", "": template in ("pie", "stacked")}
+                 "Un point représente": template == "dots", "": template in ("pie", "stacked"),
+                 "Cercles": self.template_box.currentData() in CIRCLE_TEMPLATES}
         for label, visible in shown.items():
             self.thematic_rows[label].setVisible(visible)
         self.thresholds_changed()
@@ -1518,9 +1998,9 @@ class WizardDialog(QDialog):
                 problem = "Seuils manuels : réservés à la carte choroplèthe ; choisissez une méthode."
             return problem or self.cards_problem() or self.charts_problem()
         if not variable:
-            return "Aucun champ cartographiable : confirmez au moins un champ numérique à l'étape 2."
+            return "Aucun champ cartographiable : confirmez au moins un champ numérique (section Champs)."
         if self.needs_confirmation(variable):
-            return f"Confirmez d'abord le rôle de « {variable} » à l'étape 2."
+            return f"Confirmez d'abord le rôle de « {variable} » (bouton ci-dessous ou section Champs)."
         if self.template_box.currentData() is None:
             return "Aucune représentation possible."
         if self.template_box.currentData() == "choropleth" and self.method_box.currentData() == "manual":
@@ -1545,17 +2025,18 @@ class WizardDialog(QDialog):
         for card in self.current_cards():
             problem = self.card_problem(card)
             if problem:
-                return f"Carte « {card.label or '?'} » : {problem} (section Cartes d'indicateurs)."
+                return f"Carte « {card.label or '?'} » : {problem} (section Chiffres)."
         return ""
 
     # ---- page : cartes d'indicateurs
     def _page_cards(self) -> QWidget:
         page = QWidget()
-        outer = QHBoxLayout(page)
+        outer = QVBoxLayout(page)          # liste au-dessus, réglages dessous
         left = QVBoxLayout()
-        outer.addLayout(left, 1)
+        outer.addLayout(left)
         self.card_list = QListWidget()
-        left.addWidget(self.card_list, 1)
+        self.card_list.setMaximumHeight(110)
+        left.addWidget(self.card_list)
         self.card_add, self.card_remove = QPushButton("Ajouter une carte"), QPushButton("Supprimer")
         self.card_reset = QPushButton("Revenir aux cartes proposées")
         self.card_catalogue = QPushButton("Catalogue d'indicateurs…")
@@ -1563,7 +2044,7 @@ class WizardDialog(QDialog):
         for button in (self.card_add, self.card_catalogue, self.card_remove, self.card_reset, self.card_keep):
             left.addWidget(button)
         form = QVBoxLayout()
-        outer.addLayout(form, 2)
+        outer.addLayout(form, 1)
         intro = QLabel("Chaque carte affiche un chiffre du tableau de bord, recalculé quand on filtre ou "
                        "qu'on sélectionne une entité. Les valeurs absentes sont écartées du calcul.")
         intro.setWordWrap(True)
@@ -1586,8 +2067,8 @@ class WizardDialog(QDialog):
                               ("Unité", self.card_unit), ("Décimales", self.card_decimals),
                               ("Sous-titre", self.card_subtitle), ("Source affichée", self.card_source)):
             row = QHBoxLayout()
-            row.addWidget(label if isinstance(label, QLabel) else QLabel(label), 1)
-            row.addWidget(widget, 2)
+            row.addWidget(label if isinstance(label, QLabel) else QLabel(label))
+            row.addWidget(widget)
             form.addLayout(row)
         self.card_value = QLabel()
         self.card_value.setWordWrap(True)
@@ -1818,27 +2299,30 @@ class WizardDialog(QDialog):
                 color=self.color_box.currentData(),
                 color_denominator=self.color_denom_box.currentData() or None,
                 series=self.checked_series(), dot_value=self.dot_spin.value() or None,
-                fixed_size=self.fixed_check.isChecked())
+                fixed_size=self.fixed_check.isChecked(),
+                flannery=self.flannery_check.isChecked())
         return wizard.MapChoice(
             self.variable_box.currentData(), self.template_box.currentData(),
             self.denominator_box.currentData() or None, self.method_box.currentData(),
             self.classes_spin.value(), item.palette_kind if item else None,
             wizard.parse_thresholds(self.thresholds_edit.text())[0]
-            if self.method_box.currentData() == "manual" else None)
+            if self.method_box.currentData() == "manual" else None,
+            flannery=self.flannery_check.isChecked())
 
     # ---- page : graphiques
     def _page_charts(self) -> QWidget:
         page = QWidget()
-        outer = QHBoxLayout(page)
+        outer = QVBoxLayout(page)          # liste au-dessus, réglages dessous
         left = QVBoxLayout()
-        outer.addLayout(left, 1)
+        outer.addLayout(left)
         self.chart_list = QListWidget()
-        left.addWidget(self.chart_list, 1)
+        self.chart_list.setMaximumHeight(110)
+        left.addWidget(self.chart_list)
         self.chart_add, self.chart_remove = QPushButton("Ajouter un graphique"), QPushButton("Supprimer")
         left.addWidget(self.chart_add)
         left.addWidget(self.chart_remove)
         form = QVBoxLayout()
-        outer.addLayout(form, 2)
+        outer.addLayout(form, 1)
         intro = QLabel("Un graphique n'a pas besoin de carte : pyramide des âges, répartition d'activités, "
                        "comparaison de catégories. Il est recalculé (somme des lignes visibles) quand on "
                        "filtre ou qu'on sélectionne.")
@@ -1913,10 +2397,10 @@ class WizardDialog(QDialog):
                 ("decimals", "Décimales", self.chart_decimals),
                 ("source", "Source affichée", self.chart_source)):
             holder = QWidget()
-            row = QHBoxLayout(holder)
+            row = QVBoxLayout(holder)
             row.setContentsMargins(0, 0, 0, 0)
-            row.addWidget(QLabel(label), 1)
-            row.addWidget(widget, 2)
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
             form.addWidget(holder)
             self.chart_rows[key] = holder
         self.chart_status = QLabel()
@@ -1973,7 +2457,8 @@ class WizardDialog(QDialog):
 
     def chart_label(self, options: dict) -> str:
         cards = {c.id: c.label for c in self.current_cards()} | {"n": "Entités"}
-        return default_title(options, cards.get(options.get("indicator")))
+        names = {} if options.get("dataset") else self.effective_labels()
+        return default_title(options, cards.get(options.get("indicator")), names)
 
     def fill_charts(self, select: int = 0) -> None:
         if self.table is None:
@@ -2333,18 +2818,25 @@ class WizardDialog(QDialog):
     def _page_layout(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        intro = QLabel("Disposez les tuiles sur la grille de 12 colonnes : la page exportée reprend cette "
-                       "disposition (sur un écran étroit, les tuiles s'empilent dans l'ordre de lecture). "
-                       "Le mode consultation essaie la carte et la sélection sans quitter QGIS.")
+        intro = QLabel("Réglages du dashboard entier. Dans l'aperçu, déplacez et redimensionnez les "
+                       "tuiles sur les 12 colonnes ; « Mode consultation » essaie carte et sélection.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
-        self.layout_canvas = LayoutCanvas()
+        self.layout_canvas = LayoutCanvas()          # placé au centre de l'écran de travail
         self.layout_canvas.changed.connect(self.frames_changed)
-        layout.addWidget(self.layout_canvas, 1)
+        self.dashboard_layout = layout
         return page
 
     def refresh_layout(self) -> None:
         """Reconstruit l'aperçu natif à partir des choix des autres sections."""
+        self.rendered = self.current_state()
+        self.refreshing = True
+        try:
+            self.draw_layout()
+        finally:
+            self.refreshing = False
+
+    def draw_layout(self) -> None:
         if self.table is None or self.map_problem():
             self.layout_canvas.set_content(None)
             self.layout_canvas.status.setText(self.map_problem() or "Lisez d'abord les données.")
@@ -2434,6 +2926,7 @@ class WizardDialog(QDialog):
         self.decor = [d for d in self.layout_canvas.decor() if d["id"] not in home]
         self.tabs = self.layout_canvas.tabs() or None
         self.unplaced = {c.id for c in self.layout_canvas.unplaced()}
+        self.rendered = self.current_state()     # l'aperçu vient de le montrer : ne pas le reconstruire
         self.update_sidebar()
 
     def _page_export(self) -> QWidget:
@@ -2458,34 +2951,32 @@ class WizardDialog(QDialog):
         self.plan_label = QLabel()
         self.plan_label.setWordWrap(True)
         layout.addWidget(self.plan_label)
+        self.replace_box = QCheckBox("Remplacer l'export précédent contenu dans ce dossier")
+        self.replace_box.setVisible(False)
+        layout.addWidget(self.replace_box)
+        self.folder_edit.textChanged.connect(self.folder_changed)
         self.zip_box = QCheckBox("Créer aussi une copie ZIP")
         layout.addWidget(self.zip_box)
-        print_row = QHBoxLayout()
-        print_row.addWidget(QLabel("Impression (bouton « Imprimer » du dashboard) : format"))
         self.print_size, self.print_orientation = QComboBox(), QComboBox()
         for key, label in PRINT_SIZES.items():
             self.print_size.addItem(label, key)
         for key, label in PRINT_ORIENTATIONS.items():
             self.print_orientation.addItem(label, key)
+        sizes = QWidget()
+        print_row = QHBoxLayout(sizes)
+        print_row.setContentsMargins(0, 0, 0, 0)
         print_row.addWidget(self.print_size)
-        print_row.addWidget(QLabel("orientation"))
         print_row.addWidget(self.print_orientation)
         print_row.addStretch(1)
-        layout.addLayout(print_row)
+        self.print_row = self._row("Impression (bouton « Imprimer » du dashboard) : format et orientation",
+                                   sizes)
         self.export_button = QPushButton("Exporter")
         self.save_button = QPushButton("Enregistrer dans le projet sans exporter")
-        self.library_save_button = QPushButton("Enregistrer dans la bibliothèque…")
-        self.library_save_button.setToolTip("Garde ce dashboard comme modèle dans votre bibliothèque.")
-        self.model_save_button = QPushButton("Enregistrer comme modèle…")
-        self.model_save_button.setToolTip("Un fichier réutilisable pour d'autres données de même structure.")
         self.open_button = QPushButton("Ouvrir dans le navigateur")
         self.open_button.setEnabled(False)
         layout.addWidget(self.export_button)
         layout.addWidget(self.open_button)
         layout.addWidget(self.save_button)
-        layout.addWidget(self.model_save_button)
-        layout.addWidget(self.library_save_button)
-        self.library_save_button.clicked.connect(self.save_to_library)
         self.workspace_save_button = QPushButton("Enregistrer le dossier de travail…")
         self.workspace_save_button.setToolTip("Données complètes et configuration, pour rouvrir ce "
                                               "dashboard et le modifier. Ne pas publier.")
@@ -2497,7 +2988,6 @@ class WizardDialog(QDialog):
         self.export_button.clicked.connect(self.export)
         self.cancel_button.clicked.connect(self.cancel_export)
         self.save_button.clicked.connect(self.save_project)
-        self.model_save_button.clicked.connect(lambda: self.save_model())
         self.workspace_save_button.clicked.connect(lambda: self.save_workspace())
         self.open_button.clicked.connect(self.open_export)
         return page
@@ -2613,6 +3103,13 @@ class WizardDialog(QDialog):
             f"Volume des attributs : {plan.attribute_bytes / 1e6:.2f} Mo "
             "(les géométries s'ajoutent à l'export).")
 
+    def folder_changed(self, text: str) -> None:
+        """La case de remplacement n'apparaît que pour un dossier contenant un export, et rien d'autre."""
+        previous = bool(text.strip()) and is_previous_export(Path(text.strip()))
+        self.replace_box.setVisible(previous)
+        if not previous:
+            self.replace_box.setChecked(False)
+
     def browse(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Dossier de destination")
         if folder:
@@ -2653,7 +3150,8 @@ class WizardDialog(QDialog):
         try:
             self.export_dashboard_built = self.build()
             job = ExportJob(self.export_dashboard_built, self.layer, target, make_zip=make_zip,
-                            tables=self.extra_layers())
+                            tables=self.extra_layers(),
+                            replace=not preview and self.replace_box.isChecked())
         except FAILURES as error:
             self.message_label.setText(f"{'Aperçu' if preview else 'Export'} impossible : {error}")
             return
@@ -2672,7 +3170,7 @@ class WizardDialog(QDialog):
         self.cancel_button.setVisible(running)
         self.cancel_button.setEnabled(running)
         for widget in (self.export_button, self.back_button, self.next_button, self.preview_button,
-                       self.save_button, self.model_save_button,
+                       self.save_button, self.profile_bar,
                        self.workspace_save_button, self.workspace_open_button, self.sidebar,
                        self.folder_edit, self.zip_box,
                        self.notes_edit, self.citation_box):
@@ -2722,6 +3220,8 @@ class WizardDialog(QDialog):
                 + (f"<br>Copie ZIP : {report.zip_path}" if report.zip_path else ""))
         self.exported = report.target
         self.open_button.setEnabled(True)
+        project_store.save_export_folder(str(report.target), self.project)
+        self.folder_changed(self.folder_edit.text())
         self.update_buttons()
 
     def save_project(self) -> None:
@@ -2735,7 +3235,7 @@ class WizardDialog(QDialog):
             self.result_label.setText(f"Enregistrement impossible : {error}")
             return
         self.result_label.setText("Dashboard enregistré dans le projet. Enregistrez le projet QGIS pour "
-                                  "le conserver ; il pourra être repris depuis la section Données.")
+                                  "le conserver ; il pourra être repris depuis l'accueil.")
 
     def closeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
         if self.export_task is not None:

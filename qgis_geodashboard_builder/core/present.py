@@ -39,7 +39,7 @@ def radius_of(block: Mapping, i: int) -> float:
     value = block["values"][i]
     if not _valid(value) or value <= 0 or not block.get("maxValue"):
         return 0.0
-    return max(2.0, block["maxRadius"] * math.sqrt(value / block["maxValue"]))
+    return max(2.0, block["maxRadius"] * (value / block["maxValue"]) ** block.get("exponent", 0.5))
 
 
 def format_number(value: object, unit: str | None = None, decimals: int | None = None) -> str:

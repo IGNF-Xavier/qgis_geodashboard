@@ -280,7 +280,8 @@ def validate(raw: object) -> list[Issue]:
             check.known_keys(
                 obj, {"template", "indicator", "field", "classification", "classes", "palette",
                       "thresholds", "color", "colorDenominator", "series", "dotValue", "fixedSize",
-                      "seriesColors", "symbolSize", "fromLayer"}, where)
+                      "seriesColors", "symbolSize", "fromLayer",
+                      "flannery"}, where)
             for key, message in check_thematic(obj):
                 check.error("bad_value", f"{where}.{key}", message)
             template = check.text(obj, "template", where)
@@ -476,7 +477,8 @@ def from_dict(raw: dict) -> Dashboard:
             map_raw.get("classification"), map_raw.get("classes"), map_raw.get("palette"),
             map_raw.get("thresholds"), map_raw.get("color"), map_raw.get("colorDenominator"),
             map_raw.get("series"), map_raw.get("dotValue"), map_raw.get("fixedSize", False),
-            map_raw.get("seriesColors"), map_raw.get("symbolSize"), map_raw.get("fromLayer", False)),
+            map_raw.get("seriesColors"), map_raw.get("symbolSize"), map_raw.get("fromLayer", False),
+            map_raw.get("flannery", False)),
         components=[Component(c["id"], c["type"], dict(c.get("options", {})))
                     for c in raw.get("components", [])],
         interactions=[Interaction(i["from"], i["event"], list(i.get("to", [])))
@@ -525,7 +527,8 @@ def to_dict(dashboard: Dashboard) -> dict:
                              "colorDenominator": m.color_denominator, "series": m.series,
                              "dotValue": m.dot_value, "fixedSize": m.fixed_size or None,
                              "seriesColors": m.series_colors, "symbolSize": m.symbol_size,
-                             "fromLayer": m.from_layer or None})
+                             "fromLayer": m.from_layer or None,
+                             "flannery": m.flannery or None})
     out["components"] = [{"id": c.id, "type": c.type, "options": c.options}
                          for c in dashboard.components]
     out["interactions"] = [{"from": i.source, "event": i.event, "to": i.targets}

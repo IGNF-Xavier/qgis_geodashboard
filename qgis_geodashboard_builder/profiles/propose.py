@@ -790,7 +790,7 @@ def build(
         if page["id"] == "main":
             tiles.append((next_id("filter"), "filter", {"fields": ["Entite"]}, (0, 0, 3, 2)))
             tiles += [(cid, None, None, (3 + 2 * i, 0, 2, 2)) for i, cid in enumerate(card_ids[:4])]
-            tiles += [("map", None, None, (0, 2, 7, 14)), ("legend", None, None, None)]
+            tiles += [("map", None, None, (0, 2, 12, 14)), ("legend", None, None, None)]
         for item, frame in place(page["items"], top):
             tiles.append((next_id("chart"), "chart", item.options, frame))
         if page["id"] != "main" and len(page.get("units", [])) == 1 and page["units"][0]["dataset"]:

@@ -7,13 +7,14 @@ title: Jeu d'exemple
 Le plugin fournit un jeu **fictif** (pays imaginaire, chiffres inventés) pour voir tout le circuit sans préparer de
 données : quatre couches, un profil, une curation et des traductions françaises.
 
-1. Menu **Extensions > GeoDashboard Builder > Copier le jeu d'exemple (données fictives)…** et choisissez un dossier.
-   Un dossier `exemple_geodashboard` est créé.
-2. Ajoutez à votre projet QGIS les quatre couches de `donnees_exemple.gpkg`.
-3. Menu **Proposer un dashboard à partir de couches statistiques…**, choisissez un dossier de sortie vide.
-   Copiez-y avant `curation.json` et `curation_libelles.csv` : ils sont repris automatiquement.
-4. L'éditeur s'ouvre sur la proposition (carte, chiffres clés, graphiques par thème, comparaison 2019/2024).
-   Modifiez-la puis exportez le dossier HTML.
+- **Le plus court** : sur l'accueil, **Essayer : statistiques fictives** (ou **communes fictives**) charge les
+  données et ouvre un dashboard prêt à modifier.
+- **Le circuit complet** :
+  1. **Gérer les profils… > Jeu d'exemple complet…**, choisissez un dossier.
+  2. Ajoutez à votre projet QGIS les quatre couches de `donnees_exemple.gpkg`.
+  3. Accueil > **À partir de couches statistiques**, dossier de sortie vide (copiez-y avant `curation.json` et
+     `curation_libelles.csv`), puis **Proposer un dashboard**.
+  4. Modifiez la proposition, puis exportez le dossier HTML.
 
 Pour faire de même avec vos données, voir [Profils, curation et traductions](profils.md).
 

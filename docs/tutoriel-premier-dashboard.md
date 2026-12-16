@@ -23,12 +23,13 @@ population en 2014 et 2024, superficie, revenu médian, taux de chômage, part d
 
 ## 1. Ouvrir l'éditeur et lire les données
 
-Menu **Extensions > GeoDashboard Builder > GeoDashboard Builder** (ou le bouton de la barre d'outils).
-L'éditeur est organisé en **sept sections**, listées à gauche. Vous pouvez les consulter dans l'ordre que vous
-voulez ; l'ordre ci-dessous est le plus naturel.
+Menu **Extensions > GeoDashboard Builder** (ou le bouton de la barre d'outils). L'accueil propose les parcours.
 
-La section **1. Données** propose les couches du projet. Choisissez `communes_exemple` puis cliquez
-sur **Lire les données**.
+![L'accueil](assets/img/accueil.png)
+
+Cliquez sur **À partir d'une couche**. L'écran de travail a l'aperçu au centre, les réglages à droite, et à
+gauche la palette **Ajouter** et les sections. Dans **Données**, choisissez `communes_exemple` puis cliquez sur
+**Lire les données** : un premier dashboard est proposé, que la suite ajuste.
 
 ![Section Données avant la lecture](assets/img/t1-01-donnees-avant.png)
 
@@ -62,21 +63,18 @@ saisissez-les dans les deux zones au-dessus du tableau : ils seront traités com
 
 ## 3. Choisir la carte
 
-La section **3. Carte et dashboard** règle le titre, la page de présentation et la carte.
+La section **Carte** règle la variable, la représentation (en vignettes) et les filtres ; le titre et la page de
+présentation sont dans la section **Dashboard** (étape 6).
 
-![Section Carte et dashboard](assets/img/t1-05-carte.png)
+![Section Carte](assets/img/t1-05-carte.png)
 
 Pour ce tutoriel :
 
-| Réglage | Valeur |
+| Réglage (section Carte) | Valeur |
 |---|---|
-| Titre | `Vallée de Valdoré : 24 communes` |
-| Onglet d'accueil : intitulé | `Présentation` |
-| Informations clés | une par ligne : `Territoire : 24 communes`, `Régions : 4`… |
-| Texte | quelques lignes de présentation (`# titre`, `**gras**`, `- liste` sont reconnus) |
 | Variable à cartographier | `Taux de chômage (%)` |
 | Représentation | `Carte choroplèthe (recommandé)` |
-| Classification | `Quantiles`, 4 classes |
+| Classification (sous « Réglages avancés ») | `Quantiles`, 4 classes |
 | Filtres du dashboard | cochez `Région` |
 
 La liste « Représentation » ne propose que les cartes que les données permettent : une mesure absolue (population)
@@ -84,20 +82,17 @@ sur des polygones est déconseillée en choroplèthe, car la couleur suivrait la
 suggère alors de la rapporter à la superficie ou à un autre champ (« Rapporter à »). Voir
 [Représentations de la carte](reference-editeur.md#representations-carte).
 
-En bas de la page, le style de la couche QGIS peut être repris (couleurs, classes) et la disposition choisie
-(« une seule page, plus l'onglet Sources », ou un onglet de présentation en plus).
+Le style de la couche QGIS est proposé parmi les représentations quand la couche est classée.
 
-![Bas de la section Carte](assets/img/t1-05b-carte-bas.png)
+## 4. Ajuster les chiffres
 
-## 4. Ajuster les cartes d'indicateurs
-
-La section **4. Cartes d'indicateurs** liste les chiffres affichés en tête du dashboard. Trois cartes sont
+La section **Chiffres** liste les chiffres affichés en tête du dashboard. Trois cartes sont
 proposées (nombre d'entités, population 2014, population 2024). Ajoutez-en deux avec **Ajouter une carte** :
 
 1. `Revenu médian moyen` : calcul **Moyenne**, champ `REVENU_MEDIAN`, unité `€`, 0 décimale.
 2. `Taux de chômage moyen` : calcul **Moyenne**, champ `TAUX_CHOMAGE`, unité `%`, 1 décimale.
 
-![Section Cartes d'indicateurs](assets/img/t1-06-indicateurs.png)
+![Section Chiffres](assets/img/t1-06-indicateurs.png)
 
 Chaque carte est recalculée quand on filtre ou qu'on sélectionne une commune. Le catalogue d'indicateurs
 (bouton du même nom) propose des calculs prêts à l'emploi : somme, moyenne, médiane, minimum, maximum, rapport
@@ -105,7 +100,7 @@ entre deux champs, part d'une catégorie…
 
 ## 5. Ajouter des graphiques
 
-La section **5. Graphiques** démarre vide ou avec une proposition. Cliquez sur **Ajouter un graphique**, choisissez
+La section **Graphiques** démarre vide ou avec une proposition. Cliquez sur **Ajouter un graphique**, choisissez
 un **type**, puis les champs.
 
 **Graphique 1, barres par catégorie** : type `Barres par catégorie`, catégorie `Région`, indicateur
@@ -124,12 +119,14 @@ Le texte sous le formulaire dit si le graphique est réalisable (« 24 catégori
 un graphique incomplet est marqué ⚠ dans la liste : corrigez-le ou supprimez-le avant l'export.
 Les quatorze types disponibles sont décrits dans [Types de graphiques](reference-editeur.md#types-graphiques).
 
-## 6. Mettre en page
+## 6. Régler l'ensemble et la disposition
 
-La section **6. Mise en page** affiche les tuiles sur une grille de 12 colonnes, telles qu'elles apparaîtront.
-Le menu **Onglet** choisit la page à disposer (Présentation, Tableau de bord, Sources).
+La section **Dashboard** règle le titre (`Vallée de Valdoré : 24 communes`), l'onglet d'accueil (intitulé
+`Présentation`, informations clés une par ligne comme `Territoire : 24 communes`, quelques lignes de texte :
+`# titre`, `**gras**`, `- liste`), la disposition et le format d'impression. L'aperçu montre les tuiles sur
+une grille de 12 colonnes ; la liste **Onglet** choisit la page affichée.
 
-![Section Mise en page](assets/img/t1-08-mise-en-page.png)
+![Section Dashboard](assets/img/t1-08-mise-en-page.png)
 
 - **Glisser** une tuile pour la déplacer, tirer son **coin** pour la redimensionner.
 - **Ajouter** pose un filtre, un tableau, un groupe, un titre, un texte, une image ou une carte à comparer.
@@ -142,7 +139,8 @@ Pour ce tutoriel, la disposition par défaut convient.
 
 ## 7. Exporter
 
-La section **7. Export** choisit le dossier de destination (vide ou à créer : rien n'est jamais écrasé).
+La section **Export** (ou le bouton **Exporter…**) choisit le dossier de destination : vide ou à créer. Pour
+réexporter au même endroit, cochez « Remplacer l'export précédent contenu dans ce dossier ».
 
 ![Section Export](assets/img/t1-09-export.png)
 
@@ -156,7 +154,7 @@ Plusieurs réglages utiles :
 
 Cliquez sur **Exporter**. Le message « Export terminé : 24 entité(s)… » apparaît ; **Ouvrir dans le navigateur**
 affiche le résultat. Le dashboard est aussi **enregistré dans le projet QGIS** : en rouvrant le projet, le bouton
-« Ouvrir un dashboard… » de la section 1 le reprend où vous l'aviez laissé.
+**Ouvrir** de l'accueil le reprend où vous l'aviez laissé.
 
 ## 8. Le résultat
 
@@ -171,8 +169,8 @@ restreint tout d'un coup. La suite est décrite dans [Utiliser le dashboard expo
 
 ## Pour aller plus loin
 
-- Réutiliser cette mise en forme sur une autre couche : bouton **Enregistrer comme modèle…** (section 7), puis
-  **Appliquer un modèle…** (section 1).
+- Réutiliser cette mise en forme sur une autre couche : **Enregistrer sous…** à côté de « Profil », puis
+  choisissez ce profil après avoir lu la nouvelle couche.
 - Reprendre le travail plus tard : **Enregistrer le dossier de travail…** conserve dashboard et réglages.
 - Votre jeu de données est une série de tables statistiques (une ligne par pays, des centaines de colonnes
   « statistique n°1, n°2… ») : voir le [tutoriel 2](tutoriel-tables-statistiques.md).

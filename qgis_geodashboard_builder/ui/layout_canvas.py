@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from qgis.core import Qgis
-from qgis.PyQt.QtCore import QDate, QPointF, QRectF, QSizeF, Qt, pyqtSignal
+from qgis.PyQt.QtCore import QDate, QPointF, QRectF, QSizeF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import (
     QBrush,
     QColor,
@@ -94,6 +94,7 @@ from ..core.present import color_of, format_number, radius_of, rows_for
 from ..core.templates import MAX_FILTERS
 from ..core.thematic import BAR_WIDTH, STACK_WIDTH, TEXT_LINE, TEXT_WIDTH, scatter_points
 from ..core.wizard import DECOR_TYPES
+from ..exporters.manifest import field_labels
 
 CELL = (PAGE_WIDTH - (COLUMNS - 1) * GAP) / COLUMNS
 HANDLE = 14
@@ -126,7 +127,7 @@ def circle_radius(block: dict, i: int) -> float:
     value = block["values"][i]
     if value is None or value <= 0 or not block["maxValue"]:
         return 0.0
-    return max(2.0, block["maxRadius"] * (value / block["maxValue"]) ** 0.5)
+    return max(2.0, block["maxRadius"] * (value / block["maxValue"]) ** block.get("exponent", 0.5))
 
 
 def class_color(block: dict, value) -> str:
@@ -205,6 +206,11 @@ class Content:
     shapes: list | None = None                       # QPainterPath ou QPointF par entité (Web Mercator)
     extra_blocks: dict = field(default_factory=dict)  # cartes supplémentaires, par identifiant
     remap: Callable | None = None                    # recalcule les cartes après une modification
+
+    def names(self, dataset: str | None = None) -> dict[str, str]:
+        """Libellés saisis pour les champs d'une source (la couche principale par défaut)."""
+        source = dataset or (self.dashboard.sources[0].id if self.dashboard.sources else "")
+        return field_labels(self.dashboard).get(source, {})
 
     def block(self, cid: str) -> dict | None:
         return self.map_block if cid == MAIN_MAP else self.extra_blocks.get(cid)
@@ -364,7 +370,8 @@ class Tile(QGraphicsObject):
     def _paint_chart(self, painter: QPainter, content: Content) -> None:
         options = self.canvas.component(self.cid).options
         labels = {i.id: i.label for i in content.dashboard.indicators}
-        self._title(painter, default_title(options, labels.get(options.get("indicator"))))
+        self._title(painter, default_title(options, labels.get(options.get("indicator")),
+                                           content.names(options.get("dataset"))))
         data = self.canvas.chart_data(options)
         body = self.body()
         if not data.categories:
@@ -773,8 +780,9 @@ class Tile(QGraphicsObject):
         width = body.width() / len(fields)
         painter.setFont(_font(8, True))
         painter.setPen(TEXT)
+        names = content.names(dataset)
         for k, name in enumerate(fields):
-            _text(painter, QRectF(body.x() + k * width, body.y(), width - 4, line), name)
+            _text(painter, QRectF(body.x() + k * width, body.y(), width - 4, line), names.get(name, name))
         painter.setPen(BORDER)
         painter.drawLine(QPointF(body.x(), body.y() + line), QPointF(body.right(), body.y() + line))
         painter.setFont(_font(8))
@@ -800,7 +808,8 @@ class Tile(QGraphicsObject):
         names = options.get("fields") or [options.get("field")]
         painter.setFont(_font(9))
         x, y = 8.0, 8.0
-        for name in names:
+        labels = content.names(options.get("dataset"))
+        for name in (labels.get(n, n) for n in names):
             width = QFontMetrics(painter.font()).horizontalAdvance(f"{name} ▾") + 16
             painter.setPen(QPen(BORDER, 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -1314,7 +1323,14 @@ class LayoutCanvas(QWidget):
         add_menu.addAction("Groupe (cadre titré)…").triggered.connect(lambda: self.add_decor("group"))
         self.add_button.setMenu(add_menu)
         bar.insertWidget(bar.indexOf(self.align_button), self.add_button)
+        second = QHBoxLayout()                 # deux rangées : l'aperçu reste étroit à côté des réglages
+        for widget in (self.mode_button, self.undo_button, self.redo_button, self.zoom_out,
+                       self.zoom_in, self.zoom_fit):
+            bar.removeWidget(widget)
+            second.addWidget(widget)
+        second.addStretch(1)
         layout.addLayout(bar)
+        layout.addLayout(second)
         self.props = QWidget()                 # propriétés de la tuile titre / texte / image choisie
         props = QHBoxLayout(self.props)
         props.setContentsMargins(0, 0, 0, 0)
@@ -1387,6 +1403,10 @@ class LayoutCanvas(QWidget):
         self.update_align_actions()
 
     # ---- contenu
+    def resizeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self.fit)                    # la page reste entière à toute taille
+
     def set_content(self, content: Content | None, frames: dict[str, dict[str, Frame]] | None = None) -> None:
         """Affiche un dashboard construit ; `frames` : cadres enregistrés (sinon ceux du dashboard)."""
         self.content = content

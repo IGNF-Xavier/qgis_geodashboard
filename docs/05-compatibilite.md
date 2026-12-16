@@ -1,6 +1,6 @@
 # F. Matrice de compatibilité
 
-> **État au 16 décembre 2026 (version 0.21.0)** : la suite complète (575 tests) passe sur QGIS 3.44.16 et 4.4.0
+> **État au 16 décembre 2026 (version 1.0.0)** : la suite complète (588 tests) passe sur QGIS 3.44.16 et 4.4.0
 > sous Windows, et `qgisMaximumVersion=4.99`. Linux et macOS n'ont pas été essayés ; aucune intégration continue
 > ne lance QGIS.
 

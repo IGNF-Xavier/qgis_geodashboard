@@ -75,7 +75,7 @@ JSON, validé par du code Python (sans dépendance à `jsonschema`).
 
 `pages` est facultatif : chaque page est un onglet et liste les composants qu'elle affiche (20 onglets au plus),
 avec leur position sur la grille (`frames`). Un dashboard peut contenir plusieurs cartes (la principale et 8 à
-comparer), jusqu'à 60 graphiques, 24 cartes de chiffres, plusieurs tableaux et des filtres posés dans un onglet.
+comparer), jusqu'à 60 graphiques, 120 cartes de chiffres, plusieurs tableaux et des filtres posés dans un onglet.
 Le filtre d'en-tête est commun à toutes les pages. L'ancre de l'adresse (`#analysis`) ouvre un onglet. L'exemple
 ci-dessus est volontairement réduit : la référence est `core/config.py`.
 

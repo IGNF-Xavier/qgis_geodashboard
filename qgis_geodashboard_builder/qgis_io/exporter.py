@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import json
+import shutil
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,7 +23,7 @@ from ..core.model import Dashboard, Geometry
 from ..core.rules import DEFAULT_RULES
 from ..core.templates import required_fields
 from ..core.thematic import ANCHORED, CARTOGRAM_TEMPLATES, THEMATIC_TEMPLATES, geometry_points
-from ..exporters.html_folder import write_export
+from ..exporters.html_folder import is_previous_export, write_export
 from ..exporters.manifest import (
     ExportCancelled,
     ExportError,
@@ -69,7 +71,8 @@ class ExportJob:
 
     def __init__(self, dashboard: Dashboard, layer: QgsVectorLayer, target: str | Path, *,
                  tolerance_ratio: float = DEFAULT_TOLERANCE_RATIO, make_zip: bool = False,
-                 tables: Mapping[str, QgsVectorLayer] | None = None) -> None:
+                 tables: Mapping[str, QgsVectorLayer] | None = None,
+                 replace: bool = False) -> None:
         problems = errors(config.validate(config.to_dict(dashboard)))
         if problems:
             raise ExportError("; ".join(f"{p.where}: {p.message}" for p in problems))
@@ -80,8 +83,13 @@ class ExportJob:
         if dashboard.map is not None and info.geometry is None:
             raise ExportError("une carte demande une couche avec géométrie : choisissez « Pas de carte »")
         self.target = Path(target)
-        if self.target.exists() and (not self.target.is_dir() or any(self.target.iterdir())):
-            raise FileExistsError(f"le dossier {self.target} existe et n'est pas vide")
+        self.replace = replace and is_previous_export(self.target)
+        if not self.replace and self.target.exists() and (
+                not self.target.is_dir() or any(self.target.iterdir())):
+            raise FileExistsError(
+                f"le dossier {self.target} existe et n'est pas vide"
+                + (" (export précédent : cochez « Remplacer l'export précédent »)"
+                   if is_previous_export(self.target) else ""))
         names = required_fields(dashboard)
         unknown = [n for n in names if info.field(n) is None]
         if unknown:
@@ -187,7 +195,10 @@ class ExportJob:
         if is_canceled():
             raise ExportCancelled()
         report(90)
+        # un remplacement s'écrit à côté, et ne prend la place de l'ancien qu'une fois contrôlé
         target = self.target
+        if self.replace:
+            target = Path(tempfile.mkdtemp(prefix=self.target.name + ".nouveau-", dir=self.target.parent))
         written = write_export(target, payload, geometry_text)      # point de non-retour
         findings = verify_export(target)
         blocking = errors(findings)
@@ -197,6 +208,9 @@ class ExportJob:
                               + "; ".join(f"{p.where}: {p.message}" for p in blocking))
         warnings = ([f"{p.where}: {p.message}" for p in findings] + cleaning_report.messages()
                     + list(geometry_result.warnings) + volume_warnings(geometry_result) + shape_notes)
+        if self.replace:
+            written = _swap(target, self.target, written)
+            target = self.target
         zip_path = zip_folder(target) if self.make_zip else None
         if classification is not None:
             warnings += classification.warnings
@@ -275,6 +289,20 @@ def volume_warnings(result) -> list[str]:
                      + f" : au-delà de {DEFAULT_RULES.max_vertices:,}".replace(",", " ")
                      + ", la carte peut être lente ; réduisez la couche (sélection, emprise)")
     return notes
+
+
+def _swap(new: Path, old: Path, written: list[Path]) -> list[Path]:
+    """Met le nouvel export à la place de l'ancien ; l'ancien n'est effacé qu'ensuite."""
+    aside = Path(tempfile.mkdtemp(prefix=old.name + ".ancien-", dir=old.parent))
+    aside.rmdir()
+    old.rename(aside)
+    try:
+        new.rename(old)
+    except OSError:
+        aside.rename(old)
+        raise
+    shutil.rmtree(aside, ignore_errors=True)
+    return [old / path.relative_to(new) for path in written]
 
 
 def _remove_written(target: Path, written: list[Path]) -> None:

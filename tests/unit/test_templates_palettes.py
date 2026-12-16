@@ -58,9 +58,9 @@ def test_optional_components_are_left_out():
 
 def test_template_refuses_too_many_indicators_and_orphan_chart():
     with pytest.raises(ValueError):
-        territorial_dashboard("x", Source("s1", "c"), MapSpec("choropleth"), [POP] * 31)
+        territorial_dashboard("x", Source("s1", "c"), MapSpec("choropleth"), [POP] * 201)
     with pytest.raises(ValueError):
-        territorial_dashboard("x", Source("s1", "c"), MapSpec("choropleth"), [POP], cards=["POP"] * 25)
+        territorial_dashboard("x", Source("s1", "c"), MapSpec("choropleth"), [POP], cards=["POP"] * 121)
     with pytest.raises(ValueError):
         territorial_dashboard("x", Source("s1", "c"), MapSpec("choropleth"), [POP], cards=["inconnu"])
     with pytest.raises(ValueError):

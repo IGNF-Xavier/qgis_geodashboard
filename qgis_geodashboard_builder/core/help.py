@@ -14,8 +14,8 @@ GUIDE = Path(__file__).resolve().parents[1] / "help" / "guide.md"
 MAX_RESULTS = 12
 
 # section de l'éditeur (même ordre que `wizard_dialog.SECTIONS`) → début du titre du chapitre du guide
-SECTION_TOPICS = ("1. Données", "2. Champs", "3. Carte", "4. Cartes d'indicateurs", "5. Graphiques",
-                  "6. Mise en page", "7. Export")
+SECTION_TOPICS = ("1. Données", "2. Champs", "3. Carte", "4. Chiffres", "5. Graphiques",
+                  "6. Dashboard", "7. Export")
 
 
 @dataclass(frozen=True)

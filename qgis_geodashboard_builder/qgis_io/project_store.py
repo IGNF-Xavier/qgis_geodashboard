@@ -20,6 +20,19 @@ def save_to_project(dashboard: Dashboard, project: QgsProject | None = None) -> 
     project.setDirty(True)
 
 
+def save_export_folder(folder: str, project: QgsProject | None = None) -> None:
+    """Dernier dossier d'export, pour « Réexporter » ; hors de la configuration du dashboard."""
+    project = project or QgsProject.instance()
+    project.writeEntry(SCOPE, "export_folder", folder)
+    project.setDirty(True)
+
+
+def export_folder(project: QgsProject | None = None) -> str:
+    project = project or QgsProject.instance()
+    text, found = project.readEntry(SCOPE, "export_folder", "")
+    return text if found else ""
+
+
 def load_from_project(project: QgsProject | None = None) -> Dashboard | None:
     """Dashboard enregistré dans le projet, ou None. Lève `ConfigError` si illisible."""
     project = project or QgsProject.instance()

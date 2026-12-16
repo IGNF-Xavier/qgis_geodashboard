@@ -3,7 +3,7 @@
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navigateur, sans QGIS ni connexion.
 
-> 🧪 **Version de test (0.20), expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.0, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/>
@@ -31,12 +31,12 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 
 ## 🚀 Prise en main
 
-- **Éditeur** : menu **Extensions > GeoDashboard Builder**, choisissez une couche et suivez les sections.
-  L'aide intégrée s'ouvre avec la touche F1.
+- **Une seule entrée** : menu **Extensions > GeoDashboard Builder**. L'accueil permet de créer (couche, couches
+  statistiques, données fictives), de reprendre un dashboard et de gérer les profils. L'aide s'ouvre avec F1.
 - **Tutoriel** : [premier dashboard en 20 minutes](https://ignf-xavier.github.io/qgis_geodashboard/tutoriel-premier-dashboard)
   avec une couche fournie, puis [tables statistiques, profil et curation](https://ignf-xavier.github.io/qgis_geodashboard/tutoriel-tables-statistiques).
-- **Essai rapide** : *Copier le jeu d'exemple (données fictives)…* crée un dossier avec des couches, un profil,
-  une curation et des traductions. Pas à pas : [Jeu d'exemple](https://ignf-xavier.github.io/qgis_geodashboard/exemple).
+- **Essai rapide** : sur l'accueil, *Essayer : communes fictives* ou *statistiques fictives*. Pas à pas :
+  [Jeu d'exemple](https://ignf-xavier.github.io/qgis_geodashboard/exemple).
 
 ## 🧩 Vos propres tables statistiques
 
@@ -48,15 +48,15 @@ Pour des tables dont les champs sont numérotés (libellé, valeur, pourcentage,
 | `curation.json` | titres, onglets, graphiques, cartes d'indicateurs, choix de la carte |
 | `curation_libelles.csv` | traductions des libellés (`texte d'origine ; traduction`) |
 
-Le menu offre **Déposer des fichiers…** (reconnaissance, validation et copie au bon endroit, sans redémarrer
-QGIS) et **Copier le profil d'exemple…**. Format détaillé : [Profils, curation et traductions](docs/profils.md).
+Ces fichiers se réunissent en **profils** nommés (**Gérer les profils…** : créer des règles de lecture sans
+code, importer, exporter pour partager). Format détaillé : [Profils, curation et traductions](docs/profils.md).
 
 ## ⚠️ Limites
 
 - Un seul territoire de référence par dashboard (couche de polygones ou de points) ; pas de lignes, de rasters,
   d'export PDF (l'impression du navigateur sert à cela) ni de publication en ligne intégrée.
 - Pas de fond de carte (le dossier est autonome).
-- Testé surtout sous Windows. Le ZIP a été chargé dans QGIS 3.44 et les entrées du menu essayées ; la boîte de
+- Testé surtout sous Windows. Le ZIP a été chargé dans QGIS 3.44 et les parcours essayés par pilotage du programme ; la boîte de
   dialogue « Installer depuis un ZIP » n'a pas été essayée à la main.
 - La proposition automatique s'appuie sur la forme des libellés : elle propose, vous retouchez.
 

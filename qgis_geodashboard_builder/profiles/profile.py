@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -425,7 +426,7 @@ def load_profile(user_path: Path | None = None) -> tuple[Profile, list[str]]:
 
 
 def load_profiles(
-    user_dir: Path | None = None, legacy_user: Path | None = None
+    user_dir: Path | None = None, legacy_user: Path | None = None, extra_files: Iterable[Path] = ()
 ) -> tuple[dict[str, Profile], list[str]]:
     """Tous les profils : ceux qui sont livrés, puis ceux du dossier utilisateur.
 
@@ -447,8 +448,9 @@ def load_profiles(
             problems += [f"{Path(legacy_user).name} : {p}" for p in extra]
         except (OSError, ValueError) as error:
             problems.append(f"{Path(legacy_user).name} illisible, profil livré utilisé ({error})")
-    if user_dir is not None and Path(user_dir).is_dir():
-        for path in sorted(Path(user_dir).glob("*.json")):
+    files = sorted(Path(user_dir).glob("*.json")) if user_dir is not None and Path(user_dir).is_dir() else []
+    if files or extra_files:
+        for path in [*files, *extra_files]:          # ensuite, les règles des profils nommés
             try:
                 data = _read(path)
                 identifier = data["id"] if isinstance(data.get("id"), str) and data["id"] else path.stem

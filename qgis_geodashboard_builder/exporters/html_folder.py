@@ -84,3 +84,17 @@ def write_export(target: Path, payload: Mapping, geometry_json: str) -> list[Pat
     }
     put(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
     return written
+
+
+def is_previous_export(folder: Path) -> bool:
+    """Vrai si le dossier contient un export du plugin et rien d'autre : lui seul peut être remplacé."""
+    folder = Path(folder)
+    try:
+        manifest = json.loads((folder / MANIFEST_NAME).read_text(encoding="utf-8"))
+        listed = set(manifest["files"]) | {MANIFEST_NAME}
+        if manifest["format"] != "geodashboard-export":
+            return False
+        found = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return found <= listed

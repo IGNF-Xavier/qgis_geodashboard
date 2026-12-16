@@ -95,3 +95,16 @@ def test_series_templates_keep_layer_colours_and_size():
     assert check_thematic({"template": "text", "series": ["a"]}) == []
     bad = dict(good, seriesColors=["red"], symbolSize=4000)
     assert {key for key, _ in check_thematic(bad)} == {"seriesColors", "symbolSize"}
+
+
+def test_flannery_compensation_changes_radii_and_is_saved():
+    from qgis_geodashboard_builder.core.present import radius_of
+
+    spec = MapSpec("colored_symbols", field="A", color="B", flannery=True)
+    d = dashboard(spec)
+    columns = {"A": [1.0, 3.0, 2.0], "B": [2.0, 4.0, 6.0]}
+    result = ClassificationResult("quantile", 1, [(0, 10)], [3, 0])
+    block = build_payload(d, columns, 3, result)["dashboard"]["map"]
+    assert block["exponent"] == 0.5716
+    sample = {"values": [25.0], "maxValue": 100.0, "maxRadius": 28}
+    assert radius_of(sample, 0) == 14 and radius_of({**sample, "exponent": 0.5716}, 0) < 14

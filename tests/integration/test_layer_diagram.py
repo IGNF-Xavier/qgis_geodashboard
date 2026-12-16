@@ -129,3 +129,30 @@ def test_cartograms_are_previewed_exported_and_resumed(project, tmp_path, templa
     assert again.task.waitForFinished(20000)
     QgsApplication.processEvents()
     assert again.template_box.currentData() == template
+
+
+def test_flannery_is_offered_for_circles_exported_and_resumed(project, tmp_path):  # noqa: F811
+    dialog = WizardDialog(project=project)
+    read(dialog)
+    for name in ("POP",):
+        if dialog.needs_confirmation(name):
+            dialog.confirm_changed(name, True)
+    dialog.go(2)
+    dialog.variable_box.setCurrentIndex(dialog.variable_box.findData("POP"))
+    dialog.template_box.setCurrentIndex(dialog.template_box.findData("proportional_symbols"))
+    dialog.show_advice()
+    assert not dialog.thematic_rows["Cercles"].isHidden()
+    dialog.flannery_check.setChecked(True)
+    assert dialog.map_problem() == "", dialog.map_problem()
+    dialog.go(6)
+    target = tmp_path / "export"
+    dialog.folder_edit.setText(str(target))
+    run_export(dialog)
+    script = (target / "data" / "dashboard.js").read_text(encoding="utf-8")
+    data = json.loads(json.loads(script[script.index("JSON.parse(") + 11:script.rindex(");")]))
+    assert data["map"]["exponent"] == 0.5716
+    again = WizardDialog(project=project)
+    again.resume()
+    assert again.task.waitForFinished(20000)
+    QgsApplication.processEvents()
+    assert again.flannery_check.isChecked()

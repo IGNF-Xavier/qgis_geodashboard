@@ -10,12 +10,14 @@ guide = (ROOT / "qgis_geodashboard_builder" / "help" / "guide.md").read_text(enc
 
 # titre exact -> (image, légende) ; l'image est insérée juste après le titre
 PICTURES = {
+    "### Accueil": ("accueil.png", "L'accueil"),
+    "### Profils": ("profils.png", "Gestion des profils"),
     "### 1. Données": ("t1-02-donnees-lues.png", "Section Données, après la lecture de la couche"),
-    "### 2. Champs": ("t1-04-champs-confirmes.png", "Section Champs : rôles confirmés et libellés"),
-    "### 3. Carte et dashboard": ("t1-05-carte.png", "Section Carte et dashboard"),
-    "### 4. Cartes d'indicateurs": ("t1-06-indicateurs.png", "Section Cartes d'indicateurs"),
+    "### 2. Champs et nettoyage": ("t1-04-champs-confirmes.png", "Champs : rôles et libellés"),
+    "### 3. Carte": ("t1-05-carte.png", "Section Carte"),
+    "### 4. Chiffres": ("t1-06-indicateurs.png", "Section Chiffres"),
     "### 5. Graphiques": ("t1-07-graphique.png", "Section Graphiques"),
-    "### 6. Mise en page": ("t1-08-mise-en-page.png", "Section Mise en page"),
+    "### 6. Dashboard": ("t1-08-mise-en-page.png", "Section Dashboard"),
     "### 7. Export": ("t1-09-export.png", "Section Export"),
     "## Utiliser le dossier exporté": ("t1-10-dashboard-main.png", "Un dashboard exporté"),
 }
@@ -28,6 +30,11 @@ for line in lines:
         name, caption = PICTURES[line]
         out += ["", f"![{caption}](assets/img/{name})"]
 text = "\n".join(out) + "\n"
+# la galerie des représentations termine la section « Carte »
+gallery = (ROOT / "tools" / "galerie.md").read_text(encoding="utf-8")
+following = "### 4. Chiffres"
+assert following in text
+text = text.replace(following, gallery + "\n" + following, 1)
 marker = "## À quoi sert l'extension"
 toc = (
     "> 📚 **Pas à pas** : [tutoriel 1](tutoriel-premier-dashboard.md), "

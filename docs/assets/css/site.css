@@ -24,6 +24,10 @@ body{margin:0;font:17px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica
 .content li{margin:.35em 0}
 .content ul,.content ol{padding-left:1.5em}
 .content a{color:#1565c0}
+.galerie{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1.2em;margin:1.2em 0}
+.galerie figure{margin:0}
+.galerie img{margin:0 0 .4em;width:100%}
+.galerie figcaption{font-size:.92em;line-height:1.35}
 .content img{display:block;max-width:100%;height:auto;margin:1.1em 0;border:1px solid var(--trait);border-radius:8px;box-shadow:0 2px 10px rgba(20,40,80,.1)}
 .content table{border-collapse:collapse;margin:1.2em 0;font-size:.95em;display:block;overflow-x:auto;max-width:100%}
 .content th,.content td{border:1px solid var(--trait);padding:7px 12px;text-align:left;vertical-align:top}

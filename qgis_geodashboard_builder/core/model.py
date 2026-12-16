@@ -98,6 +98,7 @@ class MapSpec:
     series_colors: list[str] | None = None  # couleurs des champs représentés (None : palette)
     symbol_size: float | None = None        # diamètre ou hauteur maximale, en pixels
     from_layer: bool = False                # réglages repris des diagrammes de la couche QGIS
+    flannery: bool = False                  # cercles proportionnels : compensation de Flannery
 
 
 @dataclass

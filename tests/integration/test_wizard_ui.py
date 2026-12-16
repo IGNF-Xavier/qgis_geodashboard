@@ -516,6 +516,7 @@ def test_page_layout_and_titles_reach_the_dashboard(project):
     dialog.go(2)
     dialog.variable_box.setCurrentIndex(dialog.variable_box.findData("TAUX"))
     assert [p.id for p in dialog.build().pages] == ["main", "sources"]       # par défaut : une page
+    dialog.go(5)                                          # panneau « Dashboard »
     assert not dialog.page_title_rows["map"].isVisibleTo(dialog)
     assert dialog.page_title_rows["main"].isVisibleTo(dialog)
     dialog.layout_box.setCurrentIndex(dialog.layout_box.findData("tabs"))
@@ -891,7 +892,6 @@ def test_a_model_is_saved_and_applied_to_other_data_listing_what_is_missing(proj
     fresh.addMapLayer(other)
     again = WizardDialog(project=fresh)
     read(again)
-    assert again.model_button.isEnabled()
     again.apply_model(str(path))
     report = again.model_report.text()
     assert "Modèle « Modèle communal » appliqué" in report and "Comparaison" in report and "POP" in report
@@ -1629,26 +1629,41 @@ def test_catalogue_adds_cards_and_keeps_a_personal_entry(project, tmp_path, monk
     assert before >= 1
 
 
-def test_library_saves_lists_and_applies_a_model(project, tmp_path, monkeypatch):
-    from qgis_geodashboard_builder.core import library
-    from qgis_geodashboard_builder.ui import library_dialog, wizard_dialog
+def test_a_profile_is_saved_from_the_editor_then_chosen_again(project, tmp_path, monkeypatch):
+    from qgis_geodashboard_builder.profiles.actions import ProfileActions
+    from qgis_geodashboard_builder.ui import profiles_dialog, wizard_dialog
+    monkeypatch.setattr(ProfileActions, "user_dir", staticmethod(lambda: tmp_path / "user"))
     monkeypatch.setattr(wizard_dialog, "library_folder", lambda: tmp_path / "lib")
     monkeypatch.setattr(wizard_dialog.QInputDialog, "getText",
-                        staticmethod(lambda *a, **k: ("Bilan communal" if "Nom" in a[2] else "Communes",
-                                                      True)))
+                        staticmethod(lambda *a, **k: ("Bilan communal", True)))
     dialog = WizardDialog(project=project)
     read(dialog)
-    dialog.save_to_library()
-    infos = library.list_models(tmp_path / "lib")
-    assert [i.name for i in infos] == ["Bilan communal"] and infos[0].description == "Communes"
-    picker = library_dialog.LibraryDialog(folder=tmp_path / "lib")
-    assert picker.models.count() == 1 and picker.apply_button.isEnabled()
-    picker.apply()
-    assert picker.applied == infos[0].path
+    dialog.title_edit.setText("Titre du profil")
+    dialog.save_profile_as()
+    assert "enregistré" in dialog.status_label.text(), dialog.status_label.text()
+    key = dialog.profile_box.currentData()
+    assert key.startswith("profil:") and "reconnu" in dialog.profile_box.currentText()
+    dialog.title_edit.setText("Titre mis à jour")
+    dialog.save_profile()                                  # le profil choisi est mis à jour sans question
+
     again = WizardDialog(project=project)
     read(again)
-    again.apply_model(str(picker.applied))
-    assert "appliqué" in again.model_report.text()
+    asked, no = [], wizard_dialog.QMessageBox.StandardButton.No
+    monkeypatch.setattr(wizard_dialog.QMessageBox, "question",
+                        staticmethod(lambda *a: asked.append(a) or no))
+    again.choose_profile(again.profile_box.findData(key))
+    assert not asked and again.title_edit.text() == "Titre mis à jour"
+    again.title_edit.setText("Mon titre")
+    again.choose_profile(again.profile_box.findData(key))  # des réglages en cours : on demande d'abord
+    assert asked and again.title_edit.text() == "Mon titre"
+
+    manager = profiles_dialog.ProfilesDialog(again.profile_actions.store(tmp_path / "lib"))
+    row = next(i for i, e in enumerate(manager.entries) if e.key == key)
+    manager.list.setCurrentRow(row)
+    assert "présentation" in manager.list.currentItem().text() and manager.delete_button.isEnabled()
+    manager.export(str(tmp_path / "bilan.zip"))
+    manager.import_files([str(tmp_path / "bilan.zip")])
+    assert "Bilan communal (2)" in manager.detail.text()
 
 
 def label_row(dialog, name):

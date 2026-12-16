@@ -1,5 +1,24 @@
 # Journal des modifications
 
+## 1.0.0 — version expérimentale
+
+- Une seule entrée de menu : la fenêtre s'ouvre sur un accueil qui mène à tous les parcours (couche, couches
+  statistiques, exemples fictifs, reprise, profils).
+- Écran de travail : aperçu au centre, palette « Ajouter » à gauche, réglages de l'élément choisi à droite ;
+  représentations en vignettes, réglages fins repliés, confirmation d'un rôle en un clic.
+- « Réexporter » : le nouvel export remplace le précédent, seulement si le dossier ne contient que lui.
+- Profils nommés : liste, import, export, duplication, suppression ; choix et enregistrement pendant la
+  construction. Ils remplacent la bibliothèque de modèles (ses modèles restent listés).
+- Formulaire de création des règles de lecture à partir d'une couche.
+- Les communes fictives du tutoriel sont livrées avec l'extension.
+- Légende en cercles emboîtés pour les symboles proportionnels, les cercles colorés et les camemberts.
+- Option « Compensation de Flannery » (`map.flannery`) pour les symboles proportionnels et les cercles colorés.
+- Export SVG d'une carte : la légende est complète. Les symboles proportionnels n'en avaient aucune (deux
+  cercles témoins ajoutés) et les notes des autres cartes manquaient.
+- Dashboard exporté : sous un filtre, les graphiques et tableaux rétrécissent à la hauteur de leur contenu et la suite remonte.
+- Jusqu'à 200 chiffres et 120 cartes ; pages longues acceptées ; l'ordre des onglets est conservé à la réouverture.
+- Les titres automatiques, l'aperçu et le résumé des sections affichent les libellés saisis au lieu des noms de champs.
+
 ## 0.21.0 — version de test
 
 - Deux représentations de plus : barres empilées sur la carte et diagramme texte.

@@ -4,10 +4,12 @@ title: "Référence : l'éditeur"
 
 # Référence de l'éditeur
 
-L'éditeur se compose de **sept sections**, listées à gauche. Elles se consultent dans l'ordre voulu ; la liste
-rappelle l'état de chacune (couche lue, champs confirmés, nombre de cartes et de graphiques…). Les boutons du
-bas : **Aperçu dans le navigateur**, **Aide** (volet d'aide à droite, F1), **Précédent**, **Suivant**,
-**Fermer**. Le choix d'afficher ou non l'aide est gardé d'une session à l'autre.
+La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a l'**aperçu** au centre, les
+**réglages** à droite, la palette **Ajouter** et les **sections** à gauche, et en haut le bandeau du projet
+(titre, profil, Aperçu dans le navigateur, Exporter…, Aide, Accueil). Cliquer un élément de l'aperçu ouvre ses
+réglages.
+
+![L'accueil](assets/img/accueil.png)
 
 Cette page est un **index illustré** ; le détail de chaque réglage est dans le [guide utilisateur](guide.md).
 
@@ -15,11 +17,17 @@ Cette page est un **index illustré** ; le détail de chaque réglage est dans l
 |---|---|---|
 | 1 | [Données](#donnees) | choisir la couche, la lire, ajouter des tables complémentaires |
 | 2 | [Champs et nettoyage](#champs) | donner un rôle et un libellé à chaque champ, traiter les valeurs manquantes |
-| 3 | [Carte et dashboard](#carte) | titre, accueil, variable cartographiée, classification, filtres |
-| 4 | [Cartes d'indicateurs](#indicateurs) | les chiffres clés |
+| 3 | [Carte](#carte) | variable cartographiée, représentation, classification, filtres |
+| 4 | [Chiffres](#indicateurs) | les chiffres clés |
 | 5 | [Graphiques](#graphiques) | jusqu'à 60 graphiques |
-| 6 | [Mise en page](#mise-en-page) | onglets, grille de tuiles, filtres par onglet, tableaux |
-| 7 | [Export](#export) | dossier HTML, ZIP, modèle, dossier de travail |
+| 6 | [Dashboard](#mise-en-page) | titre, accueil, onglets, grille de tuiles, filtres par onglet, tableaux |
+| 7 | [Export](#export) | dossier HTML, ZIP, dossier de travail |
+
+## Profils {#profils}
+
+![Gestion des profils](assets/img/profils.png)
+
+Voir [Profils, curation et traductions](profils.md).
 
 ## 1. Données {#donnees}
 
@@ -28,8 +36,8 @@ Cette page est un **index illustré** ; le détail de chaque réglage est dans l
 - **Couche** : polygones ou points. Une table sans géométrie est acceptée (pas de carte). L'extension indique
   le nombre d'entités, de champs, le système de coordonnées et les problèmes bloquants (couche invalide, vide).
 - **Lire les données** charge les valeurs en arrière-plan (60 champs au plus). Votre couche n'est jamais modifiée.
-- **Appliquer un modèle…**, **Bibliothèque de modèles…** : reprennent la mise en forme d'un dashboard déjà fait
-  sur une autre couche. **Ouvrir un dashboard…** reprend un dossier de travail.
+- Le **profil** du bandeau reprend la présentation d'un dashboard déjà fait ; **Ouvrir un dashboard…** reprend
+  un dossier de travail.
 - **Tables complémentaires** : une autre couche du projet lue à côté de la principale (par exemple une pyramide des
   âges par région). Avec une **jointure** (champ de la table = champ de la couche), ses graphiques suivent le filtre
   et la sélection de la carte.
@@ -63,7 +71,7 @@ Au-dessus du tableau, deux zones : **codes de valeur manquante** (`-9999, 99999`
 manquants** (`inconnu; non renseigné`, séparés par « ; »). L'extension propose aussi, d'elle-même, les codes
 suspects qu'elle repère.
 
-## 3. Carte et dashboard {#carte}
+## 3. Carte {#carte}
 
 ![Section Carte et dashboard](assets/img/t1-05-carte.png)
 
@@ -87,7 +95,7 @@ ne sont pas proposées.
 |---|---|
 | Carte choroplèthe | un taux ou une valeur rapportée à une surface ou à une population |
 | Carte par catégories | un champ de catégories |
-| Symboles proportionnels | un effectif ou une mesure absolue : la surface du cercle suit la valeur |
+| Symboles proportionnels | un effectif ou une mesure absolue : la surface du cercle suit la valeur (compensation de Flannery en option) |
 | Cercles colorés par un taux | taille = une variable, couleur = classes d'une seconde variable |
 | Camemberts, barres sur la carte | 2 à 8 champs cochés |
 | Barres empilées sur la carte | la hauteur montre le total, les tranches la répartition |
@@ -100,13 +108,15 @@ ne sont pas proposées.
 | Style de la couche QGIS | reprend la symbologie de la couche : classes, couleurs, contours |
 | Pas de carte | chiffres, graphiques et tableau seulement |
 
-## 4. Cartes d'indicateurs {#indicateurs}
+🖼️ [Chaque représentation en image](guide.md#representations-en-images), dans le guide utilisateur.
+
+## 4. Chiffres {#indicateurs}
 
 ![Section Cartes d'indicateurs](assets/img/t1-06-indicateurs.png)
 
 Chaque carte montre un chiffre recalculé selon le filtre et la sélection. Réglages : titre, données, **calcul**
 (nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, décimales,
-sous-titre, source affichée. 24 cartes au plus. Boutons : **Ajouter une carte**, **Catalogue d'indicateurs…**, **Supprimer**,
+sous-titre, source affichée. 120 cartes au plus, tous onglets confondus. Boutons : **Ajouter une carte**, **Catalogue d'indicateurs…**, **Supprimer**,
 **Revenir aux cartes proposées**, **Garder cette carte dans mon catalogue**.
 
 ## 5. Graphiques {#graphiques}
@@ -137,7 +147,7 @@ ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correctio
 
 Les valeurs affichées sont des **sommes sur les entités visibles** : un graphique suit le filtre et la sélection.
 
-## 6. Mise en page {#mise-en-page}
+## 6. Dashboard {#mise-en-page}
 
 ![Section Mise en page](assets/img/t1-08-mise-en-page.png)
 
@@ -162,7 +172,7 @@ un onglet et peuvent ne viser que certains éléments.
 
 | Réglage ou bouton | Effet |
 |---|---|
-| Dossier de destination | vide ou à créer : rien n'est écrasé |
+| Dossier de destination | vide ou à créer ; un export précédent peut être remplacé (case à cocher) |
 | Page « Sources » | une mention par ligne |
 | Valeurs distinctes d'un champ de citation | listées en sources sans diffuser le champ |
 | Champs diffusés / restent sur ce poste | contrôle de ce qui quitte votre poste |
@@ -171,7 +181,6 @@ un onglet et peuvent ne viser que certains éléments.
 | **Exporter** | écrit le dossier HTML |
 | **Ouvrir dans le navigateur** | affiche l'export |
 | **Enregistrer dans le projet sans exporter** | garde les réglages dans le projet QGIS |
-| **Enregistrer comme modèle… / dans la bibliothèque…** | réutilisable sur une autre couche |
-| **Enregistrer le dossier de travail…** | dashboard et tables, à rouvrir par « Ouvrir un dashboard… » |
+| **Enregistrer le dossier de travail…** | dashboard et tables, à rouvrir depuis l'accueil |
 
 Voir aussi [Utiliser le dashboard exporté](dashboard-exporte.md).

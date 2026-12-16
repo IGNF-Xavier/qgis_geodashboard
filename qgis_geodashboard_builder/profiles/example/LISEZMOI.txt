@@ -7,9 +7,9 @@ curation_libelles.csv     traductions françaises des libellés (texte d'origine
 
 Pour l'essayer :
 1. Ajoutez les 4 couches de donnees_exemple.gpkg au projet QGIS.
-2. Menu GeoDashboard Builder > « Proposer un dashboard à partir de couches statistiques… ».
+2. Ouvrez GeoDashboard Builder > « À partir de couches statistiques ».
 3. Choisissez un dossier de sortie VIDE : copiez-y d'abord curation.json et curation_libelles.csv, ils sont
-   repris automatiquement. L'assistant s'ouvre sur la proposition ; modifiez-la puis exportez.
+   repris automatiquement. Puis « Proposer un dashboard », modifiez la proposition et exportez.
 
-Pour faire la même chose avec vos données : copiez le profil d'exemple, adaptez-le, puis déposez vos fichiers
-avec « Déposer des fichiers de profil, curation ou traductions… » (voir docs/profils.md).
+Pour faire la même chose avec vos données : « Gérer les profils… » > « Nouvelles règles de lecture… », ou
+copiez l'exemple de règles, adaptez-le puis « Importer… » (voir docs/profils.md).

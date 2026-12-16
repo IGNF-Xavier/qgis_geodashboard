@@ -14,6 +14,7 @@ from ..core.thematic import (
     BIVARIATE_COLORS,
     CARTOGRAM_TEMPLATES,
     FIXED_RADIUS,
+    FLANNERY_EXPONENT,
     MAX_DOTS,
     MAX_PARTS,
     MAX_RADIUS,
@@ -131,6 +132,7 @@ def thematic_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
         block.update(label=f"{name} (taille) et {second_label} (couleur)", sizeLabel=name,
                      colorLabel=second_label, values=values, colorValues=second,
                      maxValue=max(present, default=0), maxRadius=MAX_RADIUS,
+                     exponent=FLANNERY_EXPONENT if spec.flannery else 0.5,
                      ranges=[list(r) for r in first.ranges], counts=class_counts(first.ranges, second),
                      colors=palettes.colors(spec.palette or "sequential", len(first.ranges)))
         return block
