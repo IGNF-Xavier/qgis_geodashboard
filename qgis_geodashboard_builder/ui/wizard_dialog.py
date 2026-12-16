@@ -175,7 +175,12 @@ class WizardDialog(QDialog):
         super().__init__(parent)
         self.project = project or QgsProject.instance()
         self.setWindowTitle(TITLE)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint)
+        self.setSizeGripEnabled(True)
         self.resize(1320, 780)
+        saved = QgsSettings().value("geodashboard/window")      # taille et position de la dernière fois
+        if saved:
+            self.restoreGeometry(saved)
         self.layer: QgsVectorLayer | None = None
         self.table = None
         self.roles: dict[str, Role] = {}
@@ -286,7 +291,8 @@ class WizardDialog(QDialog):
         body.addWidget(self.status_label)
         buttons = QHBoxLayout()
         self.home_button = QPushButton("Accueil")
-        self.preview_button = QPushButton("Aperçu dans le navigateur")
+        self.preview_button = QPushButton("Aperçu")
+        self.preview_button.setToolTip("Ouvre le dashboard dans le navigateur, sans l'enregistrer")
         self.back_button, self.next_button = QPushButton("Précédent"), QPushButton("Suivant")
         self.close_button = QPushButton("Fermer")
         buttons.addWidget(self.progress, 1)
@@ -302,8 +308,9 @@ class WizardDialog(QDialog):
         for button in (self.preview_button, self.export_go_button, self.help_button, self.home_button):
             self.top_row.addWidget(button)
         self.title_edit.textChanged.connect(self.heading.setText)
+        self.title_edit.textChanged.connect(self.heading.setToolTip)
         self.help_panel = HelpPanel()
-        self.help_panel.setMinimumWidth(320)
+        self.help_panel.setMinimumWidth(280)
         self.help_panel.setMaximumWidth(460)
         outer.addWidget(self.help_panel)
         self.help_handle = QToolButton()
@@ -315,7 +322,9 @@ class WizardDialog(QDialog):
         self.help_handle.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
         self.help_button.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
         QShortcut(QKeySequence("F1"), self, activated=lambda: self.show_help(self.help_panel.isHidden()))
-        self.show_help(QgsSettings().value("geodashboard/help_open", True, type=bool))
+        screen = QApplication.primaryScreen().availableGeometry().width()
+        narrow = 1024 <= screen < 1500                  # portable : l'aide, repliée, laisse la fenêtre tenir
+        self.show_help(QgsSettings().value("geodashboard/help_open", not narrow, type=bool))
         self.sidebar.currentRowChanged.connect(self.sidebar_row)
         self.back_button.clicked.connect(lambda: self.go(self.pages.currentIndex() - 1))
         self.next_button.clicked.connect(lambda: self.go(self.pages.currentIndex() + 1))
@@ -377,7 +386,7 @@ class WizardDialog(QDialog):
         self.profile_bar = QFrame()
         self.profile_bar.setObjectName("projectBar")
         row = self.top_row = QHBoxLayout(self.profile_bar)
-        caption = QLabel("Projet de dashboard")
+        caption = QLabel("Projet")
         caption.setObjectName("projectCaption")
         row.addWidget(caption)
         self.heading = QLabel()
@@ -385,6 +394,7 @@ class WizardDialog(QDialog):
         font.setBold(True)
         self.heading.setFont(font)
         self.heading.setMaximumWidth(280)
+        self.heading.setMinimumWidth(40)     # un titre long se tronque au lieu d'élargir la fenêtre
         row.addWidget(self.heading)
         row.addSpacing(16)
         row.addWidget(QLabel("Profil"))
@@ -3237,7 +3247,12 @@ class WizardDialog(QDialog):
         self.result_label.setText("Dashboard enregistré dans le projet. Enregistrez le projet QGIS pour "
                                   "le conserver ; il pourra être repris depuis l'accueil.")
 
+    def done(self, result: int) -> None:
+        QgsSettings().setValue("geodashboard/window", self.saveGeometry())
+        super().done(result)
+
     def closeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
+        QgsSettings().setValue("geodashboard/window", self.saveGeometry())
         if self.export_task is not None:
             self.export_task.cancel()
         else:

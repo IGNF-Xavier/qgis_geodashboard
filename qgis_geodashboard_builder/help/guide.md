@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.0.0, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.1, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -33,7 +33,8 @@ gestionnaire d'extensions l'affichage des extensions expérimentales.
 
 ### Accueil
 
-La fenêtre s'ouvre sur trois blocs.
+La fenêtre s'ouvre sur un accueil : des cartes illustrées pour créer un dashboard ou l'essayer, puis
+« Reprendre » et « Profils ».
 
 - **Créer un dashboard** : « À partir d'une couche » ; « À partir de couches statistiques » (des tables que
   reconnaît un profil) ; « Essayer : communes fictives » et « Essayer : statistiques fictives », qui chargent
@@ -44,14 +45,17 @@ La fenêtre s'ouvre sur trois blocs.
 
 ### L'écran de travail
 
+La fenêtre s'agrandit (bouton « Agrandir » ou bords) : l'aperçu prend la place gagnée, ce qui facilite le
+placement des tuiles. Sa taille est retrouvée à la réouverture.
+
 Le dashboard est proposé dès la lecture des données ; on l'ajuste ensuite, dans l'ordre voulu.
 
 - Au centre, l'**aperçu** du dashboard : il suit les réglages. Cliquer un élément ouvre ses réglages.
 - À droite, les **réglages** de l'élément ou de la section ouverte.
 - À gauche, **Ajouter** (carte, chiffre, graphique, filtre, texte, données) et la liste des sections :
   Données, Champs et nettoyage, Carte, Chiffres, Graphiques, Dashboard, Export.
-- En haut, le bandeau **Projet de dashboard** : titre, profil (Enregistrer, Enregistrer sous…, Gérer…),
-  « Aperçu dans le navigateur », « Exporter… », « Aide », « Accueil ».
+- En haut, le bandeau **Projet** : titre, profil (Enregistrer, Enregistrer sous…, Gérer…),
+  « Aperçu » (dans le navigateur), « Exporter… », « Aide », « Accueil ».
 
 Les choix sont conservés d'une section à l'autre ; si un changement rend un choix impossible, une note
 l'explique. L'aperçu dans le navigateur exporte dans un dossier temporaire, supprimé à la fermeture.

@@ -20,6 +20,7 @@ class HelpPanel(QWidget):
         self.search_edit.setPlaceholderText("Chercher dans l'aide…")
         self.search_edit.setClearButtonEnabled(True)
         self.contents = QComboBox()
+        self.contents.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.contents.addItem("Sommaire", None)
         for number, chapter in enumerate(self.chapters):
             self.contents.addItem(("    " if chapter.level == 3 else "") + chapter.title, number)

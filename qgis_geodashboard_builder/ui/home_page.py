@@ -4,18 +4,21 @@ Ces deux écrans ne font que présenter et recueillir des choix ; ce qu'ils déc
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from qgis.core import QgsProject, QgsVectorLayer
 from qgis.PyQt.QtCore import Qt, pyqtSignal
+from qgis.PyQt.QtGui import QPixmap
 from qgis.PyQt.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -31,6 +34,75 @@ def _note(text: str) -> QLabel:
     return label
 
 
+THUMBS = Path(__file__).with_name("thumbs")
+
+# couleurs posées explicitement : l'accueil reste lisible quel que soit le thème de QGIS
+STYLE = """
+#home { background: #f3f5f9; }
+#band { background: #1f4e8c; border-radius: 10px; }
+#band QLabel { color: white; background: transparent; }
+#band QPushButton { color: white; background: transparent; border: 1px solid #9db5d8;
+    border-radius: 6px; padding: 5px 16px; }
+#band QPushButton:hover { background: #2d62a6; }
+#section { color: #1f2a3a; font-weight: bold; }
+QPushButton#card { background: white; border: 1px solid #d5dce7; border-radius: 10px; text-align: left; }
+QPushButton#card:hover { border: 2px solid #2f6db5; background: #f8fbff; }
+QPushButton#card:focus { border: 2px solid #2f6db5; }
+#panel { background: white; border: 1px solid #d5dce7; border-radius: 10px; }
+#panel QLabel { color: #3a4350; background: transparent; }
+#panel QLabel#section { color: #1f2a3a; }
+#panel QPushButton { color: #1f2a3a; background: #f3f5f9; border: 1px solid #c3ccda; border-radius: 6px;
+    padding: 5px 14px; }
+#panel QPushButton:hover { background: #e3ebf7; border-color: #2f6db5; }
+#cardTitle { color: #1f2a3a; font-weight: bold; background: transparent; }
+#cardText { color: #55606f; background: transparent; }
+#cardPicture { background: transparent; }
+"""
+
+
+class Card(QPushButton):
+    """Un parcours : vignette, titre et explication ; toute la carte est cliquable."""
+
+    def __init__(self, title: str, text: str, picture: str) -> None:
+        super().__init__()
+        self.setObjectName("card")
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(text)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setMinimumHeight(108)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 12, 14, 12)
+        row.setSpacing(14)
+        image = QLabel()
+        image.setObjectName("cardPicture")
+        image.setPixmap(QPixmap(str(THUMBS / picture)).scaled(
+            104, 80, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        row.addWidget(image)
+        column = QVBoxLayout()
+        column.setSpacing(4)
+        column.addStretch(1)
+        for name, content in (("cardTitle", title), ("cardText", text)):
+            label = _note(content)
+            label.setObjectName(name)
+            column.addWidget(label)
+        column.addStretch(1)
+        row.addLayout(column, 1)
+        for child in self.findChildren(QLabel):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+
+def _panel(title: str) -> tuple[QFrame, QVBoxLayout]:
+    frame = QFrame()
+    frame.setObjectName("panel")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(16, 14, 16, 14)
+    head = QLabel(title)
+    head.setObjectName("section")
+    layout.addWidget(head)
+    return frame, layout
+
+
 class HomePage(QWidget):
     """Créer, reprendre, gérer les profils : tous les parcours partent d'ici."""
 
@@ -44,47 +116,65 @@ class HomePage(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        outer = QHBoxLayout(self)          # une colonne lisible, centrée
+        self.setObjectName("home")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setStyleSheet(STYLE)
+        outer = QHBoxLayout(self)          # une colonne lisible, centrée dans les deux sens
         column = QWidget()
-        column.setMaximumWidth(860)
+        column.setMaximumWidth(940)
         outer.addStretch(1)
         outer.addWidget(column, 10)
         outer.addStretch(1)
         layout = QVBoxLayout(column)
-        head = QHBoxLayout()
+        layout.setSpacing(12)
+        layout.addStretch(1)
+
+        band = QFrame()
+        band.setObjectName("band")
+        head = QHBoxLayout(band)
+        head.setContentsMargins(22, 18, 22, 18)
+        texts = QVBoxLayout()
         title = QLabel("GeoDashboard Builder")
-        title.setStyleSheet("font-size: 18pt; font-weight: bold;")
-        head.addWidget(title)
+        title.setStyleSheet("font-size: 20pt; font-weight: bold;")
+        texts.addWidget(title)
+        texts.addWidget(QLabel("De vos couches QGIS à un tableau de bord web, qui s'ouvre hors ligne."))
+        head.addLayout(texts)
         head.addStretch(1)
         self.help_button = QPushButton("Aide")
-        head.addWidget(self.help_button)
-        layout.addLayout(head)
+        head.addWidget(self.help_button, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(band)
 
-        create = QGroupBox("Créer un dashboard")
-        grid = QGridLayout(create)
-        self.layer_button = QPushButton("À partir d'une couche")
-        self.statistics_button = QPushButton("À partir de couches statistiques")
-        self.simple_button = QPushButton("Essayer : communes fictives")
-        self.statistical_button = QPushButton("Essayer : statistiques fictives")
-        for row, (button, text) in enumerate((
-                (self.layer_button, "Choisissez une couche vectorielle du projet : carte, "
-                                    "chiffres, graphiques et tableau."),
-                (self.statistics_button, "Des tables dont les colonnes sont des statistiques codées : "
-                                         "un profil les reconnaît, un dashboard est proposé."),
-                (self.simple_button, "Charge 24 communes inventées et ouvre un dashboard prêt."),
-                (self.statistical_button, "Charge un pays imaginaire (4 couches) et propose son "
-                                          "dashboard."),
-        )):
-            button.setMinimumSize(230, 34)
-            grid.addWidget(button, row, 0)
-            grid.addWidget(_note(text), row, 1)
-        grid.setColumnStretch(1, 1)
-        layout.addWidget(create)
+        self.layer_button = Card("À partir d'une couche",
+                                 "Une couche du projet : carte, chiffres, graphiques et tableau.",
+                                 "choropleth.png")
+        self.statistics_button = Card("À partir de couches statistiques",
+                                      "Des colonnes de statistiques codées, reconnues par un profil.",
+                                      "stacked.png")
+        self.simple_button = Card("Essayer : communes fictives",
+                                  "24 communes inventées, un dashboard prêt à modifier.",
+                                  "categorical.png")
+        self.statistical_button = Card("Essayer : statistiques fictives",
+                                       "Un pays imaginaire en 4 couches, un dashboard proposé.",
+                                       "pie.png")
+        for heading, cards in (("Créer un dashboard", (self.layer_button, self.statistics_button)),
+                               ("Découvrir avec des données inventées",
+                                (self.simple_button, self.statistical_button))):
+            label = QLabel(heading)
+            label.setObjectName("section")
+            layout.addWidget(label)
+            grid = QGridLayout()
+            grid.setSpacing(12)
+            for n, card in enumerate(cards):
+                grid.addWidget(card, 0, n)
+                grid.setColumnStretch(n, 1)
+            layout.addLayout(grid)
 
-        resume = QGroupBox("Reprendre")
-        inner = QVBoxLayout(resume)
+        bottom = QHBoxLayout()
+        bottom.setSpacing(12)
+        resume, inner = _panel("Reprendre")
         self.saved_label = _note("")
         inner.addWidget(self.saved_label)
+        inner.addStretch(1)
         row = QHBoxLayout()
         self.open_button = QPushButton("Ouvrir")
         self.again_button = QPushButton("Réexporter")
@@ -93,18 +183,21 @@ class HomePage(QWidget):
             row.addWidget(button)
         row.addStretch(1)
         inner.addLayout(row)
-        layout.addWidget(resume)
-
-        profiles = QGroupBox("Profils")
-        row = QHBoxLayout(profiles)
-        row.addWidget(_note("Règles de lecture, présentations et traductions réutilisables : importer, "
-                            "partager, dupliquer, supprimer."), 1)
+        profiles, inner = _panel("Profils")
+        inner.addWidget(_note("Règles de lecture, présentations et traductions réutilisables."))
+        inner.addStretch(1)
+        row = QHBoxLayout()
         self.profiles_button = QPushButton("Gérer les profils…")
         row.addWidget(self.profiles_button)
-        layout.addWidget(profiles)
+        row.addStretch(1)
+        inner.addLayout(row)
+        bottom.addWidget(resume, 1)
+        bottom.addWidget(profiles, 1)
+        layout.addSpacing(6)
+        layout.addLayout(bottom)
         self.message = _note("")
         layout.addWidget(self.message)
-        layout.addStretch(1)
+        layout.addStretch(2)
 
         self.layer_button.clicked.connect(self.from_layer)
         self.statistics_button.clicked.connect(self.from_statistics)

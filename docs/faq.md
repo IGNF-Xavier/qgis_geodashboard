@@ -19,5 +19,5 @@ depuis un serveur. Il n'y a pas de fond de carte.
 **Où sont rangés mes profils et mes traductions ?** Dans `<profil QGIS>/geodashboard/`. **Gérer les profils… >
 Ouvrir le dossier** y mène.
 
-**Le plugin est-il stable ?** Non : c'est une version 1.0.0 encore marquée expérimentale. Signalez les problèmes sur
+**Le plugin est-il stable ?** Non : c'est une version 1.0.x encore marquée expérimentale. Signalez les problèmes sur
 [la page des tickets](https://github.com/IGNF-Xavier/qgis_geodashboard/issues).

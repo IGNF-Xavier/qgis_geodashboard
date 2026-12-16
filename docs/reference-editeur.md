@@ -6,7 +6,7 @@ title: "Référence : l'éditeur"
 
 La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a l'**aperçu** au centre, les
 **réglages** à droite, la palette **Ajouter** et les **sections** à gauche, et en haut le bandeau du projet
-(titre, profil, Aperçu dans le navigateur, Exporter…, Aide, Accueil). Cliquer un élément de l'aperçu ouvre ses
+(titre, profil, Aperçu, Exporter…, Aide, Accueil). Cliquer un élément de l'aperçu ouvre ses
 réglages.
 
 ![L'accueil](assets/img/accueil.png)

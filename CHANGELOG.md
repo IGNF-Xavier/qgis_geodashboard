@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 1.0.1 — version expérimentale
+
+- Écran d'accueil refait : bandeau, cartes illustrées, reprise et profils côte à côte.
+- La fenêtre tient sur un écran de 1366 pixels de large : bandeau resserré (« Aperçu »), aide repliée au départ sur les écrans étroits.
+- La fenêtre s'agrandit en plein écran (bouton dédié) et retrouve sa taille à la réouverture.
+
 ## 1.0.0 — version expérimentale
 
 - Une seule entrée de menu : la fenêtre s'ouvre sur un accueil qui mène à tous les parcours (couche, couches
