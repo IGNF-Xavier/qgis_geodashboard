@@ -2,10 +2,17 @@
 
 import pytest
 
-from qgis_geodashboard_builder.core import config
+from qgis_geodashboard_builder.core import config, palettes
 from qgis_geodashboard_builder.core.classification import ClassificationResult
 from qgis_geodashboard_builder.core.layout import frames_of
-from qgis_geodashboard_builder.core.model import Component, Indicator, MapSpec, Source
+from qgis_geodashboard_builder.core.model import (
+    Component,
+    FieldSpec,
+    Indicator,
+    MapSpec,
+    Role,
+    Source,
+)
 from qgis_geodashboard_builder.core.style import LayerStyle, StyleClass
 from qgis_geodashboard_builder.core.templates import required_fields, territorial_dashboard
 from qgis_geodashboard_builder.exporters.manifest import (
@@ -76,3 +83,34 @@ def test_configuration_frames_and_missing_field():
     assert any(p.endswith(".field") for p in paths) and any(p.endswith(".shared") for p in paths)
     with pytest.raises(ExportError, match="champ absent"):
         classification_needs(dashboard("choropleth", {"field": "absent"}), COLUMNS)
+
+
+def test_a_map_on_its_own_scale_takes_two_colours_only_across_zero():
+    columns = {**COLUMNS, "E": [-3.0, 1.0, 5.0]}
+    alone = {"field": "B", "shared": False}
+    d = dashboard("choropleth", alone, {"field": "E", "shared": False}, {**alone, "palette": "diverging"})
+    d.map.palette = "diverging"
+    own = {key: classes((-3.0, 4.0), (4.0, 10.0)) for key in ("map-2", "map-3", "map-4")}
+    maps = build_payload(d, columns, 3, classes((1.0, 1.5), (1.5, 2.0)), own=own)["dashboard"]["maps"]
+    assert maps["map-2"]["colors"] == palettes.colors("sequential", 2)     # des nombres
+    assert maps["map-3"]["colors"] == palettes.colors("diverging", 2)      # de part et d'autre de zéro
+    assert maps["map-4"]["colors"] == palettes.colors("diverging", 2)      # choix imposé
+    raw = config.to_dict(d)
+    assert not [p for p in config.validate(raw) if p.severity == "error"]
+    raw["components"][-1]["options"]["palette"] = "arc-en-ciel"
+    assert any(p.where.endswith(".palette") for p in config.validate(raw))
+
+
+def test_flows_of_a_declared_rate_are_exported_without_total():
+    flows = {"kind": "matrix", "origin": "Z", "destination": "W", "value": "A"}
+    d = dashboard()
+    d.components.append(Component("flows", "chart", flows))
+    d.pages[0].components.append("flows")
+
+    def exported():
+        components = build_payload(d, COLUMNS, 3, classes((1.0, 1.5), (1.5, 2.0)))["dashboard"]["components"]
+        return next(c["options"] for c in components if c["id"] == "flows")
+
+    assert "total" not in exported()
+    d.fields.append(FieldSpec("s1", "A", Role.RATE))
+    assert exported()["total"] is False

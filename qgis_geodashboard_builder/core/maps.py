@@ -15,7 +15,8 @@ from .thematic import MAX_PARTS, MAX_SIZE, MIN_SIZE, SERIES_TEMPLATES, SIZE_COLO
 
 MAIN_MAP = "map"
 MAX_EXTRA_MAPS = 8
-MAP_OPTION_KEYS = {"field", "denominator", "shared", "title"}
+MAP_OPTION_KEYS = {"field", "denominator", "shared", "title", "palette"}
+MAP_PALETTES = ("sequential", "diverging")      # couleurs au choix d'une carte à sa propre échelle
 
 
 def extra_maps(dashboard: Dashboard) -> list[Component]:
@@ -32,7 +33,22 @@ def check_map_options(options: Mapping) -> list[tuple[str, str]]:
             problems.append((key, "texte de 120 caractères au plus attendu"))
     if not isinstance(options.get("shared", True), bool):
         problems.append(("shared", "vrai ou faux attendu"))
+    if options.get("palette") not in (None, *MAP_PALETTES):
+        problems.append(("palette", "« sequential » ou « diverging » attendu"))
     return problems
+
+
+def own_palette(options: Mapping, values: Sequence, main: str | None) -> str:
+    """Palette d'une carte classée seule : celle qu'on a choisie ; sinon celle de la carte principale, sauf
+    si celle-ci oppose deux couleurs : elles ne sont alors reprises que pour des valeurs de part et d'autre de
+    zéro (un nombre ou une part se lit sur un seul dégradé)."""
+    chosen = options.get("palette")
+    if chosen:
+        return chosen
+    if main != "diverging":
+        return main or "sequential"
+    present = [v for v in values if v is not None]
+    return "diverging" if any(v < 0 for v in present) and any(v > 0 for v in present) else "sequential"
 
 
 def same_quantity(first: str, second: str) -> bool:

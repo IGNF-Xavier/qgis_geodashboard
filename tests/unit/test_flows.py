@@ -28,3 +28,11 @@ def test_small_origins_are_gathered_and_fields_are_declared():
     assert sum(row[0] for row in data.values) == sum(columns["n"])
     assert chart_fields(OPTIONS) == ["de", "vers", "n"]
     assert not check_options(OPTIONS, set()) and check_options({"kind": "matrix"}, set())
+
+
+def test_a_matrix_writes_a_total_and_percentages_have_none():
+    columns = {"de": ["A", "B"], "vers": ["X", "X"], "n": [1.0, 2.0], "part %": [40.0, 60.0]}
+    assert compute_chart(OPTIONS, columns).note == "Total des flux : 3"
+    assert compute_chart({**OPTIONS, "kind": "matrix"}, columns).note == "Total : 3"
+    assert compute_chart({**OPTIONS, "kind": "matrix", "value": "part %"}, columns).note == ""
+    assert compute_chart({**OPTIONS, "kind": "matrix", "unit": "‰"}, columns).note == ""

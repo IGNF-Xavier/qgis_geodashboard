@@ -3,22 +3,19 @@
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navigateur, sans QGIS ni connexion.
 
-> 🧪 **Version 1.0.4, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.5, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.0.4
+## 🆕 Nouveau dans la 1.0.5
 
-- **Niveaux géographiques** : pays, région, département, commune… avec une liste par niveau en cascade, et un
-  assistant pour les déclarer.
-- **Graphiques proposés d'après les données** (flux, pyramide, camembert, courbe, barres) et choix des lignes à
-  tracer.
-- **Dashboard plus lisible** : libellés entiers, hauteur des tuiles selon le contenu, légendes et cartes à
-  comparer qui suivent le territoire.
-- **Éditeur réorganisé** : la structure à gauche, l'aperçu au centre, les réglages à droite.
-- **macOS et Python 3.9** : la lecture des données n'échoue plus.
+- **Exports réunis** : un bouton « ⋯ » par carte, graphique ou tableau (CSV, SVG, PNG).
+- **Navigation** : la molette fait défiler la page ; Ctrl + molette zoome la carte.
+- **Accessibilité** : clavier et lecture dans l'ordre de l'écran, choix d'une entité sans la souris, graphiques
+  et tableaux nommés ([ce qui est couvert et ce qui manque](https://ignf-xavier.github.io/qgis_geodashboard/dashboard-exporte#accessibilité-rgaa)).
+- **Cartes à comparer** : un seul dégradé pour des nombres ou des parts, avec un réglage « Couleurs ».
 
 Détail dans le [journal des modifications](CHANGELOG.md).
 

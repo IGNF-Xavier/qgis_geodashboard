@@ -467,6 +467,12 @@ def _split_pyramid(options: Mapping, columns: Mapping[str, Sequence], rows: list
     return data
 
 
+def _summable(options: Mapping) -> bool:
+    """Faux pour des pourcentages ou des taux « pour cent, pour mille » : leur somme ne veut rien dire."""
+    text = f"{options.get('unit') or ''} {options.get('value') or ''}"
+    return "%" not in text and "‰" not in text
+
+
 def _flows(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) -> ChartData:
     origins, targets = columns[options["origin"]], columns[options["destination"]]
     amounts = columns[options["value"]]
@@ -495,7 +501,10 @@ def _flows(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) -
     for (origin, target), value in pairs.items():
         matrix[left.index(left_of[origin])][right.index(right_of[target])] += value
     data = ChartData(left, right, [[v or None for v in row] for row in matrix])
-    data.note = f"Total des flux : {format_number(math.fsum(pairs.values()))}" if pairs else ""
+    kind = options.get("kind")
+    total = "Total des flux" if kind == "sankey" else "Total"      # une matrice compte aussi autre chose
+    if pairs and _summable(options):
+        data.note = f"{total} : {format_number(math.fsum(pairs.values()))}"
     if skipped:
         data.warnings.append(f"{skipped} ligne(s) sans origine, destination ou valeur positive, écartées")
     return data

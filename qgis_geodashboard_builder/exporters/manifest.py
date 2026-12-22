@@ -13,15 +13,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ..core import palettes
-from ..core.charts import default_title
+from ..core.charts import FLOWS, default_title
 from ..core.classification import ClassificationResult, assign_class, class_counts, describe_ranges
 from ..core.decor import image_src
 from ..core.header import KEY as HEADER_KEY
 from ..core.header import header_of
 from ..core.indicators import row_values
 from ..core.layout import COLUMNS, GAP, ROW, frames_of
-from ..core.maps import MAIN_MAP, extra_maps, is_category
-from ..core.model import Dashboard, Indicator
+from ..core.maps import MAIN_MAP, extra_maps, is_category, own_palette
+from ..core.model import Dashboard, Indicator, Role
 from ..core.style import LayerStyle
 from ..core.templates import build_pages, required_fields
 from ..core.territory import ENTITY_FIELD, ENTITY_LABEL, territory_label
@@ -205,7 +205,8 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
             result = own.get(component.id)
             if result is None:
                 raise ExportError(f"carte « {label} » : aucune valeur à classer")
-            out[component.id] = _choropleth(values, result, dashboard.map.palette or "sequential", label)
+            palette = own_palette(options, values, dashboard.map.palette)
+            out[component.id] = _choropleth(values, result, palette, label)
         unit = "" if denominator else common(field_meta(dashboard), (field_name,))[0]
         if unit:
             out[component.id]["unit"] = unit
@@ -352,7 +353,24 @@ def _annotated(dashboard: Dashboard, component, images: Mapping[str, str]) -> di
         extra = chart_annotation(dashboard, component.options, default_title(component.options))
         if extra:
             options = dict(options, period=extra)
+        if component.options.get("kind") in FLOWS and _is_rate(dashboard, component.options):
+            options = dict(options, total=False)            # la somme de taux ne veut rien dire
     return options
+
+
+def _is_rate(dashboard: Dashboard, options: Mapping) -> bool:
+    """La valeur des flux est déclarée comme un taux, ou dans une unité en pour cent ou pour mille."""
+    source = options.get("dataset") or (dashboard.sources[0].id if dashboard.sources else "")
+    return any(f.source == source and f.name == options.get("value")
+               and (f.role is Role.RATE or any(mark in (f.unit or "") for mark in "%‰"))
+               for f in dashboard.fields)
+
+
+def _name_field(dashboard: Dashboard, shared: Mapping[str, list]) -> str | None:
+    """Champ « Nom » de la couche principale, s'il est diffusé : la page en fait la liste des entités."""
+    main = dashboard.sources[0].id
+    return next((f.name for f in dashboard.fields
+                 if f.source == main and f.role is Role.NAME and f.name in shared), None)
 
 
 def field_notes(dashboard: Dashboard) -> dict[str, dict[str, str]]:
@@ -451,6 +469,7 @@ def build_payload(dashboard: Dashboard, columns: Mapping[str, Sequence], count: 
                        for c in dashboard.components],
         "interactions": [{"source": x.source, "event": x.event, "targets": x.targets}
                          for x in dashboard.interactions],
+        "nameField": _name_field(dashboard, shared),
         "fieldLabels": field_labels(dashboard),
         "fieldNotes": field_notes(dashboard),
         "map": main_map,

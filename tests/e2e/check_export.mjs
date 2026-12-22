@@ -57,13 +57,13 @@ try {
 
   // l'onglet d'accueil n'a pas de carte : on part du premier onglet qui en porte une
   await evaluate(`(() => { const pages = window.GD.dashboard.pages || []; const k = pages.findIndex((p) => p.components.includes("map"));
-    const tabs = document.querySelectorAll("[role=tab]"); if (k > 0 && tabs[k]) tabs[k].click(); })()`);
+    const tabs = document.querySelectorAll("#tabs button"); if (k > 0 && tabs[k]) tabs[k].click(); })()`);
   await settle();
   const count = await evaluate("window.GD.dashboard.count");
   check("moteur démarré", await evaluate("!!window.GDApp"));
   const hasMap = await evaluate("!!window.GD.dashboard.map");
   check("titre renseigné", (await evaluate("document.getElementById('title').textContent")).length > 0);
-  check("cartes d'indicateurs", (await evaluate("document.querySelectorAll('#cards div').length")) > 0);
+  check("cartes d'indicateurs", (await evaluate("document.querySelectorAll('.card').length")) > 0);
   const first = await evaluate("document.getElementById('status').textContent");
   if (hasMap) {
     check("une couche par entité", (await evaluate("GDApp.layerCount()")) > 0 && (await evaluate("GDApp.layerCount()")) <= count,
@@ -97,11 +97,11 @@ try {
     const legend = /<g class="legend">.*<text /.test(svg);
     check("carte en SVG (entités et légende)", parsed > 0 && legend, `${parsed} formes`);
     // graphiques : image SVG, agrandissement qui redessine à la nouvelle taille
-    const startTab = await evaluate("[...document.querySelectorAll('[role=tab]')].findIndex((b) => b.getAttribute('aria-selected') === 'true')");
-    const tabsCount = await evaluate("document.querySelectorAll('[role=tab]').length");
+    const startTab = await evaluate("[...document.querySelectorAll('#tabs button')].findIndex((b) => b.getAttribute('aria-current') === 'page')");
+    const tabsCount = await evaluate("document.querySelectorAll('#tabs button').length");
     let chartTile = null;
     for (let k = 0; k < tabsCount && !chartTile; k++) {        // premier onglet qui porte un graphique dessiné en SVG
-      await evaluate(`document.querySelectorAll('[role=tab]')[${k}].click()`);
+      await evaluate(`document.querySelectorAll('#tabs button')[${k}].click()`);
       await sleep(300);
       chartTile = await evaluate("(() => { const t = [...document.querySelectorAll('.chart-tile')].find((n) => n.offsetParent && n.querySelector('.tile-body > svg')); return t ? t.id : null; })()");
     }
@@ -121,7 +121,7 @@ try {
     }
     // texte mis en forme : titres et listes, sans HTML injecté
     for (let k = 0; k < tabsCount; k++) {
-      await evaluate(`document.querySelectorAll('[role=tab]')[${k}].click()`);
+      await evaluate(`document.querySelectorAll('#tabs button')[${k}].click()`);
       await sleep(200);
       const md = await evaluate(`(() => { const m = [...document.querySelectorAll('.markdown')].find((n) => n.offsetParent);
         return m ? { h: m.querySelectorAll('h2, h3, h4').length, li: m.querySelectorAll('li').length,
@@ -133,7 +133,7 @@ try {
     }
     // barres groupées : une valeur négative part à gauche de l'origine commune
     for (let k = 0; k < tabsCount; k++) {
-      await evaluate(`document.querySelectorAll('[role=tab]')[${k}].click()`);
+      await evaluate(`document.querySelectorAll('#tabs button')[${k}].click()`);
       await sleep(200);
       const neg = await evaluate(`(() => { const n = [...document.querySelectorAll('.group-bars .bar.negative i')].find((i) => i.offsetParent);
         if (!n) return null; const stack = n.closest('.group-bars');
@@ -142,22 +142,23 @@ try {
         return here.width > 0 && (!pos.length || here.right <= Math.min(...pos) + 2); })()`);
       if (neg !== null) { check("barres négatives dessinées", neg === true); break; }
     }
-    if (tabsCount) await evaluate(`document.querySelectorAll('[role=tab]')[${Math.max(0, startTab)}].click()`);
+    if (tabsCount) await evaluate(`document.querySelectorAll('#tabs button')[${Math.max(0, startTab)}].click()`);
     // sélection
-    const cardsBefore = await evaluate("document.getElementById('cards').textContent");
+    const cardsText = "[...document.querySelectorAll('.card')].map((c) => c.textContent).join('|')";
+    const cardsBefore = await evaluate(cardsText);
     await evaluate("GDApp.clickLayer(1)");
     await settle();
     check("sélection", (await evaluate("GDApp.state().selected")) === 1, await evaluate("document.getElementById('status').textContent"));
-    check("les indicateurs suivent la sélection", (await evaluate("document.getElementById('cards').textContent")) !== cardsBefore);
-    const tabs = await evaluate("document.querySelectorAll('[role=tab]').length");
+    check("les indicateurs suivent la sélection", (await evaluate(cardsText)) !== cardsBefore);
+    const tabs = await evaluate("document.querySelectorAll('#tabs button').length");
     if (tabs > 1) {
       const selectedStatus = await evaluate("document.getElementById('status').textContent");
-      const here = await evaluate("[...document.querySelectorAll('[role=tab]')].findIndex((t) => t.getAttribute('aria-selected') === 'true')");
-      await evaluate(`document.querySelectorAll('[role=tab]')[${(here + 1) % tabs}].click()`);
+      const here = await evaluate("[...document.querySelectorAll('#tabs button')].findIndex((t) => t.getAttribute('aria-current') === 'page')");
+      await evaluate(`document.querySelectorAll('#tabs button')[${(here + 1) % tabs}].click()`);
       await settle();
       check("la sélection ne suit pas dans un autre onglet",
             (await evaluate("document.getElementById('status').textContent")) !== selectedStatus);
-      await evaluate(`document.querySelectorAll('[role=tab]')[${here}].click()`);
+      await evaluate(`document.querySelectorAll('#tabs button')[${here}].click()`);
       await settle();
     }
   } else {
@@ -169,7 +170,7 @@ try {
   if (list) {
     check("effectifs affichés dans la liste", list.values.every((v) => /:\d/.test(v)), JSON.stringify(list.values));
     const chartsBefore = await evaluate("[...document.querySelectorAll('.chart-tile:not([hidden]) .chart')].map((c) => c.textContent)");
-    await evaluate("(() => { const b = document.querySelector('.filter-panel input[type=checkbox]'); b.checked = true; b.dispatchEvent(new Event('change')); })()");
+    await evaluate("(() => { const b = [...document.querySelectorAll('.filter-panel input[type=checkbox]')].find((i) => i.closest('details').offsetParent); b.checked = true; b.dispatchEvent(new Event('change')); })()");
     await settle();
     const chartsAfter = await evaluate("[...document.querySelectorAll('.chart-tile:not([hidden]) .chart')].map((c) => c.textContent)");
     check("les graphiques suivent le filtre (tables jointes comprises)",

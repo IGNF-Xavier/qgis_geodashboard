@@ -14,10 +14,13 @@ from qgis_geodashboard_builder.core.hierarchy import build_tree
 from qgis_geodashboard_builder.core.model import (
     Component,
     Dashboard,
+    FieldSpec,
     Frame,
     Indicator,
+    Interaction,
     MapSpec,
     Page,
+    Role,
     Source,
 )
 from qgis_geodashboard_builder.exporters import html_folder
@@ -91,6 +94,40 @@ SCRIPT = """(async () => {
     const body = tile(id).querySelector(".tile-body");
     return body.scrollHeight > body.clientHeight + 1;
   });
+  // accessibilité : ordre de la page = ordre à l'écran, tableaux et dessins nommés, navigation entre pages
+  GDApp.showPage(1); await wait();
+  const boxes = [...document.querySelectorAll("main .tile")].filter((t) => !t.hidden)
+    .map((t) => t.getBoundingClientRect());
+  out.a11y = {
+    ordered: boxes.every((b, k) => !k || b.top > boxes[k - 1].top + 5 || b.left > boxes[k - 1].left),
+    scopes: [...tile("matrix").querySelectorAll("th")].every((th) => th.getAttribute("scope")),
+    table: tile("matrix").querySelector("table").getAttribute("aria-labelledby"),
+    drawing: tile("pie").querySelector("svg").getAttribute("aria-label"),
+    current: [...document.querySelectorAll("#tabs button")].map((b) => b.getAttribute("aria-current")),
+    heading: document.getElementById("page-title").textContent,
+  };
+  // menu des exports : fermé, ouvert au premier choix, refermé par Échap avec le focus rendu au bouton
+  const more = tile("pie").querySelector(".menu-button"), list = tile("pie").querySelector(".menu-list");
+  more.click(); await wait();
+  out.menu = { open: !list.hidden && more.getAttribute("aria-expanded") === "true",
+    choices: [...list.querySelectorAll("button")].map((b) => b.textContent),
+    first: document.activeElement === list.querySelector("button") };
+  list.querySelector("button").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  out.menu.closed = list.hidden && document.activeElement === more;
+  // molette au-dessus de la carte : la page défile ; Ctrl + molette ou carte agrandie : zoom
+  GDApp.showPage(0); await wait();
+  const wheel = async (init) => {
+    const e = new WheelEvent("wheel", Object.assign({ deltaY: -300, bubbles: true, cancelable: true }, init));
+    document.querySelector("#map .leaflet-map-pane").dispatchEvent(e); await wait();
+    return { zoom: GDApp.mapsState()[0].zoom, kept: e.defaultPrevented };
+  };
+  out.wheel = { start: GDApp.mapsState()[0].zoom, plain: await wheel({}) };
+  out.wheel.hint = document.querySelector("#map .wheel-hint").classList.contains("shown");
+  out.wheel.ctrl = await wheel({ ctrlKey: true });
+  document.querySelector("#map-tile .expand").click(); await wait();
+  const grown = GDApp.mapsState()[0].zoom;
+  out.wheel.expanded = await wheel({});
+  out.wheel.grown = grown;
   return out;
 })()"""
 
@@ -148,3 +185,71 @@ def test_the_exported_dashboard_behaves(tmp_path):
     # hauteur : les tuiles hautes de 14 rangées prennent celle de leur contenu, sans défilement
     assert seen["rows"]["pie"] == seen["rows"]["bars"] < 14, seen["rows"]
     assert not seen["scroll"]
+    a11y = seen["a11y"]
+    assert a11y["ordered"] and a11y["scopes"] and a11y["table"], a11y
+    assert "Tableau" in a11y["drawing"] and a11y["heading"] == "National"
+    assert a11y["current"] == [None, "page"]
+    menu = seen["menu"]
+    assert menu["open"] and menu["first"] and menu["closed"], menu
+    assert menu["choices"] == ["Données (CSV, tableur)", "Image vectorielle (SVG)", "Image (PNG)"]
+    wheel = seen["wheel"]
+    assert wheel["plain"] == {"zoom": wheel["start"], "kept": False} and wheel["hint"], wheel
+    assert wheel["ctrl"]["zoom"] > wheel["start"] and wheel["ctrl"]["kept"], wheel
+    assert wheel["expanded"]["zoom"] > wheel["grown"], wheel
+
+
+PICKER = """(async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 300));
+  const picker = () => document.querySelector(".entity-picker");
+  const change = () => picker().dispatchEvent(new Event("change"));
+  const choose = async (v) => { picker().value = v; change(); await wait(); };
+  const status = () => document.getElementById("status").textContent;
+  const seen = () => ({ selected: GDApp.state().selected, value: picker().value, status: status(),
+    tile: picker().closest(".tile").id });
+  const out = { options: [...picker().options].map((o) => o.textContent), start: seen() };
+  await choose("2"); out.chosen = seen(); out.card = document.querySelector(".card b").textContent;
+  GDApp.clickLayer(0); await wait(); out.clicked = seen();
+  GDApp.showPage(1); await wait(); out.other = document.getElementById("status").textContent;
+  GDApp.showPage(0); await wait(); await choose(""); out.cleared = seen();
+  return out;
+})()"""
+
+
+def test_an_entity_can_be_chosen_without_the_mouse(tmp_path):
+    node = shutil.which("node") or next((p for p in NODES if Path(p).is_file()), None)
+    browser = next((b for b in BROWSERS if b and Path(b).is_file()), None)
+    if not node or not browser:
+        pytest.skip("Node.js ou navigateur introuvable")
+    d = Dashboard("t", sources=[Source("s1", "communes")],
+                  fields=[FieldSpec("s1", "NOM", Role.NAME)],
+                  map=MapSpec("choropleth", field="POP", classification="quantile", classes=2,
+                              palette="sequential"),
+                  components=[Component("map", "map", {}), Component("legend", "legend", {}),
+                              Component("n", "indicator", {"indicator": "total"}),
+                              Component("table", "table", {"fields": ["NOM", "POP"]})],
+                  interactions=[Interaction("map", "select", ["n", "table"])],
+                  indicators=[Indicator("total", "Population", "sum", field="POP")])
+    d.pages = [Page("carte", "Carte", ["map", "legend", "n"]), Page("liste", "Liste", ["table"])]
+    from qgis_geodashboard_builder.core.classification import ClassificationResult
+
+    columns = {"NOM": ["Zulu", "Alpha", "Mike", "Alpha"], "POP": [10, 20, 30, 40]}
+    classes = ClassificationResult("quantile", 2, [(10.0, 25.0), (25.0, 40.0)], [2, 2, 0], ())
+    payload = build_payload(d, columns, 4, classes)
+    assert payload["dashboard"]["nameField"] == "NOM"
+    target = tmp_path / "out"
+    html_folder.write_export(target, payload, json.dumps([square(x, 0) for x in (0, 1, 2, 3)]))
+    script = tmp_path / "picker.js"
+    script.write_text(PICKER, encoding="utf-8")
+    run = subprocess.run([node, "--experimental-websocket", str(PROBE), browser, str(target), str(script)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert run.returncode == 0, run.stderr
+    found = json.loads(run.stdout.strip().splitlines()[-1])
+    assert not found["errors"], found["errors"]
+    seen = found["value"]
+    # homonymes numérotés
+    assert seen["options"] == ["Toutes les entités", "Alpha", "Alpha (2)", "Mike", "Zulu"]
+    assert seen["start"]["selected"] == -1 and seen["start"]["tile"] == "map-tile"
+    assert seen["chosen"]["selected"] == 2 and "1 entité" in seen["chosen"]["status"] and seen["card"] == "30"
+    assert seen["clicked"]["selected"] == 0 and seen["clicked"]["value"] == "0"    # la liste suit le clic
+    assert "1 entité" not in seen["other"]                                         # propre à l'onglet
+    assert seen["cleared"]["selected"] == -1 and "4 / 4" in seen["cleared"]["status"]

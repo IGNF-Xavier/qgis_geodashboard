@@ -1198,6 +1198,10 @@ class Tile(QGraphicsObject):
             event.ignore()
             return
         if self.kind == "map":
+            # la molette fait défiler la page ; Ctrl + molette zoome, comme dans le dashboard exporté
+            if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                event.ignore()
+                return
             extent = self.extent or self.canvas.world
             transform = self.map_transform(self.body())
             if extent is None or transform is None:
@@ -1381,6 +1385,7 @@ class LayoutCanvas(QWidget):
         self.prop_alt.textEdited.connect(self._props_edited)
         self.prop_browse.clicked.connect(lambda: self.change_image())
         self.prop_shared.toggled.connect(self._props_edited)
+        self.prop_palette.activated.connect(self._props_edited)
         self.prop_field.activated.connect(self._map_edited)
         self.prop_denominator.activated.connect(self._map_edited)
         self.prop_dataset.activated.connect(self._dataset_edited)
@@ -1428,8 +1433,12 @@ class LayoutCanvas(QWidget):
         self.prop_alt = QLineEdit()
         self.prop_alt_label = QLabel()
         self.prop_shared = QCheckBox("Même échelle que la carte principale")
+        self.prop_palette = QComboBox()
+        for key, label in (("", "Automatiques"), ("sequential", "Un seul dégradé (nombres, parts)"),
+                           ("diverging", "Deux couleurs opposées (écarts)")):
+            self.prop_palette.addItem(label, key)
         self.prop_field, self.prop_denominator, self.prop_dataset = QComboBox(), QComboBox(), QComboBox()
-        for box in (self.prop_field, self.prop_denominator, self.prop_dataset):
+        for box in (self.prop_field, self.prop_denominator, self.prop_dataset, self.prop_palette):
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(12)
         self.prop_fields, self.prop_targets = QListWidget(), QListWidget()
@@ -1443,6 +1452,7 @@ class LayoutCanvas(QWidget):
         row("map", "Variable", self.prop_field)
         row("denominator", "Rapporter à", self.prop_denominator)
         row("shared", "", self.prop_shared)
+        row("palette", "Couleurs", self.prop_palette)
         row("dataset", "Données lues", self.prop_dataset)
         row("fields", "Champs (cochez)", self.prop_fields)
         row("targets", "Éléments filtrés (aucun coché : tout l'onglet)", self.prop_targets)
@@ -1802,8 +1812,8 @@ class LayoutCanvas(QWidget):
         mode = ("Édition : glissez une tuile pour la déplacer, son coin pour la redimensionner ; flèches du "
                 "clavier (Maj + flèches : taille). Ctrl + clic ou un cadre tracé à la souris pour en choisir "
                 "plusieurs (Ctrl+A : toutes), puis « Aligner »." if self.editing else
-                "Consultation : faites glisser la carte, molette pour zoomer, double-clic pour recentrer, "
-                "clic sur une entité pour la sélectionner.")
+                "Consultation : faites glisser la carte, Ctrl + molette pour zoomer, double-clic pour "
+                "recentrer, clic sur une entité pour la sélectionner.")
         if clash:
             mode += " ⚠ Tuiles superposées : " + ", ".join(f"{a} / {b}" for a, b in clash) + "."
         if self.visible is not None and not self.editing:
@@ -2072,7 +2082,7 @@ class LayoutCanvas(QWidget):
         visible = set()
         if tile is not None:
             visible = {"text": {"style", "align", "text"}, "image": {"file", "alt"}, "group": {"alt"},
-                       "map": {"alt", "map", "denominator", "shared"},
+                       "map": {"alt", "map", "denominator", "shared", "palette"},
                        "filter": {"fields", "targets"}, "table": {"fields"}}.get(tile.kind, set())
             if tile.kind in ("filter", "table") and len(self.datasets()) > 1:
                 visible.add("dataset")
@@ -2082,7 +2092,7 @@ class LayoutCanvas(QWidget):
             return
         options = self.component(tile.cid).options
         widgets = (self.prop_style, self.prop_align, self.prop_text, self.prop_alt, self.prop_shared,
-                   self.prop_field, self.prop_denominator, self.prop_dataset)
+                   self.prop_palette, self.prop_field, self.prop_denominator, self.prop_dataset)
         for widget in widgets:
             widget.blockSignals(True)
         self.prop_alt_label.setText("Titre du groupe" if tile.kind == "group" else
@@ -2102,6 +2112,9 @@ class LayoutCanvas(QWidget):
                 self.prop_alt.setText(text)
         if tile.kind == "map":
             self.prop_shared.setChecked(options.get("shared", True))
+            self.prop_palette.setCurrentIndex(max(0, self.prop_palette.findData(options.get("palette", ""))))
+            # à échelle commune, les couleurs sont celles de la carte principale
+            self.prop_palette.setEnabled(not options.get("shared", True))
             found, names = self.suggestions(None), self.content.names()
             for box, key, empty, pool in (
                     (self.prop_field, "field", False, [*found["numbers"], *found["categories"]]),
@@ -2143,6 +2156,13 @@ class LayoutCanvas(QWidget):
             options["title"] = self.prop_alt.text()[:120]
             if options.get("shared", True) != self.prop_shared.isChecked():
                 options["shared"] = self.prop_shared.isChecked()
+                self.prop_palette.setEnabled(not options["shared"])
+                self.refresh_maps()
+            if options.get("palette", "") != self.prop_palette.currentData():
+                if self.prop_palette.currentData():
+                    options["palette"] = self.prop_palette.currentData()
+                else:
+                    options.pop("palette")
                 self.refresh_maps()
         elif tile.kind == "image":
             options["alt"] = self.prop_alt.text()[:MAX_ALT]
@@ -2164,6 +2184,7 @@ class LayoutCanvas(QWidget):
             options.pop("denominator", None)
         # échelle commune quand la nouvelle variable est comparable ; la case reste à la main ensuite
         options["shared"] = comparable(self.content.dashboard, options, self.content.names())
+        self.prop_palette.setEnabled(not options["shared"])
         self.refresh_maps()
         self.show_props()
         self.changed.emit()

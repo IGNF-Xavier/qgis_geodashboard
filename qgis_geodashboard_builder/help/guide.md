@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.0.4, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.5, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -355,8 +355,9 @@ Vous pouvez en mettre 60. Types :
 ajoutée comme table complémentaire. « Diagramme de Sankey » relie les origines aux destinations par
 des rubans proportionnels ; « Matrice origine-destination » les croise dans un tableau coloré. Les
 valeurs sont sommées par couple ; au-delà de 12 origines ou destinations, les plus petites sont
-réunies en « Autres » ; les lignes sans valeur positive sont écartées. Les flux ne sont pas dessinés
-sur la carte.
+réunies en « Autres » ; les lignes sans valeur positive sont écartées. Sous le graphique, le Sankey écrit
+le total des flux et la matrice un total ; aucun total quand la valeur est un pourcentage ou un taux
+(nom ou unité en « % », ou champ déclaré « Taux »). Les flux ne sont pas dessinés sur la carte.
 
 **Deux pyramides superposées** (la seconde en contour noir) : « Comparer deux valeurs de » un champ
 (deux territoires, deux années en lignes), ou, pour une pyramide à une ligne par classe, deux autres
@@ -457,7 +458,7 @@ ne fournit aucun logo : n'utilisez que des images dont vous avez le droit.
   suppression s'annulent par Ctrl+Z. Dans un modèle, le chemin des images est noté par rapport au
   fichier du modèle : copiez les images avec le modèle (même dossier ou sous-dossier) pour les
   retrouver sur un autre poste ; une image introuvable est listée dans le rapport.
-- **Mode consultation** : faites glisser la carte, molette pour zoomer, double-clic pour
+- **Mode consultation** : faites glisser la carte, Ctrl + molette pour zoomer, double-clic pour
   recentrer ; un clic sur une entité la sélectionne et les chiffres, graphiques et tableau se
   recalculent, comme dans la page exportée. La barre « Filtres » reprend les filtres de la page :
   liste à cocher avec effectifs, ou intervalle (de… à…) pour un champ numérique de plus de 12
@@ -482,6 +483,10 @@ plus) et porte sa propre légende.
   variable. Décoché : la carte est classée seule (en quantiles si la carte principale a des seuils saisis à
   la main). La case est cochée d'office seulement quand les deux variables mesurent la même chose, à une
   année ou un numéro près (« POP_2009 » et « POP_2019 ») ; sinon à vous de décider.
+- **Couleurs** (carte classée seule) : « Automatiques » reprend celles de la carte principale, sauf quand
+  celle-ci oppose deux couleurs (une évolution autour de zéro, par exemple) : un nombre ou une part prend
+  alors un seul dégradé, et les deux couleurs ne sont reprises que pour des valeurs négatives et positives. Le
+  choix peut aussi être imposé.
 - Les effectifs des légendes comptent ce que la carte montre (territoire et filtres).
 - Chaque carte a son propre zoom ; dans la page exportée, « Lier les vues » les déplace ensemble.
 - La sélection d'une entité vaut pour toutes les cartes et les éléments de son onglet, pas pour les
@@ -520,17 +525,22 @@ une plage « du … au … » au lieu d'une liste ; les dates sont comparées au
 ## Utiliser le dossier exporté
 
 Ouvrez `index.html` par double-clic. Les **onglets** (flèches gauche et droite au clavier) changent
-de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Le **clic sur une entité** la sélectionne : indicateurs et
+de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Sans la souris, la liste « Toutes les
+entités » en haut de la carte choisit une entité comme le ferait un clic (avec des niveaux géographiques,
+les listes de territoire en tiennent lieu). La molette fait défiler la page, même
+au-dessus d'une carte : **Ctrl** (⌘ sur Mac) **+ molette** zoome, comme la molette seule sur une carte
+agrandie. Le **clic sur une entité** la sélectionne : indicateurs et
 tableau suivent. Le **filtre** restreint tout. « Réinitialiser » rétablit la vue. Le tableau
 affiche 100 lignes au plus.
 
-Chaque bloc est une **tuile** avec son titre, sa ligne de source et ses actions : « SVG » (la vue de la carte affichée, avec sa légende, en image vectorielle), « Recentrer » et
-« Agrandir » pour la carte (Échap pour réduire), « Tableau » pour lire un graphique en tableau, « CSV »
-pour télécharger les données d'un graphique ou de toutes les lignes du tableau (séparateur « ; »,
-lisible par un tableur), « SVG » et « PNG » pour enregistrer l'image d'un graphique. « Agrandir » redessine
-un graphique à la taille de l'écran. Les unités se renseignent dans l'éditeur : champ « Unité » d'une carte de
-chiffres ou d'un graphique. La légende est posée sur la carte. « Imprimer » produit une version papier
-sans filtres ni boutons.
+Chaque bloc est une **tuile** avec son titre, sa ligne de source et ses actions : « Recentrer » et
+« Agrandir » pour la carte (Échap pour réduire), « Tableau » pour lire un graphique en tableau. Le bouton
+**⋯** ouvre le menu des exports de la tuile : « Image de la carte (SVG) » (la vue affichée, avec sa légende),
+et pour un graphique « Données (CSV, tableur) », « Image vectorielle (SVG) » ou « Image (PNG) ». Le CSV
+(séparateur « ; », UTF-8) s'ouvre directement dans un tableur ; celui d'un tableau contient toutes les lignes.
+« Agrandir » redessine un graphique à la taille de l'écran. Les unités se renseignent dans l'éditeur : champ
+« Unité » d'une carte de chiffres ou d'un graphique. La légende est posée sur la carte. « Imprimer » produit une
+version papier sans filtres ni boutons.
 
 Pour partager, copiez le dossier entier (ou le ZIP) : tout est dedans. Le fichier
 `geodashboard-export.json` liste chaque fichier avec son empreinte SHA-256.

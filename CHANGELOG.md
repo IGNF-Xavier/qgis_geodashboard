@@ -1,5 +1,18 @@
 # Journal des modifications
 
+## 1.0.5 — version expérimentale
+
+- Cartes à comparer : une carte classée seule ne reprend plus les deux couleurs opposées de la carte principale
+  pour des nombres ou des parts ; réglage « Couleurs » pour les imposer.
+- Flux : la matrice écrit « Total » (et non « Total des flux ») ; aucun total pour des pourcentages ou des taux.
+- Accessibilité (points mesurables du RGAA) : lecture et clavier dans l'ordre de l'écran, lien « Aller au
+  contenu », tableaux et graphiques nommés, valeurs des courbes plus contrastées, zoom nommé en français, pas
+  de débordement à 320 px. Ce n'est pas un audit de conformité (voir « Accessibilité » dans la documentation).
+- Carte : une liste « Toutes les entités » permet de choisir une entité au clavier, comme un clic.
+- Exports : un bouton « ⋯ » par tuile ouvre le menu (CSV, SVG, PNG), à la place d'un bouton par format.
+- Molette : elle fait défiler la page, même au-dessus d'une carte ; le zoom se fait avec Ctrl (⌘) + molette,
+  à la molette seule quand la carte est agrandie, ou avec les boutons + et −.
+
 ## 1.0.4 — version expérimentale
 
 - Niveaux géographiques : assistant en quatre écrans (couches, rattachements proposés et comptés, valeurs à

@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -1411,6 +1412,50 @@ def test_style_of_the_layer_is_offered_drawn_and_exported(project, tmp_path):
     assert "haut" in text and "#0000FF" in text
 
 
+def test_the_wheel_scrolls_the_preview_and_zooms_a_map_only_with_ctrl(project):
+    dialog = WizardDialog(project=project)
+    read(dialog)
+    set_role(dialog, "TAUX", Role.RATE)
+    dialog.go(2)
+    dialog.variable_box.setCurrentIndex(dialog.variable_box.findData("TAUX"))
+    dialog.template_box.setCurrentIndex(dialog.template_box.findData("choropleth"))
+    dialog.go(5)
+    canvas = dialog.layout_canvas
+    canvas.editing = False
+    for _ in range(500):                              # les contours arrivent par une tâche de fond
+        if canvas.world is not None:
+            break
+        QgsApplication.processEvents()
+        time.sleep(0.01)
+    tile = next(t for t in canvas.tiles.values() if t.kind == "map")
+
+    class Wheel:
+        def __init__(self, modifiers):
+            self.keys, self.ignored = modifiers, False
+
+        def modifiers(self):
+            return self.keys
+
+        def delta(self):
+            return 120
+
+        def pos(self):
+            return tile.body().center()
+
+        def ignore(self):
+            self.ignored = True
+
+        def accept(self):
+            self.ignored = False
+
+    plain = Wheel(Qt.KeyboardModifier.NoModifier)
+    tile.wheelEvent(plain)
+    assert plain.ignored and tile.extent is None
+    zoom = Wheel(Qt.KeyboardModifier.ControlModifier)
+    tile.wheelEvent(zoom)
+    assert not zoom.ignored and tile.extent is not None
+
+
 def test_a_map_to_compare_is_added_drawn_saved_and_exported(project, tmp_path):
     dialog = WizardDialog(project=project)
     read(dialog)
@@ -1432,6 +1477,20 @@ def test_a_map_to_compare_is_added_drawn_saved_and_exported(project, tmp_path):
     canvas.prop_shared.setChecked(False)
     assert canvas.content.block(cid)["ranges"] != canvas.content.map_block["ranges"]
     assert dialog.build().components[-1].options["shared"] is False
+
+    def choose(palette):
+        canvas.prop_palette.setCurrentIndex(canvas.prop_palette.findData(palette))
+        canvas.prop_palette.activated.emit(canvas.prop_palette.currentIndex())
+        return canvas.content.block(cid)["colors"]
+
+    automatic = canvas.content.block(cid)["colors"]
+    assert canvas.prop_palette.isEnabled()
+    assert choose("diverging") != automatic
+    assert dialog.build().components[-1].options["palette"] == "diverging"
+    assert choose("") == automatic and "palette" not in dialog.build().components[-1].options
+    canvas.prop_shared.setChecked(True)                 # les couleurs sont alors celles de la principale
+    assert not canvas.prop_palette.isEnabled()
+    canvas.prop_shared.setChecked(False)
     dialog.go(2)
     dialog.go(5)                                        # reconstruit : la carte est toujours là
     assert dialog.layout_canvas.content.block(cid) is not None
@@ -1560,7 +1619,8 @@ def test_flow_charts_read_a_flow_table(project, tmp_path):
         dialog.chart_value.setCurrentIndex(dialog.chart_value.findData("EFFECTIF"))
         dialog.chart_edited()
         assert dialog.chart_problem(dialog.charts[-1]) == "", dialog.charts[-1]
-        assert "Total des flux" in dialog.chart_status.text()
+        label = "Total des flux" if kind == "sankey" else "Total :"
+        assert label in dialog.chart_status.text()
     dialog.go(5)
     assert not dialog.layout_canvas.view.grab().isNull()
     dialog.folder_edit.setText(str(tmp_path / "out"))

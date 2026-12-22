@@ -22,17 +22,22 @@ Pour partager le dashboard, copiez le dossier entier (ou la copie ZIP si vous l'
 
 ## Les onglets
 
-Les onglets en haut changent de page. Au clavier : flèches gauche et droite. Une adresse comme
+Les onglets en haut changent de page. Au clavier : flèches gauche et droite, ou Tab puis Entrée. Une adresse comme
 `index.html#analysis` ouvre directement un onglet donné, ce qui permet de faire un lien vers une page précise.
 
 ## La carte
 
 - **Cliquer** sur une entité la sélectionne ; les chiffres, graphiques et le tableau se limitent à elle. Le bouton
   **Réinitialiser** rétablit la vue complète.
-- **Molette et boutons +/−** zooment ; **Recentrer** revient à l'emprise complète.
+- **Sans la souris** : la liste **Toutes les entités**, en haut de la carte, fait la même chose que le clic.
+  Elle propose les entités que la carte montre, sous le nom du champ déclaré « Nom » (ou de la première colonne
+  de texte diffusée). Avec des niveaux géographiques, ce sont les listes de territoire qui jouent ce rôle.
+- La **molette** fait défiler la page, même au-dessus de la carte. Pour zoomer : **Ctrl** (⌘ sur Mac) **+
+  molette**, les boutons **+/−**, ou la molette seule quand la carte est agrandie. **Recentrer** revient à
+  l'emprise complète.
 - **Agrandir** met la carte en plein écran (Échap pour réduire).
-- **SVG** enregistre la vue affichée, légende comprise, en image vectorielle : directement utilisable dans un
-  rapport ou à retoucher dans un logiciel de dessin.
+- **⋯ > Image de la carte (SVG)** enregistre la vue affichée, légende comprise, en image vectorielle :
+  directement utilisable dans un rapport ou à retoucher dans un logiciel de dessin.
 - La **légende** est posée sur la carte et indique le nombre d'entités par classe, pour ce qui est montré
   (territoire et filtres). Quand des cartes à comparer partagent une échelle, elle le signale. Elle se replie (**Légende ▾**), et
   l'est d'emblée quand elle couvrirait plus du tiers de la carte.
@@ -69,17 +74,33 @@ Chaque graphique a, en haut à droite, des boutons :
 | Bouton | Effet |
 |---|---|
 | **Tableau** | affiche les valeurs du graphique sous forme de tableau |
-| **CSV** | télécharge les données (séparateur « ; », ouvrable dans un tableur) |
-| **SVG**, **PNG** | enregistre l'image du graphique |
 | **Agrandir** | redessine le graphique à la taille de l'écran |
+| **⋯** | ouvre le menu des exports : **Données (CSV, tableur)**, **Image vectorielle (SVG)**, **Image (PNG)** |
+
+Au clavier, le menu s'ouvre avec Entrée ou Espace, se parcourt avec les flèches haut et bas et se ferme avec
+Échap. Le CSV (séparateur « ; », UTF-8) s'ouvre directement dans Excel ou un autre tableur.
 
 La hauteur d'un graphique s'adapte à son contenu : il rétrécit ou s'allonge (dans une limite) au lieu de laisser
 un grand blanc ou de défiler. Les libellés longs passent à la ligne.
 
 ## Le tableau
 
-Il affiche les entités visibles, par pages de 100 lignes (**‹ Précédent**, **Suivant ›**), avec une recherche. Le bouton
-**CSV** télécharge toutes les lignes.
+Il affiche les entités visibles, par pages de 100 lignes (**‹ Précédent**, **Suivant ›**), avec une recherche.
+**⋯ > Données (CSV, tableur)** télécharge toutes les lignes.
+
+## Accessibilité (RGAA)
+
+La page exportée a été contrôlée sur les points mesurables du RGAA 4.1 : contraste des textes, nom des boutons
+et des graphiques, titre et en-têtes des tableaux, hiérarchie des titres, ordre de lecture identique à l'ordre à
+l'écran, focus visible, lien « Aller au contenu », affichage à 320 px de large et espacement du texte augmenté.
+
+Ce n'est **pas un audit de conformité** : aucun essai avec un lecteur d'écran n'a été fait, et il reste des
+manques connus :
+
+- les infobulles des couches superposées et des unités de niveau n'apparaissent qu'au survol de la souris ;
+- sur les cartes et certains graphiques, les classes et les séries ne se distinguent que par la couleur (les
+  valeurs sont lisibles dans les tableaux) ;
+- certaines couleurs claires des palettes ont un contraste inférieur à 3:1 sur fond blanc.
 
 ## Imprimer
 

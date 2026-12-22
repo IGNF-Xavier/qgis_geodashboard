@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
+<a class="skip" href="#contenu">Aller au contenu</a>
 <header class="banner">
   <div class="banner-text"><h1 id="title"></h1></div>
   <div class="banner-tools">
@@ -18,13 +19,13 @@
   </div>
 </header>
 <div id="filters" class="filters" hidden></div>
-<nav id="tabs" role="tablist" aria-label="Pages" hidden></nav>
+<nav id="tabs" aria-label="Pages" hidden></nav>
 <nav id="territory" class="territory" aria-label="Territoire" hidden></nav>
-<main>
+<main id="contenu" tabindex="-1">
+  <h2 id="page-title" class="sr-only"></h2>
   <section id="map-tile" class="tile map-tile">
     <div class="tile-head"><h2 id="map-title">Carte</h2>
       <div class="actions"><button type="button" id="map-fit">Recentrer</button>
-        <button type="button" id="map-svg" title="Enregistrer la vue affichée, avec sa légende, en image SVG">SVG</button>
         <button type="button" class="expand" data-tile="map-tile">Agrandir</button></div></div>
     <div id="map" role="application" aria-label="Carte"></div>
     <div class="tile-src"></div>
@@ -35,8 +36,7 @@
     <div id="charts" class="charts"></div>
     <section id="table-box" class="tile" hidden>
       <div class="tile-head"><h2 id="table-title"></h2>
-        <div class="actions"><button type="button" id="table-csv">CSV</button>
-          <button type="button" class="expand" data-tile="table-box">Agrandir</button></div></div>
+        <div class="actions"><button type="button" class="expand" data-tile="table-box">Agrandir</button></div></div>
       <div class="tile-body scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
       <div class="tile-src"></div>
     </section>

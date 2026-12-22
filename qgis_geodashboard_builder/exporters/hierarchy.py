@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from ..core import palettes
 from ..core.classification import ClassificationResult, class_counts
 from ..core.hierarchy import ADDITIVE_ROLES, Tree, unit_values
-from ..core.maps import extra_maps
+from ..core.maps import extra_maps, own_palette
 from ..core.model import Dashboard, Indicator
 from .manifest import ExportError, _extras, _json_value
 
@@ -122,10 +122,10 @@ def _map_level(dashboard: Dashboard, tree: Tree, level: str, rows: Sequence[int]
         elif shared and spec.template == "choropleth":
             others[component.id] = {**block, "values": own,
                                     "counts": class_counts([tuple(r) for r in block["ranges"]], own)}
-        else:
+        else:       # palette choisie d'après les unités les plus fines : la même à tous les niveaux
+            chosen = own_palette(component.options, finest, spec.palette)
             others[component.id] = {"template": "choropleth", "values": own, "noData": palettes.NO_DATA,
-                                    **_classed(own, own, method, spec.classes, None, "sequential"
-                                               if spec.template != "choropleth" else palette, classify)}
+                                    **_classed(own, own, method, spec.classes, None, chosen, classify)}
     return block, others
 
 

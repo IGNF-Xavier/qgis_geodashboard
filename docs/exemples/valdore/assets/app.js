@@ -334,8 +334,28 @@
     restyleSymbol(view, i);
   }
 
+  // La molette fait défiler la page, même au-dessus d'une carte : le zoom se fait avec Ctrl (ou ⌘), et à la
+  // molette seule quand la carte est agrandie, où il n'y a plus rien à faire défiler.
+  var MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  function guardWheel(view) {
+    var container = view.map.getContainer(), timer = null;
+    var hint = el("div", (MAC ? "⌘" : "Ctrl") + " + molette pour zoomer", "wheel-hint");
+    container.appendChild(hint);
+    view.tile.addEventListener("wheel", function (e) {
+      if (!container.contains(e.target)) return;                  // la légende défile comme d'habitude
+      var zooming = e.ctrlKey || e.metaKey || view.tile.classList.contains("expanded");
+      if (!zooming) e.stopPropagation();                          // Leaflet ne la voit pas : la page défile
+      hint.classList.toggle("shown", !zooming);
+      clearTimeout(timer);
+      timer = setTimeout(function () { hint.classList.remove("shown"); }, 1200);
+    }, true);
+  }
+
   function createMap(view, holder) {
-    view.map = L.map(holder, { renderer: L.canvas(), zoomAnimation: false, fadeAnimation: false });
+    view.map = L.map(holder, { renderer: L.canvas(), zoomAnimation: false, fadeAnimation: false,
+                               zoomControl: false });
+    L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(view.map);
+    guardWheel(view);
     if (!view.block) return;
     // avec des niveaux géographiques, les cartes sont remplies au fil de la navigation (hierarchy.js)
     var features = levels ? [] : G.map(function (geometry, i) {
@@ -357,6 +377,71 @@
     if (canSelect) view.map.on("click", function () { select(-1); });
     view.map.on("moveend", function () { followView(view); });
   }
+
+  // « ⋯ » : les exports d'une tuile, choisis dans un menu (flèches haut et bas, Échap pour fermer).
+  var openMenu = null;
+  function closeMenu(refocus) {
+    if (!openMenu) return;
+    openMenu.list.hidden = true;
+    openMenu.button.setAttribute("aria-expanded", "false");
+    openMenu.tile.classList.remove("menu-open");
+    if (refocus) openMenu.button.focus();
+    openMenu = null;
+  }
+  // choices : [[libellé, classe, action]] ; title : le titre de la tuile, qui complète le nom du bouton
+  function exportMenu(tile, title, choices) {
+    var box = el("div", null, "menu"), button = el("button", "⋯", "menu-button"), list = el("ul", null, "menu-list");
+    button.type = "button";
+    button.title = "Exporter";
+    button.id = tile.id + "-more";
+    if (!title.id) title.id = tile.id + "-title";
+    button.setAttribute("aria-label", "Exporter");
+    button.setAttribute("aria-labelledby", button.id + " " + title.id);
+    button.setAttribute("aria-expanded", "false");
+    list.id = tile.id + "-menu";
+    button.setAttribute("aria-controls", list.id);
+    list.hidden = true;
+    var items = choices.map(function (choice) {
+      var item = el("button", choice[0], choice[1]), row = el("li");
+      item.type = "button";
+      item.addEventListener("click", function () { closeMenu(true); choice[2](); });
+      row.appendChild(item);
+      list.appendChild(row);
+      return item;
+    });
+    button.addEventListener("click", function () {
+      var opening = list.hidden;
+      closeMenu(false);
+      if (!opening) return;
+      list.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      tile.classList.add("menu-open");
+      list.style.left = list.style.right = "";                // à gauche du bouton, sauf s'il n'y a pas la place
+      if (list.getBoundingClientRect().left < 8) { list.style.left = "0"; list.style.right = "auto"; }
+      openMenu = { box: box, button: button, list: list, tile: tile };
+      items[0].focus();
+    });
+    box.addEventListener("keydown", function (e) {
+      if (!openMenu || openMenu.box !== box) return;
+      var move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();                                    // une tuile agrandie le reste
+        closeMenu(true);
+      } else if (move) {
+        e.preventDefault();
+        items[(items.indexOf(document.activeElement) + move + items.length) % items.length].focus();
+      }
+    });
+    box.addEventListener("focusout", function (e) {
+      if (openMenu && openMenu.box === box && e.relatedTarget && !box.contains(e.relatedTarget)) closeMenu(false);
+    });
+    box.append(button, list);
+    return box;
+  }
+  document.addEventListener("click", function (e) {
+    if (openMenu && !openMenu.box.contains(e.target)) closeMenu(false);
+  });
 
   // Chaque carte a sa propre vue ; « Lier les vues » les déplace ensemble, pour comparer la même zone.
   var following = false, linkViews = false;
@@ -397,7 +482,6 @@
       link.addEventListener("click", function () { setLinked(!linkViews, view); });
       actions.appendChild(link);
       [["Recentrer", function () { fitView(view); }],
-       ["SVG", function () { downloadSvg(view); }],
        ["Agrandir", null]].forEach(function (b) {
         var button = el("button", b[0], b[1] ? null : "expand");
         button.type = "button";
@@ -405,7 +489,10 @@
         else button.setAttribute("data-tile", tile.id);
         actions.appendChild(button);
       });
-      head.append(el("h2", block.label || "Carte"), actions);
+      var title = el("h2", block.label || "Carte");
+      actions.appendChild(exportMenu(tile, title, [["Image de la carte (SVG)", "map-svg",
+                                                    function () { downloadSvg(view); }]]));
+      head.append(title, actions);
       var canvas = el("div", null, "map-canvas");
       canvas.setAttribute("role", "application");
       canvas.setAttribute("aria-label", "Carte " + (block.label || ""));
@@ -481,9 +568,10 @@
 
   // ---- panneaux ----
   var tableRows = [];
-  var cards = document.getElementById("cards");
+  var cards = document.getElementById("cards"), cardTiles = [];
   function refreshCards(rows) {
-    cards.textContent = "";
+    cardTiles.forEach(function (card) { card.remove(); });       // elles ont pu être rangées ailleurs
+    cardTiles = [];
     (byType.indicator || []).forEach(function (component) {
       if (!onPage(component.id)) return;
       var indicator = indicators[component.options.indicator];
@@ -502,6 +590,7 @@
       if (indicator.subtitle) card.appendChild(el("small", indicator.subtitle));
       if (indicator.source) card.appendChild(el("small", "Source : " + indicator.source, "src"));
       cards.appendChild(card);
+      cardTiles.push(card);
     });
     placeTiles();
   }
@@ -635,6 +724,22 @@
     });
   }
 
+  // L'ordre dans la page suit l'ordre à l'écran : c'est celui du clavier, des lecteurs d'écran et de
+  // l'impression. Les tuiles ne sont déplacées que si cet ordre change.
+  function sortTiles() {
+    var tiles = Object.keys((current && current.frames) || {}).map(tileOf)
+      .filter(function (t) { return t && !t.hidden; });
+    var at = function (t) { return [parseInt(t.style.gridRowStart, 10) || 0, parseInt(t.style.gridColumnStart, 10) || 0]; };
+    tiles.sort(function (a, b) { return at(a)[0] - at(b)[0] || at(a)[1] - at(b)[1]; });
+    var ordered = tiles.every(function (t, k) {
+      return !k || (tiles[k - 1].compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    if (ordered) return;
+    var focused = document.activeElement;
+    tiles.forEach(function (t) { mainBox.appendChild(t); });
+    if (focused && focused !== document.body && document.activeElement !== focused) focused.focus({ preventScroll: true });
+  }
+
   // Barres, camembert, matrice, tableau : leur contenu a sa propre hauteur. La tuile la prend (plus courte
   // que prévu plutôt qu'un grand blanc ; un graphique peut aussi grandir, de GROW_ROWS rangées au plus,
   // plutôt que de défiler) et ce qui est dessous suit. Les tuiles côte à côte de même hauteur le restent.
@@ -659,7 +764,7 @@
     }).filter(Boolean);
     placeTiles();
     var grouped = items.some(function (t) { return t.tile.classList.contains("group-tile"); });
-    if (grouped) return;                        // un cadre titré garde la disposition dessinée
+    if (grouped) { sortTiles(); return; }       // un cadre titré garde la disposition dessinée
     var graphs = {}, tables = tableTiles.map(function (s) { return s.tile; });
     chartTiles.forEach(function (s) { graphs[s.tile.id] = !s.asTable; });
     var main = document.getElementById("table-box");
@@ -672,6 +777,7 @@
     });
     if (window.matchMedia("(max-width: 760px)").matches) {      // une colonne : seule la hauteur compte
       items.forEach(function (t) { t.tile.style.setProperty("--h", t.fit); });
+      sortTiles();
       return;
     }
     items.forEach(function (t) {              // côte à côte et de même hauteur : ils le restent
@@ -691,7 +797,30 @@
       t.tile.style.gridRow = (t.newY + 1) + " / span " + t.newH;
       t.tile.style.setProperty("--h", t.newH);
     });
+    sortTiles();
   }
+
+  // Lecteurs d'écran : chaque tableau porte le titre de sa tuile et la portée de ses en-têtes, chaque dessin
+  // un nom qui renvoie à ses valeurs.
+  function describe() {
+    Array.prototype.forEach.call(mainBox.querySelectorAll(".tile"), function (tile) {
+      var title = tile.querySelector("h2");
+      if (!title) return;
+      if (!title.id) title.id = (tile.id || "tile") + "-title";
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-body table"), function (table) {
+        table.setAttribute("aria-labelledby", title.id);
+        Array.prototype.forEach.call(table.querySelectorAll("th"), function (th) {
+          th.setAttribute("scope", th.parentNode.rowIndex === 0 ? "col" : "row");
+        });
+      });
+      var drawings = ".tile-body.chart > svg, .tile-body.chart .pie-box > svg, .tile-body.chart .zoomed > svg";
+      Array.prototype.forEach.call(tile.querySelectorAll(drawings), function (svg) {
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", title.textContent + " (graphique ; valeurs avec le bouton « Tableau »)");
+      });
+    });
+  }
+  new MutationObserver(describe).observe(mainBox, { childList: true, subtree: true });
 
   // ---- graphiques : même calcul que core/charts.py (somme, valeurs absentes écartées) ----
   var PALETTE = ["#2f6db5", "#f28e2b", "#59a14f", "#e15759", "#76b7b2", "#edc948", "#b07aa1", "#9c755f",
@@ -1116,6 +1245,8 @@
   }
   // ---- flux d'une table : sommes par couple origine-destination (comme core/charts.py) ----
   var MAX_NODES = 12;
+  // des pourcentages ne s'additionnent pas
+  function summable(o) { return o.total !== false && !/[%‰]/.test((o.unit || "") + " " + (o.value || "")); }
   function flows(o, A, rows) {
     var from = A[o.origin], to = A[o.destination], amounts = A[o.value], pairs = [], index = Object.create(null);
     var skipped = 0, total = 0;
@@ -1145,7 +1276,8 @@
     });
     return { categories: left.list, series: right.list, unit: o.unit, decimals: o.decimals, skipped: skipped,
              values: matrix.map(function (r) { return r.map(function (v) { return v || null; }); }),
-             note: pairs.length ? "Total des flux : " + format(total, o.unit, o.decimals) : "" };
+             note: pairs.length && summable(o)
+               ? (o.kind === "sankey" ? "Total des flux : " : "Total : ") + format(total, o.unit, o.decimals) : "" };
   }
   // libellé sur deux lignes d'au plus « max » caractères (le nom entier reste dans l'infobulle)
   function wrapLabel(name, max) {
@@ -1242,10 +1374,8 @@
       line.appendChild(el("th", c));
       data.values[i].forEach(function (v) {
         var cell = el("td", v === null ? "" : format(v, data.unit, data.decimals));
-        if (v !== null) {
-          cell.style.background = "rgba(47,109,181," + (0.12 + 0.88 * v / max).toFixed(3) + ")";
-          if (v / max > 0.55) cell.style.color = "#fff";
-        }
+        // fond plafonné : le texte foncé reste lisible (plus de 4,5:1) sur la case la plus chargée
+        if (v !== null) cell.style.background = "rgba(47,109,181," + (0.08 + 0.57 * v / max).toFixed(3) + ")";
         line.appendChild(cell);
       });
       table.appendChild(line);
@@ -1499,6 +1629,15 @@
   }
   // Valeurs écrites sur la courbe : la dernière, la première et les extrêmes d'abord, puis les autres tant
   // qu'elles ne se chevauchent pas (au-dessus du point, sinon au-dessous).
+  // La couleur d'une série, assombrie jusqu'à rester lisible en texte (4,5:1 sur blanc).
+  function readable(hex) {
+    var c = [1, 3, 5].map(function (k) { return parseInt(hex.slice(k, k + 2), 16); });
+    function linear(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+    while (1.05 / (0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2]) + 0.05) < 4.5) {
+      c = c.map(function (v) { return Math.floor(v * 0.9); });
+    }
+    return "rgb(" + c.join(",") + ")";
+  }
   function lineValues(svg, data, fmt, x, y, W, floor) {
     var wanted = [], placed = [];
     data.series.forEach(function (name, s) {
@@ -1511,7 +1650,7 @@
         if (!valid(v)) return;
         var rank = k === last ? 0 : k === first ? 1 : v === high || v === low ? 2 : 3;
         wanted.push({ rank: rank, order: wanted.length, x: x(k), y: y(v), text: fmt(v),
-                      color: data.series.length > 1 ? PALETTE[s % PALETTE.length] : "#1f2733" });
+                      color: data.series.length > 1 ? readable(PALETTE[s % PALETTE.length]) : "#1f2733" });
       });
     });
     wanted.sort(function (a, b) { return a.rank - b.rank || a.order - b.order; });
@@ -1705,14 +1844,19 @@
       var tile = el("section", null, "tile chart-tile");
       tile.id = "tile-" + component.id;
       var head = el("div", null, "tile-head"), title = el("h2"), actions = el("div", null, "actions");
-      var mode = el("button", "Tableau", "chart-mode"), csv = el("button", "CSV", "chart-csv");
-      var expand = el("button", "Agrandir", "expand");
-      [mode, csv, expand].forEach(function (b) { b.type = "button"; });
-      mode.setAttribute("aria-pressed", "false");
+      var mode = el("button", "Tableau", "chart-mode"), expand = el("button", "Agrandir", "expand");
+      [mode, expand].forEach(function (b) { b.type = "button"; });
       expand.setAttribute("data-tile", tile.id);
-      var svgButton = el("button", "SVG", "chart-svg"), pngButton = el("button", "PNG", "chart-png");
-      svgButton.type = pngButton.type = "button";
-      actions.append(mode, csv, svgButton, pngButton, expand);
+      var more = exportMenu(tile, title, [
+        ["Données (CSV, tableur)", "chart-csv", function () {
+          downloadCsv("graphique-" + (n + 1), state.header, state.rows);
+        }],
+        ["Image vectorielle (SVG)", "chart-svg", function () {
+          downloadBlob("graphique-" + (n + 1) + ".svg",
+                       new Blob([chartSvg(state).text], { type: "image/svg+xml;charset=utf-8" }));
+        }],
+        ["Image (PNG)", "chart-png", function () { savePng(chartSvg(state), "graphique-" + (n + 1) + ".png"); }]]);
+      actions.append(mode, expand, more);
       head.append(title, actions);
       var body = el("div", null, "tile-body chart");
       tile.append(head, body, el("div", "Source : " + (component.options.source || sourceName(component.options.dataset)),
@@ -1722,18 +1866,9 @@
                     header: [], rows: [] };
       mode.addEventListener("click", function () {
         state.asTable = !state.asTable;
-        mode.setAttribute("aria-pressed", state.asTable ? "true" : "false");
         mode.textContent = state.asTable ? "Graphique" : "Tableau";
         refresh();
       });
-      csv.addEventListener("click", function () {
-        downloadCsv("graphique-" + (n + 1), state.header, state.rows);
-      });
-      svgButton.addEventListener("click", function () {
-        downloadBlob("graphique-" + (n + 1) + ".svg",
-                     new Blob([chartSvg(state).text], { type: "image/svg+xml;charset=utf-8" }));
-      });
-      pngButton.addEventListener("click", function () { savePng(chartSvg(state), "graphique-" + (n + 1) + ".png"); });
       chartTiles.push(state);
     });
   }
@@ -1910,10 +2045,14 @@
       tile.id = "tile-" + c.id;
       tile.hidden = true;
       var head = el("div", null, "tile-head"), title = el("h2"), actions = el("div", null, "actions");
-      var csv = el("button", "CSV"), expand = el("button", "Agrandir", "expand");
-      [csv, expand].forEach(function (b) { b.type = "button"; });
+      var expand = el("button", "Agrandir", "expand");
+      expand.type = "button";
       expand.setAttribute("data-tile", tile.id);
-      actions.append(csv, expand);
+      actions.append(expand, exportMenu(tile, title, [["Données (CSV, tableur)", "table-csv", function () {
+        var fields = c.options.fields || [], cols = columnsOf(c.options.dataset);
+        downloadCsv("tableau-" + (n + 1), fields.map(function (f) { return labelOf(c.options.dataset, f); }),
+                    state.rows.map(function (r) { return fields.map(function (f) { return cols[f][r]; }); }));
+      }]]));
       head.append(title, actions);
       var body = el("div", null, "tile-body table-wrap"), table = el("table");
       body.appendChild(table);
@@ -1921,12 +2060,6 @@
       document.querySelector("main").appendChild(tile);
       var state = { component: c, tile: tile, title: title, table: table, rows: [], all: [] };
       state.pager = tablePager(body, function () { drawTable(state); });
-      csv.addEventListener("click", function () {
-        var fields = c.options.fields || [], cols = columnsOf(c.options.dataset);
-        downloadCsv("tableau-" + (n + 1), fields.map(function (f) { return labelOf(c.options.dataset, f); }), state.rows.map(function (r) {
-          return fields.map(function (f) { return cols[f][r]; });
-        }));
-      });
       tableTiles.push(state);
     });
   }
@@ -1995,6 +2128,7 @@
     refreshTable(rows);
     fitTiles();
     refreshLegends();
+    syncPicker();
     var status = number.format(rows.length) + " / " + number.format(N) + " entités";
     document.getElementById("status").textContent =
       selected >= 0 && current && current.id === selectedPage ? "1 entité sélectionnée sur " + number.format(N) : status;
@@ -2179,7 +2313,6 @@
     pages.forEach(function (page, k) {
       var tab = el("button", page.title);
       tab.type = "button";
-      tab.setAttribute("role", "tab");
       tab.id = "tab-" + page.id;
       tab.addEventListener("click", function () { showPage(k); });
       tab.addEventListener("keydown", function (e) {
@@ -2197,6 +2330,7 @@
     index = Math.max(0, Math.min(index, pages.length - 1));
     current = pages[index];
     pageIndex = index;
+    document.getElementById("page-title").textContent = current.title || "Tableau de bord";
     views.forEach(function (view) { view.tile.hidden = !(view.block && onPage(view.cid)); });
     placeTiles();
     show("legend-box", !!M && onPage("legend"));
@@ -2204,8 +2338,8 @@
     decorTiles.forEach(function (d) { d.tile.hidden = !onPage(d.id); });
     if (filterTiles) filterTiles.forEach(function (d) { d.tile.hidden = !onPage(d.id); });
     Array.prototype.forEach.call(tabBar.children, function (tab, k) {
-      tab.setAttribute("aria-selected", k === index ? "true" : "false");
-      tab.tabIndex = k === index ? 0 : -1;
+      if (k === index) tab.setAttribute("aria-current", "page");
+      else tab.removeAttribute("aria-current");
     });
     var placed = views.filter(function (view) { return !view.tile.hidden; });
     placed.forEach(function (view) {
@@ -2216,6 +2350,60 @@
     if (levels) levels.offer(current.components.some(territorial));
     refresh();
     try { history.replaceState(null, "", "#" + current.id + (levels ? levels.suffix() : "")); } catch (e) { /* file:// restreint */ }
+  }
+
+  // ---- choisir une entité sans la souris : une liste fait ce que fait le clic sur la carte ----
+  // Avec des niveaux géographiques, les listes de territoire en tiennent lieu.
+  var picker = null, pickerKey = null, pickerNames = null;
+  // le champ déclaré « Nom », sinon la première colonne diffusée faite de textes presque tous différents
+  function entityNames() {
+    if (D.nameField && A[D.nameField]) return A[D.nameField];
+    var table = (byType.table || [])[0];
+    var wanted = ((table && !table.options.dataset && table.options.fields) || []).concat(Object.keys(A));
+    for (var k = 0; k < wanted.length; k++) {
+      var column = A[wanted[k]];
+      if (!column) continue;
+      var texts = column.filter(function (v) { return typeof v === "string" && v !== ""; });
+      var distinct = texts.filter(function (v, i) { return texts.indexOf(v) === i; });
+      if (texts.length && distinct.length > column.length / 2) return column;
+    }
+    return null;
+  }
+  function buildPicker() {
+    if (!canSelect || levels || !M) return;
+    var names = entityNames(), seen = {};
+    pickerNames = [];
+    for (var i = 0; i < N; i++) {
+      var name = names && names[i] !== null && names[i] !== "" ? String(names[i]) : "Entité " + (i + 1);
+      seen[name] = (seen[name] || 0) + 1;                       // homonymes : numérotés
+      pickerNames.push(seen[name] > 1 ? name + " (" + seen[name] + ")" : name);
+    }
+    picker = el("select", null, "entity-picker");
+    picker.setAttribute("aria-label", "Choisir une entité de la carte");
+    picker.addEventListener("change", function () { select(picker.value === "" ? -1 : Number(picker.value)); });
+  }
+  // posée sur la première carte de l'onglet ; elle propose les entités que cette carte montre
+  function syncPicker() {
+    if (!picker) return;
+    var view = views.filter(function (v) { return v.block && !v.tile.hidden; })[0];
+    if (!view) return;
+    var actions = view.tile.querySelector(".actions");
+    if (picker.parentNode !== actions) actions.insertBefore(picker, actions.firstChild);
+    var rows = [];
+    for (var i = 0; i < N; i++) if (view.visible[i]) rows.push(i);
+    var key = rows.join(",");
+    if (key !== pickerKey) {
+      pickerKey = key;
+      var collator = new Intl.Collator("fr", { numeric: true });
+      rows.sort(function (a, b) { return collator.compare(pickerNames[a], pickerNames[b]); });
+      picker.textContent = "";
+      [["", "Toutes les entités"]].concat(rows.map(function (r) { return [r, pickerNames[r]]; })).forEach(function (o) {
+        var option = el("option", o[1]);
+        option.value = o[0];
+        picker.appendChild(option);
+      });
+    }
+    picker.value = selected >= 0 && current && current.id === selectedPage ? String(selected) : "";
   }
 
   function select(i) {
@@ -2677,6 +2865,8 @@
 
   function setExpanded(tile, on) {
     tile.classList.toggle("expanded", on);
+    Array.prototype.forEach.call(document.querySelectorAll("main .tile, .banner, .filters, #tabs, #territory"),
+      function (other) { other.inert = on && other !== tile && !other.contains(tile) && !tile.contains(other); });
     var button = tile.querySelector(".expand");
     if (button) button.textContent = on ? "Réduire" : "Agrandir";
     if (tile.classList.contains("chart-tile")) refresh();          // redessiné à la nouvelle taille
@@ -2727,6 +2917,20 @@
   buildCharts();
   buildDecor();
   buildTables();
+  buildPicker();
+  function addMenu(tileId, titleId, choices) {
+    var tile = document.getElementById(tileId);
+    tile.querySelector(".actions").appendChild(exportMenu(tile, document.getElementById(titleId), choices));
+  }
+  if (M) {
+    addMenu("map-tile", "map-title", [["Image de la carte (SVG)", "map-svg", function () { downloadSvg(mainView); }]]);
+  }
+  addMenu("table-box", "table-title", [["Données (CSV, tableur)", "table-csv", function () {
+    var component = (byType.table || [])[0];
+    var fields = component ? component.options.fields || [] : [];
+    downloadCsv("tableau", fields.map(function (f) { return labelOf(null, f); }),
+                tableRows.map(function (i) { return fields.map(function (f) { return A[f][i]; }); }));
+  }]]);
   Array.prototype.forEach.call(document.querySelectorAll(".expand"), function (button) {
     button.addEventListener("click", function () {
       var tile = document.getElementById(button.getAttribute("data-tile"));
@@ -2738,13 +2942,10 @@
     Array.prototype.forEach.call(document.querySelectorAll(".tile.expanded"), function (t) { setExpanded(t, false); });
   });
   document.getElementById("map-fit").addEventListener("click", function () { fitView(mainView); });
-  document.getElementById("map-svg").addEventListener("click", function () { downloadSvg(mainView); });
-  document.getElementById("map-svg").hidden = !M;
   document.getElementById("print").addEventListener("click", function () { window.print(); });
-  document.getElementById("table-csv").addEventListener("click", function () {
-    var component = (byType.table || [])[0];
-    var fields = component ? component.options.fields || [] : [];
-    downloadCsv("tableau", fields.map(function (f) { return labelOf(null, f); }), tableRows.map(function (i) { return fields.map(function (f) { return A[f][i]; }); }));
+  document.querySelector(".skip").addEventListener("click", function (e) {
+    e.preventDefault();                                   // l'adresse sert à retenir la page affichée
+    mainBox.focus();
   });
   var sourceLine = "Source : " + sourceName(MAIN);
   Array.prototype.forEach.call(document.querySelectorAll(".tile-src:not(.chart-src)"), function (line) {
