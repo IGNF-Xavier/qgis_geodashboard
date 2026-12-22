@@ -21,7 +21,10 @@ PICTURES = {
     "### 5. Graphiques": ("t1-07-graphique.png", "Composer : les réglages d'un graphique"),
     "### 6. Dashboard": ("t1-08-mise-en-page.png", "Composer : les réglages du dashboard entier"),
     "### 7. Export": ("t1-09-export.png", "Étape Exporter"),
+    "#### Comparer des cartes": ("cartes-comparees.png", "Trois cartes comparées : deux années, un taux"),
     "## Utiliser le dossier exporté": ("t1-10-dashboard-main.png", "Un dashboard exporté"),
+    "## Couches statistiques décrites par un profil": (
+        "t2-dashboard-main.png", "Un dashboard proposé à partir de tables statistiques (exemple fictif)"),
 }
 
 lines = guide.splitlines()
@@ -32,11 +35,35 @@ for line in lines:
         name, caption = PICTURES[line]
         out += ["", f"![{caption}](assets/img/{name})"]
 text = "\n".join(out) + "\n"
-# la galerie des représentations termine la section « Carte »
-gallery = (ROOT / "tools" / "galerie.md").read_text(encoding="utf-8")
-following = "### 4. Chiffres"
-assert following in text
-text = text.replace(following, gallery + "\n" + following, 1)
+
+
+def before(heading: str, block: str) -> None:
+    """Insère un bloc à la fin de la section qui précède ce titre."""
+    global text
+    mark = "\n" + heading + "\n"
+    assert mark in text, heading
+    text = text.replace(mark, "\n" + block.rstrip() + "\n" + mark, 1)
+
+
+def figures(*images: tuple[str, str]) -> str:
+    items = "".join(
+        f'<figure>\n<a href="assets/img/{name}"><img src="assets/img/{name}" alt="{caption}" loading="lazy">'
+        f"</a>\n<figcaption>{caption}</figcaption>\n</figure>\n" for name, caption in images)
+    return f'<div class="galerie">\n{items}</div>'
+
+
+def read(name: str) -> str:
+    return (ROOT / "tools" / name).read_text(encoding="utf-8")
+
+
+before("### 4. Chiffres", read("galerie.md"))                    # fin de la section « Carte »
+before("### 6. Dashboard", read("galerie_graphiques.md"))        # fin de la section « Graphiques »
+before("### 2. Champs et nettoyage", "L'assistant des niveaux géographiques :\n\n" + figures(
+    ("assistant-couches.png", "1. Les couches"), ("assistant-rattachements.png", "2. Les rattachements"),
+    ("assistant-valeurs.png", "3. Les valeurs à ne pas additionner"),
+    ("assistant-verification.png", "4. La vérification")))
+before("## Ce qui quitte votre poste", "Le menu « ⋯ » d'une tuile réunit ses exports :\n\n"
+       "![Menu d'export d'un graphique](assets/img/menu-export.png)")
 marker = "## À quoi sert l'extension"
 toc = (
     "> 📚 **Pas à pas** : [tutoriel 1](tutoriel-premier-dashboard.md), "

@@ -1,33 +1,42 @@
-# G. Stratégie et état des tests
+# Tests
 
-> **État au 15 décembre 2026 (version 0.20.1).** Le tableau des niveaux est la stratégie proposée ; en pratique le
-> contrôle navigateur passe par un script Node (et non Playwright), et il n'y a pas d'images Docker.
+> **État au 22 décembre 2026 (version 1.0.5)** : 679 tests, dont 459 sans QGIS (`tests/unit`) et 220 avec QGIS
+> (`tests/integration`), tous passés sur 3.44.16 et 4.4.0 sous Windows.
+
+## Lancer les tests
+
+Sans QGIS :
+
+```
+python -m pytest -q tests/unit
+python -m ruff check .
+```
+
+La suite complète se lance avec le Python de QGIS : `python-qgis-ltr.bat -m pytest` (3.44) ou
+`python-qgis.bat -m pytest` (4.4).
 
 ## Niveaux
 
-| Niveau | Cible | Environnement | Outil |
-|---|---|---|---|
-| Unitaire | `core`, générateur d'export, règles | Python seul | pytest |
-| Intégration | `qgis_io`, classification, export d'une couche réelle | Python de QGIS, sans interface | pytest |
-| Interface | Parcours de l'assistant, chargement et déchargement | QGIS, mode hors écran | pytest |
-| Export | Dossier ouvert en `file://`, filtre, sélection, aucune requête réseau | Navigateur sans interface | Playwright (développement seulement) |
-| Compatibilité | Toute la suite sur 3.44 et 4.4 | Images Docker | CI |
-| Non-régression | Configurations et manifestes de référence | | pytest |
+| Niveau | Ce qui est vérifié | Environnement |
+|---|---|---|
+| Unitaire | `core`, générateur d'export, vérification, profils, règles | Python seul |
+| Navigateur | Dossier exporté ouvert dans Edge ou Chrome sans fenêtre : filtres, menus, molette, clavier, pyramides | Python seul, Node et un navigateur (ignorés s'ils manquent) |
+| Intégration | Lecture des couches, classification, style, export d'une couche réelle, niveaux, projet | Python de QGIS, sans interface |
+| Interface | Accueil, éditeur, assistant, chargement et déchargement du plugin | QGIS, mode hors écran |
 
-`pytest` est disponible dans le Python de QGIS 3.44.16 de ce poste **[Confirmé]**.
+Le mode hors écran n'a pas de polices : le rendu de l'éditeur dans QGIS se vérifie à l'œil.
 
-**État** : 562 tests, dont 381 sans QGIS (`tests/unit`) et 181 avec QGIS (`tests/integration`,
-ignorés si QGIS est absent), tous passés sur 3.44.16 et 4.4.0. L'assistant est piloté en mode
-hors écran (widgets, lecture en tâche, export, enregistrement dans le projet). Le rendu visuel
-n'a pas été vérifié : le mode hors écran n'a pas de polices.
+## Contrôles de navigateur lancés à la main
 
-**Contrôle navigateur** : `tests/e2e/check_export.mjs` ouvre un dossier exporté en `file://` dans
-Edge ou Chrome sans fenêtre (Node 20, `--experimental-websocket`) et vérifie : démarrage, sélection,
-filtres (liste avec effectifs, curseur), tuiles (bascule tableau, agrandir, Échap, légende sur la carte), tableau borné, réinitialisation, absence d'exception, d'erreur de console et de requête
-réseau. Lancé à la main sur les trois cartes (400 entités) et sur 10 000 entités : tous les
-contrôles passent, interface prête en 1,7 s sur Edge ; ce n'est pas encore automatisé dans la suite.
+Scripts Node (`--experimental-websocket`) de `tests/e2e/`, sur un dossier exporté :
 
-## Points à tester en priorité
+| Script | Contrôle |
+|---|---|
+| `check_export.mjs` | Démarrage, sélection, filtres, tuiles, tableau, réinitialisation, absence d'erreur de console et de requête réseau. Ne traite pas les dashboards à niveaux géographiques. |
+| `levels.mjs` | Descente et remontée dans les niveaux |
+| `pyramid_origins.mjs` | Origine et échelle communes des barres de pyramide |
+
+## Points à garder sous test
 
 1. Identifiant numérique jamais proposé comme mesure.
 2. Taux jamais agrégé par moyenne simple.
@@ -35,41 +44,14 @@ contrôles passent, interface prête en 1,7 s sur Edge ; ce n'est pas encore aut
 4. Couche source et style inchangés après export (comparaison avant / après).
 5. Champs non cochés absents de tous les fichiers exportés.
 6. Texte hostile dans un attribut (`</script>`, HTML) sans exécution.
-7. Migration d'une configuration de version antérieure.
+7. Migration d'une configuration de version antérieure ; relecture d'un export précédent.
 8. Ajout d'un adaptateur sans modification de `core`.
 
-## Style repris de la couche
+## Ce qui n'est pas vérifié
 
-`tests/integration/test_layer_style.py` : gradué (valeur nulle, sans remplissage, contour),
-catégories décochées, règles superposées, symbole unique, rendu sans classes, contenu exporté.
-`test_wizard_ui.py` : style proposé d'abord, dessiné dans le canevas et exporté.
-
-## Cartes à comparer
-
-`tests/unit/test_maps.py` : classes communes ou propres, maximum et catégories partagés, classes
-d'un style gradué, configuration. `test_wizard_ui.py` : ajout, échelle décochée, enregistrement,
-export. `check_export.mjs` : chaque carte dessinée, même zoom, filtre visant une seule carte.
-
-## Distributions
-
-`tests/unit/test_distributions.py` : classes fixées sur toutes les lignes, taux à dénominateur nul,
-quartiles, moustaches, valeurs extrêmes. `test_wizard_ui.py` : réglage, dessin, export.
-
-## Symboles sur la carte et aplats bivariés
-
-`tests/unit/test_thematic.py` : valeurs et classes de chaque représentation, points à l'intérieur des
-polygones (trous exclus) et reproductibles, limite de points, configuration. `test_export.py` et
-`test_wizard_ui.py` : export et dessin de chacune. `check_export.mjs` : symboles filtrés.
-
-## Graphiques statistiques
-
-`tests/unit/test_statistics.py` : parts du triangle, Lorenz et Gini (cas connus, pondération),
-tri et pente du rang-taille, pyramides comparées. `test_wizard_ui.py` : réglage, dessin, export.
-
-## Flux
-
-`tests/unit/test_flows.py` : sommes par couple, ordre, regroupement « Autres ».
-`test_wizard_ui.py` : table de flux complémentaire, réglage, dessin, export.
+- Aucun essai avec un lecteur d'écran, et pas d'audit d'accessibilité complet.
+- Linux et macOS.
+- Interface réelle sous QGIS 4.4, à la main.
 
 ## Outils et intégration continue
 
@@ -77,6 +59,6 @@ tri et pente du rang-taille, pyramides comparées. `test_wizard_ui.py` : réglag
 |---|---|
 | Ruff (110 colonnes) | Utilisé |
 | mypy, pytest-qgis, pyqgis4-checker | Non mis en place |
-| GitHub Actions | À chaque étiquette `v*` : tests sans QGIS, construction du ZIP, pré-version |
+| GitHub Actions | À chaque étiquette `v*` : tests sans QGIS, construction du ZIP, pré-version. Les tests navigateur y sont indicatifs. |
 
-Les tests avec QGIS et le contrôle navigateur sont lancés à la main sur le poste de développement.
+Les tests avec QGIS sont lancés à la main sur le poste de développement.

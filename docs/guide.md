@@ -139,6 +139,27 @@ niveau que la carte principale, avec leurs propres valeurs. Carte : aplats, cat�
 proportionnels. L'aperçu dans QGIS montre le niveau le plus fin. Format de la donnée et exemple : page
 « Niveaux géographiques » de la documentation (`docs/hierarchie-territoriale.md`).
 
+L'assistant des niveaux géographiques :
+
+<div class="galerie">
+<figure>
+<a href="assets/img/assistant-couches.png"><img src="assets/img/assistant-couches.png" alt="1. Les couches" loading="lazy"></a>
+<figcaption>1. Les couches</figcaption>
+</figure>
+<figure>
+<a href="assets/img/assistant-rattachements.png"><img src="assets/img/assistant-rattachements.png" alt="2. Les rattachements" loading="lazy"></a>
+<figcaption>2. Les rattachements</figcaption>
+</figure>
+<figure>
+<a href="assets/img/assistant-valeurs.png"><img src="assets/img/assistant-valeurs.png" alt="3. Les valeurs à ne pas additionner" loading="lazy"></a>
+<figcaption>3. Les valeurs à ne pas additionner</figcaption>
+</figure>
+<figure>
+<a href="assets/img/assistant-verification.png"><img src="assets/img/assistant-verification.png" alt="4. La vérification" loading="lazy"></a>
+<figcaption>4. La vérification</figcaption>
+</figure>
+</div>
+
 ### 2. Champs et nettoyage
 
 ![Champs : rôles et libellés](assets/img/t1-04-champs-confirmes.png)
@@ -483,6 +504,80 @@ traités comme des mesures, sans confirmation.
 graphiques et tableau. Pour une couche spatiale, « Pas de carte » dans Représentation fait de même ;
 aucune géométrie n'est alors exportée.
 
+#### Les graphiques, en images {#graphiques-en-images}
+
+Les quatorze types de graphiques, puis deux autres affichages (camembert et courbe), tracés par la version 1.0.5
+sur les 24 communes fictives du [tutoriel 1](tutoriel-premier-dashboard.md). Les tranches d'âge, les secteurs
+d'emploi, les déménagements et la série annuelle sont des données inventées pour ces images. Cliquez une image
+pour l'agrandir.
+
+<div class="galerie">
+<figure>
+<a href="assets/img/graph-bar.png"><img src="assets/img/graph-bar.png" alt="Barres par catégorie : population par région" loading="lazy"></a>
+<figcaption><strong>Barres par catégorie</strong>. Un indicateur pour chaque valeur d'un champ.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-fields.png"><img src="assets/img/graph-fields.png" alt="Répartition entre plusieurs champs : emplois par secteur" loading="lazy"></a>
+<figcaption><strong>Répartition entre plusieurs champs</strong>. Un champ par domaine.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-stacked.png"><img src="assets/img/graph-stacked.png" alt="Barres empilées : secteurs d'emploi par région" loading="lazy"></a>
+<figcaption><strong>Barres empilées</strong>. Une catégorie découpée par plusieurs champs.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-grouped.png"><img src="assets/img/graph-grouped.png" alt="Barres groupées : agriculture et industrie par région" loading="lazy"></a>
+<figcaption><strong>Barres groupées</strong>. Les champs côte à côte, pour comparer.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-pyramid.png"><img src="assets/img/graph-pyramid.png" alt="Pyramide des âges, hommes et femmes" loading="lazy"></a>
+<figcaption><strong>Pyramide</strong>. Deux côtés, une ligne par classe.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-scatter.png"><img src="assets/img/graph-scatter.png" alt="Nuage de points : revenu médian et chômage" loading="lazy"></a>
+<figcaption><strong>Nuage de points</strong>. La relation entre deux champs.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-time.png"><img src="assets/img/graph-time.png" alt="Série temporelle : population de 2014 à 2024" loading="lazy"></a>
+<figcaption><strong>Série temporelle</strong>. Une valeur par période.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-histogram.png"><img src="assets/img/graph-histogram.png" alt="Histogramme du taux de chômage" loading="lazy"></a>
+<figcaption><strong>Histogramme</strong>. La distribution d'un champ en classes.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-box.png"><img src="assets/img/graph-box.png" alt="Boîtes à moustaches : revenu médian par région" loading="lazy"></a>
+<figcaption><strong>Boîtes à moustaches</strong>. Médiane, quartiles et extrêmes par catégorie.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-ternary.png"><img src="assets/img/graph-ternary.png" alt="Diagramme triangulaire des emplois" loading="lazy"></a>
+<figcaption><strong>Diagramme triangulaire</strong>. Trois parts qui font un tout.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-lorenz.png"><img src="assets/img/graph-lorenz.png" alt="Courbe de Lorenz de la population" loading="lazy"></a>
+<figcaption><strong>Courbe de Lorenz et Gini</strong>. La concentration d'une valeur.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-rank.png"><img src="assets/img/graph-rank.png" alt="Rang-taille des communes" loading="lazy"></a>
+<figcaption><strong>Rang-taille</strong>. Valeurs classées, axes logarithmiques.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-sankey.png"><img src="assets/img/graph-sankey.png" alt="Diagramme de Sankey des déménagements" loading="lazy"></a>
+<figcaption><strong>Flux : Sankey</strong>. Origines et destinations d'une table de flux.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-matrix.png"><img src="assets/img/graph-matrix.png" alt="Matrice origine-destination" loading="lazy"></a>
+<figcaption><strong>Flux : matrice</strong>. La même table, en tableau coloré.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-pie.png"><img src="assets/img/graph-pie.png" alt="Camembert : part de chaque région" loading="lazy"></a>
+<figcaption><strong>Affichage en camembert</strong>. Les parts d'un tout, peu nombreuses.</figcaption>
+</figure>
+<figure>
+<a href="assets/img/graph-line.png"><img src="assets/img/graph-line.png" alt="Courbe : hommes par âge" loading="lazy"></a>
+<figcaption><strong>Affichage en courbe</strong>. Des catégories ordonnées.</figcaption>
+</figure>
+</div>
+
 ### 6. Dashboard
 
 ![Composer : les réglages du dashboard entier](assets/img/t1-08-mise-en-page.png)
@@ -568,6 +663,8 @@ disposition dessinée. Sur un écran étroit, les tuiles s'empilent dans l'ordre
 
 #### Comparer des cartes
 
+![Trois cartes comparées : deux années, un taux](assets/img/cartes-comparees.png)
+
 Pour mettre côte à côte deux années ou deux variables : « ＋ Ajouter » > « Carte » alors qu'une carte
 principale existe. La nouvelle carte prend une variable pas encore cartographiée ; choisissez à droite la
 variable et, au besoin, un dénominateur. Elle se place comme les autres tuiles (8 cartes à comparer au
@@ -645,6 +742,10 @@ version papier sans filtres ni boutons.
 Pour partager, copiez le dossier entier (ou le ZIP) : tout est dedans. Le fichier
 `geodashboard-export.json` liste chaque fichier avec son empreinte SHA-256.
 
+Le menu « ⋯ » d'une tuile réunit ses exports :
+
+![Menu d'export d'un graphique](assets/img/menu-export.png)
+
 ## Ce qui quitte votre poste
 
 Seuls les champs listés avant l'export sont écrits, avec les géométries (reprojetées en WGS 84
@@ -681,6 +782,8 @@ plus celui de la source.
 
 
 ## Couches statistiques décrites par un profil
+
+![Un dashboard proposé à partir de tables statistiques (exemple fictif)](assets/img/t2-dashboard-main.png)
 
 Accueil > « À partir de couches statistiques » : cochez les couches reconnues, choisissez au besoin un profil
 (titres, onglets, traductions) et un dossier de sortie vide, puis « Proposer un dashboard ». « Préparer les

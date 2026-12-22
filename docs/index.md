@@ -32,11 +32,8 @@ filtres, graphiques et tableau, à ouvrir par double-clic, sans QGIS ni connexio
 
 ## 🛠️ Conception du projet
 
-Notes de cadrage, d'architecture et de test, pour qui veut comprendre ou contribuer :
-[cadrage](00-cadrage.md), [audit de l'existant](01-audit.md), [architectures](02-architectures.md),
-[périmètre du MVP](03-mvp.md), [architecture du code](04-architecture-code.md),
-[compatibilité](05-compatibilite.md), [tests](06-tests.md), [feuille de route](07-feuille-de-route.md),
-[décisions](08-decisions.md), [éditeur natif](10-editeur-natif.md).
+Pour qui veut comprendre ou contribuer : [architecture du code](04-architecture-code.md),
+[compatibilité](05-compatibilite.md), [tests](06-tests.md) et [décisions](08-decisions.md).
 
 ## 📄 Code et licence
 

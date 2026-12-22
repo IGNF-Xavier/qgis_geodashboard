@@ -154,6 +154,8 @@ ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correctio
 
 ![Histogramme](assets/img/t1-07b-histogramme.png)
 
+Chaque type est montré en image dans le [guide, section Graphiques](guide.md#graphiques-en-images).
+
 Les valeurs affichées sont des **sommes sur les entités visibles** : un graphique suit le filtre et la sélection.
 
 À l'ajout, la forme est proposée d'après les données (Sankey, pyramide, camembert, courbe, sinon barres). La

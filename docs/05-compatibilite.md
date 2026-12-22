@@ -1,35 +1,33 @@
-# F. Matrice de compatibilité
+# Compatibilité
 
-> **État au 16 décembre 2026 (version 1.0.0)** : la suite complète (588 tests) passe sur QGIS 3.44.16 et 4.4.0
-> sous Windows, et `qgisMaximumVersion=4.99`. Linux et macOS n'ont pas été essayés ; aucune intégration continue
-> ne lance QGIS.
+> **État au 22 décembre 2026 (version 1.0.5)** : la suite complète (679 tests) passe sur QGIS 3.44.16 et 4.4.0
+> sous Windows. Linux n'a pas été essayé ; aucune intégration continue ne lance QGIS.
 
 ## Versions
 
-Au 8 décembre 2026, la [feuille de route QGIS](https://qgis.org/resources/roadmap/)
-indique 3.44.16 en LTR et 4.4.0 comme dernière version.
-
 | Environnement | Qt | Python | Statut visé | État |
 |---|---|---|---|---|
-| QGIS 3.44 LTR, Windows | 5.15.13 | 3.12.16 | Supporté | Suite complète passée ; menu et parcours essayés dans l'application |
+| QGIS 3.44 LTR, Windows | 5.15.13 | 3.12.16 | Supporté | Suite complète passée ; plugin essayé dans l'application |
 | QGIS 4.4.0, Windows | 6.11.1 | 3.12.16 | Supporté | Suite complète passée ; interface réelle non essayée à la main |
-| QGIS 3.44, Linux (Docker) | 5 | **[À vérifier]** | Visé | Non testé |
-| QGIS 4.4, Linux (Docker) | 6 | **[À vérifier]** | Visé | Non testé |
+| QGIS 3.44 et 4.4, Linux | 5 / 6 | | Visé | Non testé |
+| macOS | | 3.9 possible | Visé | Non testé par le projet (voir ci-dessous) |
 | QGIS < 3.44 | | | Non supporté | |
-| QGIS 4.0 à 4.3 | 6 | | Non testé | |
-| macOS | | | Non testé | |
+| QGIS 4.0 à 4.3 | 6 | | | Non testé |
 
-`QGISQT6 3.40.10`, installé sur ce poste, est un QGIS 3 compilé avec Qt 6. Il peut
-détecter tôt des erreurs Qt 6 mais **ne vaut pas un test QGIS 4**.
+**Python 3.9 est la version minimale** : certaines versions de QGIS pour macOS l'embarquent. Une erreur signalée
+sous macOS (`zip() takes no keyword arguments`) a été corrigée dans la 1.0.4 ; la correction n'a pas été
+revérifiée sur un Mac. Un contrôle statique (`tests/unit/test_python39.py`) refuse les constructions plus
+récentes.
 
 ## Règles de code
 
 - Imports `qgis.PyQt` uniquement.
 - Énumérations sous leur forme qualifiée (`Qt.AlignmentFlag.AlignLeft`).
-- `exec()` et non `exec_()` ; `QAction` importé de `qgis.PyQt.QtGui`
-  (**[Confirmé]** sur QGIS 3.44.16 par le prototype [P2](https://github.com/IGNF-Xavier/qgis_geodashboard/blob/main/prototypes/p2_qgis4/README.md)).
+- `exec()` et non `exec_()` ; `QAction` importé de `qgis.PyQt.QtGui` (vérifié par le prototype
+  [P2](https://github.com/IGNF-Xavier/qgis_geodashboard/blob/main/prototypes/p2_qgis4/README.md)).
 - Pas de QtWebKit ni de QtWebEngine.
 - Pas de fichier de ressources compilé (`.qrc`) : icônes chargées par chemin.
+- Pas de `zip(strict=)`, d'`itertools.pairwise` ni d'union `A | B` évaluée à l'exécution (Python 3.9).
 
 ## Différences constatées entre 3.44 et 4.4
 
@@ -46,15 +44,14 @@ Relevées en écrivant `qgis_io` ; chacune est absorbée par le code, sans test 
 
 - Champs obligatoires selon le
   [cookbook](https://docs.qgis.org/latest/en/docs/pyqgis_developer_cookbook/plugins/plugins.html) :
-  `name`, `qgisMinimumVersion`, `description`, `about`, `version`, `author`, `email`,
-  `repository`. Un fichier `LICENSE` est requis pour le dépôt officiel.
-- `qgisMinimumVersion=3.44`.
-- `qgisMaximumVersion=4.99` **seulement après réussite des tests sur QGIS 4**
+  `name`, `qgisMinimumVersion`, `description`, `about`, `version`, `author`, `email`, `repository`. Un fichier
+  `LICENSE` est requis pour le dépôt officiel.
+- `qgisMinimumVersion=3.44` et `qgisMaximumVersion=4.99`, après réussite des tests sur QGIS 4
   ([guide de migration](https://github.com/qgis/QGIS/wiki/Plugin-migration-to-be-compatible-with-Qt5-and-Qt6)).
-  `supportsQt6` est devenu inutile.
+- `experimental=True` tant que le plugin n'a pas été éprouvé par d'autres utilisateurs.
 
-## Outils de contrôle
+## Outils de contrôle non lancés
 
-[pyqgis4-checker](https://github.com/qgis/pyqgis4-checker) s'exécute par Docker,
-absent de ce poste : **non lancé à ce jour**. Son mode simulation renvoie un code de succès
-même s'il trouve des incompatibilités ; la CI doit lire le journal.
+[pyqgis4-checker](https://github.com/qgis/pyqgis4-checker) s'exécute par Docker : il n'a pas été lancé à ce jour.
+Son mode simulation renvoie un code de succès même s'il trouve des incompatibilités ; une intégration continue
+devrait lire son journal.

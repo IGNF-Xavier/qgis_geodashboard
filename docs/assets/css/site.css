@@ -44,6 +44,15 @@ body{margin:0;font:17px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica
 .content #markdown-toc li{max-width:none;break-inside:avoid;margin:.2em 0}
 .content #markdown-toc ul{padding-left:1.2em}
 .content footer{margin-top:4em;padding-top:1em;border-top:1px solid var(--trait);font-size:14px;color:var(--gris)}
+.content a.zoomable{display:block;cursor:zoom-in}
+html.zoomed{overflow:hidden}
+dialog.zoom{width:100vw;height:100vh;max-width:100vw;max-height:100vh;margin:0;padding:52px 2vw 14px;border:0;background:rgba(13,22,33,.93);color:#fff;cursor:zoom-out}
+dialog.zoom[open]{display:flex;align-items:center;justify-content:center}
+dialog.zoom::backdrop{background:rgba(13,22,33,.93)}
+dialog.zoom figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:10px;min-width:0;max-height:100%}
+dialog.zoom img{display:block;max-width:96vw;max-height:calc(100vh - 116px);min-height:0;margin:0;border:0;border-radius:6px;box-shadow:none;background:#fff}
+dialog.zoom figcaption{font-size:15px;text-align:center}
+.zoom-close{position:absolute;top:12px;right:2vw;font:inherit;font-size:15px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.6);border-radius:6px;padding:3px 12px;cursor:pointer}
 @media (min-width:1900px){body{font-size:18px}.content{max-width:1500px}}
 @media (max-width:900px){
  .burger{display:block;cursor:pointer;font-size:24px}

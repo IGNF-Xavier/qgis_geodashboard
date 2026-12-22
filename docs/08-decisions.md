@@ -1,7 +1,7 @@
-# I. Décisions
+# Décisions
 
-> **État au 15 décembre 2026 (version 0.20.1).** Les décisions proposées au départ sont indiquées telles
-> qu'elles ont finalement été prises.
+> **État au 22 décembre 2026 (version 1.0.5).** Les décisions proposées au départ sont indiquées telles qu'elles
+> ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
 |---|---|---|---|
@@ -9,7 +9,7 @@
 | D2 | Contact avec l'auteur de QGIS Dashboard | Aucune démarche engagée dans ce projet | Le ticket proposé n'a pas été ouvert |
 | D3 | Licence | GPL-3.0-or-later | Aucun |
 | D4 | Bibliothèques web | **Leaflet seul** ; graphiques dessinés en SVG par le moteur du plugin | ECharts n'a pas été retenu |
-| D5 | Format d'export | Dossier et ZIP, ouverts par double-clic | Aucun |
+| D5 | Format d'export | Dossier et ZIP, ouverts par double-clic ; chaque export emporte son moteur | Aucun |
 | D6 | Fond de carte | Aucun | Aucun |
 | D7 | Aperçu | Navigateur du système ; pas de vue web dans QGIS | Aucun |
 | D8 | QGIS 4.4 | Suite complète lancée sur 3.44 et 4.4 sur le poste de développement | Aucun |
@@ -17,7 +17,7 @@
 | D10 | Nom | « QGIS GeoDashboard Builder », identifiant `qgis_geodashboard_builder` | Non soumis au dépôt officiel |
 | D11 | Métadonnées | Auteur, courriel, dépôt et site renseignés | Aucun |
 | D12 | Calcul des bornes | QGIS, sur les valeurs non nulles | Aucun |
-| D13 | Conception de la page | Canevas natif Qt, grille de 12 colonnes commune à l'export ([détail](10-editeur-natif.md)) | Ajoutée le 10 décembre |
+| D13 | Conception de la page | Canevas natif Qt, grille de 12 colonnes commune à l'export | Ajoutée en cours de route |
 
 ## Décisions prises en cours de route
 
@@ -27,4 +27,8 @@
 | D15 | Données sans carte | Une table sans géométrie donne un dashboard sans carte ; des tables complémentaires se joignent à la couche |
 | D16 | Modèles de données | Moteur générique intégré au plugin, piloté par des fichiers ; seul un profil **fictif** est livré. Remplace l'idée d'extensions séparées |
 | D17 | Textes et langue | La proposition ne traduit pas seule : l'utilisateur remplit un tableau de traductions et une curation |
-| D18 | Versions | Versions 0.x, expérimentales, publiées en pré-version |
+| D18 | Parcours | Une seule entrée de menu, un accueil ; éditeur avec la structure à gauche, l'aperçu au centre, les réglages de l'élément choisi à droite |
+| D19 | Niveaux géographiques | Une couche par niveau, la plus fine porte les valeurs ; rattachement par code ou par géométrie ; sommes et rapports exacts, valeurs non additives déclarées |
+| D20 | Navigation dans le dashboard | La molette fait défiler la page (zoom avec Ctrl) ; les exports d'une tuile sont réunis dans un menu |
+| D21 | Accessibilité | Les points mesurables du RGAA sont traités et testés ; aucune conformité n'est revendiquée |
+| D22 | Versions | Versions expérimentales, publiées en pré-version |
