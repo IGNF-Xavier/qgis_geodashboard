@@ -69,8 +69,7 @@ code, importer, exporter pour partager). Format détaillé : [Profils, curation 
   intégrée.
 - Niveaux géographiques : aplats, catégories ou cercles proportionnels seulement.
 - Pas de fond de carte (le dossier est autonome).
-- Testé surtout sous Windows. Le ZIP a été chargé dans QGIS 3.44 et les parcours essayés par pilotage du programme ; la boîte de
-  dialogue « Installer depuis un ZIP » n'a pas été essayée à la main.
+- Testé surtout sous Windows. 
 - La proposition automatique s'appuie sur la forme des libellés : elle propose, vous retouchez.
 
 ## 🛠️ Développement
