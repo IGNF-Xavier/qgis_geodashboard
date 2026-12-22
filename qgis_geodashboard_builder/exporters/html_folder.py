@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
-ENGINE_FILES = ("app.js", "style.css")
+ENGINE_FILES = ("app.js", "hierarchy.js", "style.css")
 VENDOR_FILES = ("leaflet.js", "leaflet.css", "LICENSE-leaflet.txt")
 MANIFEST_NAME = "geodashboard-export.json"
 
@@ -54,7 +54,7 @@ def write_export(target: Path, payload: Mapping, geometry_json: str) -> list[Pat
 
     def put(relative: str, text: str) -> None:
         path = target / relative
-        path.write_text(text, encoding="utf-8", newline="\n")
+        path.write_bytes(text.encode("utf-8"))
         written.append(path)
 
     put("index.html", render_index(payload["dashboard"]["title"]))
@@ -70,6 +70,9 @@ def write_export(target: Path, payload: Mapping, geometry_json: str) -> list[Pat
         (target / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target / relative)
         written.append(target / relative)
+    for name, block in payload.get("chunks", {}).items():          # contours fins, chargés à la demande
+        put(f"data/{name}.js", js_assignment(name, json.dumps(block, ensure_ascii=False,
+                                                              separators=(",", ":"))))
     tables = payload.get("tables", {})
     put("data/tables.js", js_assignment("tables", json.dumps(tables, ensure_ascii=False)))
     names = sorted(p.relative_to(target).as_posix() for p in written)

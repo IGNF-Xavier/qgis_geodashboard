@@ -7,6 +7,7 @@ identifiant en est une de plus, sur la même couche : un champ, un dénominateur
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 
 from .model import Component, Dashboard
@@ -32,6 +33,34 @@ def check_map_options(options: Mapping) -> list[tuple[str, str]]:
     if not isinstance(options.get("shared", True), bool):
         problems.append(("shared", "vrai ou faux attendu"))
     return problems
+
+
+def same_quantity(first: str, second: str) -> bool:
+    """Deux variables qui ne diffèrent que par une année ou un numéro (« Population 2009 » et « Population
+    2019 ») mesurent la même chose : elles peuvent partager une échelle. Sinon chacune a la sienne."""
+    def stem(name: str) -> str:
+        plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+        return " ".join(re.sub(r"\d+|[\W_]+", " ", plain).split())
+
+    return bool(stem(first)) and stem(first) == stem(second)
+
+
+def comparable(dashboard: Dashboard, options: Mapping, names: Mapping[str, str]) -> bool:
+    """Échelle commune proposée pour une carte à comparer : seulement quand elle mesure la même chose que la
+    carte principale (le choix reste libre ensuite)."""
+    spec = dashboard.map
+    if spec is None:
+        return False
+    indicator = next((i for i in dashboard.indicators if i.id == spec.indicator), None)
+    if indicator is not None:
+        field, denominator = indicator.numerator or indicator.field, indicator.denominator
+        label = indicator.label
+    else:
+        field, denominator, label = spec.field, None, names.get(spec.field, spec.field)
+    other, divisor = options.get("field") or "", options.get("denominator")
+    if bool(denominator) != bool(divisor) or (divisor and not same_quantity(denominator, divisor)):
+        return False
+    return same_quantity(field or "", other) or same_quantity(label or "", names.get(other, other))
 
 
 def is_category(values: Sequence) -> bool:

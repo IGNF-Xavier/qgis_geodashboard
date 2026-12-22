@@ -1,6 +1,6 @@
 #### Les représentations de la carte, en images {#representations-en-images}
 
-Les images viennent de dashboards exportés avec la version 0.21.0 (rendu inchangé) sur les 24 communes fictives du
+Les images viennent de dashboards exportés avec la version 0.21.0 (rendu des cartes inchangé) sur les 24 communes fictives du
 [tutoriel 1](tutoriel-premier-dashboard.md). Les tranches d'âge des camemberts et des barres empilées sont
 des champs calculés pour ces images. Cliquez une image pour l'agrandir.
 

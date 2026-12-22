@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .model import Indicator
+from .seq import zip_strict
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,6 @@ def row_values(indicator: Indicator, columns: Mapping[str, Sequence[object]]) ->
         numerator, denominator = columns[indicator.numerator], columns[indicator.denominator]
         return [
             n / d if _valid(n) and _valid(d) and d != 0 else None
-            for n, d in zip(numerator, denominator, strict=True)
+            for n, d in zip_strict(numerator, denominator)
         ]
     return [float(v) if _valid(v) else None for v in columns[indicator.field]]

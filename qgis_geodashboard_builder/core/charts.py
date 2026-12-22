@@ -23,6 +23,7 @@ Les options d'un composant `chart` décrivent le graphique ; le navigateur fait 
 - `rank`     : rang-taille de `x` en échelles logarithmiques, avec la pente ajustée.
 - `sankey`, `matrix` : flux d'une table (`origin`, `destination`, `value`), sommés par couple ; au
                plus 12 origines et 12 destinations, les plus petites réunies en « Autres ».
+`exclude` : valeurs de la catégorie (ou de l'origine et de la destination d'un flux) à ne pas tracer.
 Une pyramide peut en superposer une seconde : autres champs (`left2`, `right2`, une ligne par
 classe), ou deux valeurs (`splitValues`) d'un champ `split` (deux territoires, deux années).
 `percent` : valeurs en part du total (du graphique, ou de la barre pour `stacked`).
@@ -35,7 +36,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .filters import day_of
+from .forms import is_years
 from .present import format_number
+from .seq import zip_strict
+from .totals import is_total_label
 
 CHART_KINDS = {"bar": "Barres par catégorie", "fields": "Répartition entre plusieurs champs",
                "stacked": "Barres empilées (catégorie × champs)",
@@ -59,14 +63,17 @@ PERIODS = {"year": "Année", "month": "Mois", "day": "Jour"}
 _PERIOD_SIZE = {"year": 4, "month": 7, "day": 10}
 MAX_POINTS = 5000
 DISPLAYS = {"bars": "Barres", "pie": "Camembert (parts d'un tout)", "line": "Courbe (catégories ordonnées)"}
-DISPLAY_KINDS = {"bars": tuple(CHART_KINDS), "pie": ("bar", "fields"), "line": ("bar", "fields", "grouped")}
+DISPLAY_KINDS = {"bars": tuple(CHART_KINDS), "pie": ("bar", "fields", "grouped"),
+                 "line": ("bar", "fields", "grouped")}
 MAX_CHARTS = 60
 MAX_SERIES = 12
 MAX_BANDS = 30
+EXCLUDABLE = ("bar", "stacked", "grouped", "pyramid", "box", *FLOWS)   # lignes à écarter une à une
+MAX_EXCLUDED = 1000
 OPTION_KEYS = {"kind", "title", "category", "indicator", "series", "bands", "left", "right",
                "leftLabel", "rightLabel", "percent", "unit", "decimals", "source", "dataset", "display",
                "x", "y", "label", "date", "period", "denominator", "bins", "split", "splitValues",
-               "left2", "right2", "origin", "destination", "value"}
+               "left2", "right2", "origin", "destination", "value", "skipTotals", "exclude"}
 
 
 def kind_of(options: Mapping) -> str:
@@ -179,11 +186,18 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
         problems.append(("display", "affichage attendu : " + ", ".join(DISPLAYS)))
     elif kind not in DISPLAY_KINDS[display]:
         problems.append(("display", f"« {DISPLAYS[display]} » ne convient pas à ce type de graphique"))
+    elif display == "pie" and kind == "grouped" and len(_items(options.get("series"))) > 1:
+        problems.append(("display", "un camembert ne montre qu'une série : n'en cochez qu'une"))
+    excluded = options.get("exclude")
+    if excluded is not None and not (isinstance(excluded, list) and len(excluded) <= MAX_EXCLUDED
+                                     and all(isinstance(v, str) for v in excluded)):
+        problems.append(("exclude", f"liste de {MAX_EXCLUDED} textes au plus attendue"))
     for key in ("title", "leftLabel", "rightLabel", "unit", "source"):
         if key in options and not isinstance(options[key], str):
             problems.append((key, "texte attendu"))
-    if "percent" in options and not isinstance(options["percent"], bool):
-        problems.append(("percent", "booléen attendu"))
+    for key in ("percent", "skipTotals"):
+        if key in options and not isinstance(options[key], bool):
+            problems.append((key, "booléen attendu"))
     decimals = options.get("decimals")
     if decimals is not None and (isinstance(decimals, bool) or not isinstance(decimals, int)
                                  or not 0 <= decimals <= 6):
@@ -256,6 +270,24 @@ def _sum(column: Sequence[object], rows: Sequence[int]) -> float | None:
 
 def _key(value: object) -> str:
     return "(vide)" if value is None else str(value)
+
+
+def row_label(value: object) -> str:
+    """Nom d'une ligne tel que le navigateur l'écrit (2015.0 se lit « 2015 »), pour `exclude`."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return _key(value)
+
+
+def kept_rows(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) -> list[int]:
+    """Lignes à tracer : sans celles que le graphique écarte (`exclude`)."""
+    excluded = set(options.get("exclude") or ())
+    kind = kind_of(options)
+    if not excluded or kind not in EXCLUDABLE:
+        return rows
+    names = ("origin", "destination") if kind in FLOWS else ("category",)
+    read = [columns[options[n]] for n in names if options.get(n) in columns]
+    return [i for i in rows if not any(row_label(column[i]) in excluded for column in read)]
 
 
 def _measure(options: Mapping, columns: Mapping[str, Sequence], size: int) -> list[float | None]:
@@ -403,7 +435,7 @@ def _rank(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) ->
         lx = [math.log10(r) for r, _v in data.values]
         ly = [math.log10(v) for _r, v in data.values]
         mx, my = math.fsum(lx) / len(lx), math.fsum(ly) / len(ly)
-        slope = (math.fsum((a - mx) * (b - my) for a, b in zip(lx, ly, strict=True))
+        slope = (math.fsum((a - mx) * (b - my) for a, b in zip_strict(lx, ly))
                  / math.fsum((a - mx) ** 2 for a in lx))
         data.note = f"Pente ajustée : {format_number(slope, None, 2)} (loi rang-taille : -1)"
     if len(ordered) > MAX_POINTS:
@@ -427,8 +459,8 @@ def _split_pyramid(options: Mapping, columns: Mapping[str, Sequence], rows: list
                  compute_chart({**plain, "left": options["left2"], "right": options["right2"]},
                                columns, rows)]
     order = list(dict.fromkeys([*sides[0].categories, *sides[1].categories]))
-    tables = [dict(zip(side.categories, side.values, strict=True)) for side in sides]
-    data = ChartData(order, [f"{side} ({name})" for side, name in zip((left, right) * 2, names, strict=True)],
+    tables = [dict(zip_strict(side.categories, side.values)) for side in sides]
+    data = ChartData(order, [f"{side} ({name})" for side, name in zip_strict((left, right) * 2, names)],
                      [[*tables[0].get(c, [None, None]), *tables[1].get(c, [None, None])] for c in order])
     for side in sides:
         data.warnings += side.warnings
@@ -475,6 +507,10 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
     size = len(next(iter(columns.values()))) if columns else 0
     rows = list(range(size)) if rows is None else list(rows)
     kind = kind_of(options)
+    category = options.get("category")
+    rows = kept_rows(options, columns, rows)
+    if options.get("skipTotals") and category in columns:      # lignes « Total » écartées
+        rows = [i for i in rows if not is_total_label(columns[category][i])]
 
     def groups(name: str) -> dict[str, list[int]]:
         out: dict[str, list[int]] = {}
@@ -546,6 +582,10 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
                               for members in grouped.values()])
     if options.get("percent"):
         _to_percent(data, per_row=kind == "stacked")
+    if options.get("display") == "line" and kind != "fields" and is_years(data.categories):
+        order = sorted(range(len(data.categories)), key=lambda k: float(data.categories[k]))
+        data.categories = [data.categories[k] for k in order]
+        data.values = [data.values[k] for k in order]
     return data
 
 

@@ -13,19 +13,25 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from ..core import palettes
+from ..core.charts import default_title
 from ..core.classification import ClassificationResult, assign_class, class_counts, describe_ranges
 from ..core.decor import image_src
+from ..core.header import KEY as HEADER_KEY
+from ..core.header import header_of
 from ..core.indicators import row_values
 from ..core.layout import COLUMNS, GAP, ROW, frames_of
 from ..core.maps import MAIN_MAP, extra_maps, is_category
 from ..core.model import Dashboard, Indicator
 from ..core.style import LayerStyle
 from ..core.templates import build_pages, required_fields
+from ..core.territory import ENTITY_FIELD, ENTITY_LABEL, territory_label
 from ..core.thematic import FLANNERY_EXPONENT, THEMATIC_TEMPLATES
+from ..core.units import annotation, chart_annotation, common, field_meta, indicator_meta, titled
 from . import thematic
 
 ENGINE_VERSION = 1
 PROPORTIONAL_MAX_RADIUS = 28
+SHARED_NOTE = "Même échelle pour les cartes comparées"
 
 
 class ExportCancelled(Exception):  # noqa: N818 - une annulation n'est pas une erreur
@@ -165,6 +171,9 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
         if len(categories) > palettes.MAX_QUALITATIVE:
             raise ExportError(f"{len(categories)} modalités : au plus {palettes.MAX_QUALITATIVE} par carte")
         main.update(categories=categories, colors=palettes.colors("qualitative", max(1, len(categories))))
+    if main["template"] in ("choropleth", "proportional_symbols") and \
+            any(shared and not category for _c, _v, category, shared in extras):
+        main["note"] = SHARED_NOTE           # les bornes couvrent aussi les valeurs des autres cartes
     for component, values, category, shared in extras:
         options = component.options
         field_name, denominator = options["field"], options.get("denominator")
@@ -197,10 +206,32 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
             if result is None:
                 raise ExportError(f"carte « {label} » : aucune valeur à classer")
             out[component.id] = _choropleth(values, result, dashboard.map.palette or "sequential", label)
+        unit = "" if denominator else common(field_meta(dashboard), (field_name,))[0]
+        if unit:
+            out[component.id]["unit"] = unit
     return out
 
 
 def map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
+              classification: ClassificationResult | None,
+              style: LayerStyle | None = None,
+              thematic_results: Mapping[str, ClassificationResult] | None = None) -> dict | None:
+    block = _map_block(dashboard, columns, classification, style, thematic_results)
+    spec = dashboard.map
+    if block is None or spec is None or not block.get("label") or spec.template == "qgis":
+        return block
+    indicator = next((i for i in dashboard.indicators if i.id == spec.indicator), None)
+    if indicator is not None:
+        unit, year = indicator_meta(dashboard, indicator)
+    else:
+        unit, year = common(field_meta(dashboard), (spec.field,))
+    if unit and not block.get("unit"):
+        block["unit"] = unit
+    block["label"] = titled(block["label"], unit, year)
+    return block
+
+
+def _map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
               classification: ClassificationResult | None,
               style: LayerStyle | None = None,
               thematic_results: Mapping[str, ClassificationResult] | None = None) -> dict | None:
@@ -295,13 +326,96 @@ def _source_block(source, citations: Sequence[str]) -> dict:
     return block
 
 
+def overlay_block(overlay, columns: Mapping[str, Sequence], geometry_json: str) -> dict:
+    """Une couche superposée : formes, noms et les seules valeurs demandées."""
+    size = len(next(iter(columns.values()))) if columns else 0
+    shapes = json.loads(geometry_json)
+    names = columns.get(overlay.name_field) or [None] * (size or len(shapes))
+    return {"id": overlay.id, "label": overlay.label or overlay.layer_name, "color": overlay.color,
+            "names": [None if v is None else str(v) for v in names],
+            "fields": list(overlay.fields),
+            "values": [[_json_value(columns[f][i]) for f in overlay.fields] for i in range(size)],
+            "geometry": shapes}
+
+
+def _public_indicator(dashboard: Dashboard, i: Indicator) -> dict:
+    unit, year = indicator_meta(dashboard, i)
+    return {"id": i.id, "label": titled(i.label, "", year), "type": i.type, "field": i.field,
+            "numerator": i.numerator, "denominator": i.denominator, "unit": unit or None,
+            "decimals": i.decimals, "subtitle": i.subtitle, "source": i.source, "dataset": i.dataset}
+
+
+def _annotated(dashboard: Dashboard, component, images: Mapping[str, str]) -> dict:
+    """Un graphique au titre automatique reçoit l'unité et l'année de ses champs (`period`)."""
+    options = _public_options(component, images)
+    if component.type == "chart":
+        extra = chart_annotation(dashboard, component.options, default_title(component.options))
+        if extra:
+            options = dict(options, period=extra)
+    return options
+
+
+def field_notes(dashboard: Dashboard) -> dict[str, dict[str, str]]:
+    """« unité, année » de chaque champ, pour les en-têtes des tableaux."""
+    out: dict[str, dict[str, str]] = {}
+    for source in dashboard.sources:
+        labels = field_labels(dashboard).get(source.id, {})
+        for name, (unit, year) in field_meta(dashboard, source.id).items():
+            extra = annotation(labels.get(name, name), unit, year)
+            if extra:
+                out.setdefault(source.id, {})[name] = extra
+    return out
+
+
 def field_labels(dashboard: Dashboard) -> dict[str, dict[str, str]]:
     """Libellés des champs (alias saisis dans l'éditeur), par identifiant de source."""
     out: dict[str, dict[str, str]] = {}
     for spec in dashboard.fields:
         if spec.label and spec.label != spec.name:
             out.setdefault(spec.source, {})[spec.name] = spec.label
+    if _uses_entity(dashboard):            # jamais le nom technique « Entite » à l'écran
+        for k, source in enumerate(dashboard.sources):
+            label = territory_label([source.layer_name]) if k == 0 else ENTITY_LABEL
+            out.setdefault(source.id, {}).setdefault(ENTITY_FIELD, label)
     return out
+
+
+def _uses_entity(dashboard: Dashboard) -> bool:
+    values: list = [spec.name for spec in dashboard.fields]
+    for component in dashboard.components:
+        for value in component.options.values():
+            values += value if isinstance(value, list) else [value]
+    return ENTITY_FIELD in [v for v in values if isinstance(v, str)]
+
+
+def grouped_references(blocks: Sequence[Mapping]) -> list[dict]:
+    """Sources citées, sans doublon, avec les couches concernées.
+
+    Une même citation peut venir des notes d'une couche (« ID : texte ») et de celles d'une autre
+    (« texte ») : elle n'est listée qu'une fois, avec son identifiant."""
+    entries = [(" ".join(str(text).split()), block["name"])
+               for block in blocks
+               for text in [*block.get("notes", []), *block.get("citations", [])]]
+    texts = {text.casefold() for text, _ in entries}
+    found: dict[str, dict] = {}
+    for text, layer in entries:
+        if not text:
+            continue
+        prefix, separator, rest = text.partition(" : ")
+        key = rest.casefold() if separator and " " not in prefix and rest.casefold() in texts \
+            else text.casefold()
+        item = found.setdefault(key, {"text": text, "layers": []})
+        if len(text) > len(item["text"]):
+            item["text"] = text
+        if layer not in item["layers"]:
+            item["layers"].append(layer)
+    # « ID : texte » dont le texte seul n'est pas apparu avant : rapprocher après coup
+    for key in list(found):
+        prefix, separator, rest = key.partition(" : ")
+        if separator and " " not in prefix and rest in found and rest != key:
+            keep, drop = found[key], found.pop(rest)
+            keep["layers"] += [name for name in drop["layers"] if name not in keep["layers"]]
+    return list(found.values())
 
 
 def _named(dashboard: Dashboard, name: str) -> str:
@@ -326,30 +440,29 @@ def build_payload(dashboard: Dashboard, columns: Mapping[str, Sequence], count: 
     images = image_files(dashboard)
     main_map = map_block(dashboard, columns, classification, style, own)
     others = extra_map_blocks(dashboard, columns, main_map, own or {}, style)
+    blocks = [_source_block(s, citations if k == 0 else ()) for k, s in enumerate(dashboard.sources)]
     descriptor = {
         "engine": ENGINE_VERSION,
         "title": dashboard.title,
         "count": count,
         "locale": "fr-FR",
-        "indicators": [
-            {"id": i.id, "label": i.label, "type": i.type, "field": i.field,
-             "numerator": i.numerator, "denominator": i.denominator, "unit": i.unit,
-             "decimals": i.decimals, "subtitle": i.subtitle, "source": i.source, "dataset": i.dataset}
-            for i in dashboard.indicators],
-        "components": [{"id": c.id, "type": c.type, "options": _public_options(c, images)}
+        "indicators": [_public_indicator(dashboard, i) for i in dashboard.indicators],
+        "components": [{"id": c.id, "type": c.type, "options": _annotated(dashboard, c, images)}
                        for c in dashboard.components],
         "interactions": [{"source": x.source, "event": x.event, "targets": x.targets}
                          for x in dashboard.interactions],
         "fieldLabels": field_labels(dashboard),
+        "fieldNotes": field_notes(dashboard),
         "map": main_map,
         "maps": others,
-        "sources": [_source_block(s, citations if k == 0 else ())
-                    for k, s in enumerate(dashboard.sources)],
+        "sources": blocks,
+        "references": grouped_references(blocks),
         "pages": [{"id": p.id, "title": p.title, "components": list(p.components),
                    "frames": {k: [f.x, f.y, f.w, f.h] for k, f in frames_of(dashboard, p).items()}}
                   for p in (dashboard.pages or build_pages(dashboard.components, "single", {}))],
         "grid": {"columns": COLUMNS, "row": ROW, "gap": GAP},
-        "metadata": dict(dashboard.metadata),
+        "metadata": {k: v for k, v in dashboard.metadata.items() if k != HEADER_KEY},
+        "header": _public_header(dashboard, images),
         "environment": dict(environment or {}),
     }
     return {"dashboard": descriptor, "attributes": shared,
@@ -357,9 +470,21 @@ def build_payload(dashboard: Dashboard, columns: Mapping[str, Sequence], count: 
 
 
 def image_files(dashboard: Dashboard) -> dict[str, str]:
-    """Chemin dans l'export → fichier du poste, pour chaque tuile image."""
-    pictures = [c for c in dashboard.components if c.type == "image"]
-    return {image_src(k, c.options["file"]): c.options["file"] for k, c in enumerate(pictures)}
+    """Chemin dans l'export → fichier du poste, pour chaque tuile image et le logo de l'en-tête."""
+    files = [c.options["file"] for c in dashboard.components if c.type == "image"]
+    logo = header_of(dashboard.metadata).get("logo")
+    files += [logo] if logo else []
+    return {image_src(k, file): file for k, file in enumerate(files)}
+
+
+def _public_header(dashboard: Dashboard, images: Mapping[str, str]) -> dict | None:
+    header = header_of(dashboard.metadata)
+    if not header.get("logo") and not header.get("brand"):
+        return None
+    out = {"brand": header.get("brand", ""), "alt": header.get("alt", "")}
+    if header.get("logo"):                            # le logo est la dernière image copiée
+        out["src"] = list(images)[-1]
+    return out
 
 
 def _public_options(component, images: Mapping[str, str]) -> dict:

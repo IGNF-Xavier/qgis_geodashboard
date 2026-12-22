@@ -11,6 +11,8 @@ from pathlib import Path
 from .charts import OPTION_KEYS
 from .charts import check_options as check_chart
 from .decor import IMAGE_KEYS, TEXT_KEYS, check_image, check_text
+from .header import check_header
+from .hierarchy import check as check_hierarchy
 from .issues import ERROR, WARNING, Issue, errors
 from .layout import PLACEABLE, frame_problem
 from .maps import MAIN_MAP, MAP_OPTION_KEYS, check_map_options, check_thematic
@@ -30,12 +32,16 @@ from .model import (
     Indicator,
     Interaction,
     MapSpec,
+    Overlay,
     Page,
     Role,
     Source,
 )
+from .seq import zip_strict
 from .templates import MAX_FILTERS
+from .units import MAX_UNIT, MAX_YEAR
 
+MAX_OVERLAYS = 5
 Migration = Callable[[dict], dict]
 
 _CREDENTIALS = re.compile(
@@ -116,6 +122,30 @@ MAX_NOTES = 120          # lignes libres de la page Sources
 GLOBAL_COMPONENTS = ("filter",)   # le filtre « filter » reste dans l'en-tête ; les autres se placent
 
 
+def _check_overlays(check: _Check, raw: object) -> None:
+    if raw is None:
+        return
+    seen: set = set()
+    for i, item in enumerate(check.sequence(raw, "$.overlays")):
+        where = f"$.overlays[{i}]"
+        obj = check.mapping(item, where)
+        if obj is None:
+            continue
+        check.known_keys(obj, {"id", "layerName", "color", "label", "nameField", "fields"}, where)
+        identifier = check.text(obj, "id", where)
+        if identifier in seen:
+            check.error("bad_value", f"{where}.id", "identifiant déjà utilisé")
+        seen.add(identifier)
+        check.text(obj, "layerName", where)
+        if not re.fullmatch("#[0-9A-Fa-f]{6}", str(obj.get("color", "#000000"))):
+            check.error("bad_value", f"{where}.color", "couleur #RRGGBB attendue")
+        fields = obj.get("fields", [])
+        if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
+            check.error("bad_type", f"{where}.fields", "liste de noms de champs attendue")
+    if len(seen) > MAX_OVERLAYS:
+        check.error("bad_value", "$.overlays", f"au plus {MAX_OVERLAYS} couches superposées")
+
+
 def _check_pages(check: _Check, raw: object, known: set[str], types: dict[str | None, str | None]) -> None:
     if raw is None:
         return
@@ -188,7 +218,7 @@ def validate(raw: object) -> list[Issue]:
         root,
         {"format", "formatVersion", "title", "sources", "fields", "indicators", "map",
          "components", "interactions", "metadata", "missingValues", "numericText", "missingTexts",
-         "humanizeLabels", "pages"},
+         "humanizeLabels", "pages", "overlays", "hierarchy"},
         "$",
     )
     if root.get("format") != FORMAT_NAME:
@@ -231,7 +261,7 @@ def validate(raw: object) -> list[Issue]:
         obj = check.mapping(item, where)
         if obj is None:
             continue
-        check.known_keys(obj, {"source", "name", "role", "unit", "confirmedByUser", "label"}, where)
+        check.known_keys(obj, {"source", "name", "role", "unit", "confirmedByUser", "label", "year"}, where)
         source = check.text(obj, "source", where)
         if source is not None and source not in known_sources:
             check.error("unknown_ref", f"{where}.source", f"source « {source} » inconnue")
@@ -241,6 +271,9 @@ def validate(raw: object) -> list[Issue]:
             check.error("bad_type", f"{where}.confirmedByUser", "booléen attendu")
         if "label" in obj and (not isinstance(obj["label"], str) or len(obj["label"]) > 1000):
             check.error("bad_type", f"{where}.label", "texte de 1000 caractères au plus attendu")
+        for key, limit in (("unit", MAX_UNIT), ("year", MAX_YEAR)):
+            if key in obj and (not isinstance(obj[key], str) or len(obj[key]) > limit):
+                check.error("bad_type", f"{where}.{key}", f"texte de {limit} caractères au plus attendu")
 
     indicator_ids: list[str | None] = []
     for i, item in enumerate(check.sequence(root.get("indicators"), "$.indicators")):
@@ -251,7 +284,7 @@ def validate(raw: object) -> list[Issue]:
             continue
         check.known_keys(
             obj, {"id", "label", "type", "field", "numerator", "denominator", "unit", "description",
-                  "decimals", "subtitle", "source", "dataset"}, where)
+                  "decimals", "subtitle", "source", "dataset", "year"}, where)
         dataset = obj.get("dataset")
         if dataset is not None and dataset not in known_sources:
             check.error("unknown_ref", f"{where}.dataset", f"source « {dataset} » inconnue")
@@ -259,7 +292,7 @@ def validate(raw: object) -> list[Issue]:
         if decimals is not None and (not isinstance(decimals, int) or isinstance(decimals, bool)
                                      or not 0 <= decimals <= MAX_DECIMALS):
             check.error("bad_value", f"{where}.decimals", f"entier de 0 à {MAX_DECIMALS} attendu")
-        for key in ("subtitle", "source"):
+        for key in ("subtitle", "source", "year"):
             if key in obj and not isinstance(obj[key], str):
                 check.error("bad_type", f"{where}.{key}", "texte attendu")
         indicator_ids.append(check.text(obj, "id", where))
@@ -393,7 +426,7 @@ def validate(raw: object) -> list[Issue]:
                 check.error("unknown_ref", f"{where}.to[{j}]", f"composant « {target} » inconnu")
 
     _check_pages(check, root.get("pages"), known_components,
-                 {cid: ctype for cid, ctype in zip(component_ids, component_types, strict=True)})
+                 {cid: ctype for cid, ctype in zip_strict(component_ids, component_types)})
 
     missing = root.get("missingValues")
     if missing is not None and not (isinstance(missing, list) and all(
@@ -412,6 +445,10 @@ def validate(raw: object) -> list[Issue]:
     if texts is not None and not (isinstance(texts, list)
                                   and all(isinstance(v, str) and v.strip() for v in texts)):
         check.error("bad_value", "$.missingTexts", "liste de textes non vides attendue")
+    _check_overlays(check, root.get("overlays"))
+    if root.get("hierarchy") is not None:
+        for where, message in check_hierarchy(root["hierarchy"]):
+            check.error("bad_value", f"$.hierarchy.{where}".rstrip("."), message)
     if root.get("metadata") is not None:
         check.mapping(root["metadata"], "$.metadata")
         printing = root["metadata"].get("print") if isinstance(root["metadata"], dict) else None
@@ -421,6 +458,10 @@ def validate(raw: object) -> list[Issue]:
                 check.error("bad_value", "$.metadata.print",
                             f"format attendu : size parmi {', '.join(PRINT_SIZES)}, "
                             f"orientation parmi {', '.join(PRINT_ORIENTATIONS)}")
+        header = root["metadata"].get("header") if isinstance(root["metadata"], dict) else None
+        if header is not None:
+            for key, message in check_header(header):
+                check.error("bad_value", f"$.metadata.header.{key}".rstrip("."), message)
     return check.issues
 
 
@@ -465,12 +506,13 @@ def from_dict(raw: dict) -> Dashboard:
                         s.get("joinField"), s.get("joinTo"))
                  for s in raw.get("sources", [])],
         fields=[FieldSpec(f["source"], f["name"], Role(f.get("role", Role.UNKNOWN.value)),
-                          f.get("unit"), f.get("confirmedByUser", False), f.get("label", ""))
+                          f.get("unit"), f.get("confirmedByUser", False), f.get("label", ""),
+                          f.get("year", ""))
                 for f in raw.get("fields", [])],
         indicators=[Indicator(i["id"], i["label"], i["type"], i.get("field"), i.get("numerator"),
                               i.get("denominator"), i.get("unit"), i.get("description", ""),
                               i.get("decimals"), i.get("subtitle", ""), i.get("source", ""),
-                              i.get("dataset"))
+                              i.get("dataset"), i.get("year", ""))
                     for i in raw.get("indicators", [])],
         map=None if map_raw is None else MapSpec(
             map_raw["template"], map_raw.get("indicator"), map_raw.get("field"),
@@ -491,6 +533,10 @@ def from_dict(raw: dict) -> Dashboard:
         pages=[Page(p["id"], p["title"], list(p.get("components", [])),
                     {k: Frame(**v) for k, v in p.get("frames", {}).items()}) for p in raw.get("pages", [])],
         format_version=raw["formatVersion"],
+        overlays=[Overlay(o["id"], o["layerName"], o.get("color", "#d62728"), o.get("label", ""),
+                          o.get("nameField", ""), list(o.get("fields", [])))
+                  for o in raw.get("overlays", [])],
+        hierarchy=copy.deepcopy(raw.get("hierarchy")),
     )
 
 
@@ -510,15 +556,22 @@ def to_dict(dashboard: Dashboard) -> dict:
                     for s in dashboard.sources],
         "fields": [_clean({"source": f.source, "name": f.name, "role": f.role.value,
                            "unit": f.unit, "confirmedByUser": f.confirmed_by_user,
-                           "label": f.label or None})
+                           "label": f.label or None, "year": f.year or None})
                    for f in dashboard.fields],
         "indicators": [_clean({"id": i.id, "label": i.label, "type": i.type, "field": i.field,
                                "numerator": i.numerator, "denominator": i.denominator,
                                "unit": i.unit, "description": i.description or None,
                                "decimals": i.decimals, "subtitle": i.subtitle or None,
-                               "source": i.source or None, "dataset": i.dataset})
+                               "source": i.source or None, "dataset": i.dataset,
+                               "year": i.year or None})
                        for i in dashboard.indicators],
     }
+    if dashboard.hierarchy:
+        out["hierarchy"] = copy.deepcopy(dashboard.hierarchy)
+    if dashboard.overlays:
+        out["overlays"] = [_clean({"id": o.id, "layerName": o.layer_name, "color": o.color,
+                                   "label": o.label or None, "nameField": o.name_field or None,
+                                   "fields": list(o.fields) or None}) for o in dashboard.overlays]
     if dashboard.map is not None:
         m = dashboard.map
         out["map"] = _clean({"template": m.template, "indicator": m.indicator, "field": m.field,
@@ -577,7 +630,7 @@ def load(path: str | Path, migrations: Mapping[int, Migration] | None = None) ->
 
 
 def save(dashboard: Dashboard, path: str | Path) -> None:
-    Path(path).write_text(dumps(dashboard), encoding="utf-8", newline="\n")
+    Path(path).write_bytes(dumps(dashboard).encode("utf-8"))
 
 
 def relative_source_path(config_file: str | Path, data_file: str | Path) -> str:

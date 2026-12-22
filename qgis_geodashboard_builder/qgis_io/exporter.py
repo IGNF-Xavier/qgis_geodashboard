@@ -17,12 +17,16 @@ from ..core.cartogram import CartogramError, distort_geojson
 from ..core.classification import ClassificationResult
 from ..core.cleaning import Cleaning, apply_cleaning
 from ..core.decor import image_problem
+from ..core.header import header_of, logo_problem
+from ..core.hierarchy import CHUNK_ABOVE, build_tree, geometry_links, level_fields, main_fields
 from ..core.issues import errors
-from ..core.maps import MAIN_MAP
+from ..core.maps import MAIN_MAP, extra_maps
 from ..core.model import Dashboard, Geometry
 from ..core.rules import DEFAULT_RULES
+from ..core.seq import zip_strict
 from ..core.templates import required_fields
 from ..core.thematic import ANCHORED, CARTOGRAM_TEMPLATES, THEMATIC_TEMPLATES, geometry_points
+from ..exporters.hierarchy import hierarchy_block, shared_fields, split_geometry
 from ..exporters.html_folder import is_previous_export, write_export
 from ..exporters.manifest import (
     ExportCancelled,
@@ -30,6 +34,7 @@ from ..exporters.manifest import (
     build_payload,
     classification_needs,
     distinct_citations,
+    overlay_block,
 )
 from ..exporters.verify import verify_export
 from ..exporters.zip_export import zip_folder
@@ -49,6 +54,7 @@ from .layer_reader import (
     volume_message,
 )
 from .layer_style import read_layer_style
+from .spatial_parents import add_geometry_parents
 
 FAILURES = (ExportError, FileExistsError, GeometryExportError, ValueError, OSError)
 
@@ -72,6 +78,8 @@ class ExportJob:
     def __init__(self, dashboard: Dashboard, layer: QgsVectorLayer, target: str | Path, *,
                  tolerance_ratio: float = DEFAULT_TOLERANCE_RATIO, make_zip: bool = False,
                  tables: Mapping[str, QgsVectorLayer] | None = None,
+                 overlays: Mapping[str, QgsVectorLayer] | None = None,
+                 levels: Mapping[str, QgsVectorLayer] | None = None,
                  replace: bool = False) -> None:
         problems = errors(config.validate(config.to_dict(dashboard)))
         if problems:
@@ -119,6 +127,9 @@ class ExportJob:
                 problem = image_problem(component.options.get("file", ""))
                 if problem:
                     raise ExportError(f"image : {problem}")
+        logo = header_of(dashboard.metadata).get("logo")
+        if logo and logo_problem(logo):
+            raise ExportError(f"logo de l'en-tête : {logo_problem(logo)}")
         self.tables = []                     # (identifiant, nom, source des entités, champs, nombre)
         for source in dashboard.sources[1:]:
             table = (tables or {}).get(source.id)
@@ -131,6 +142,71 @@ class ExportJob:
             self.tables.append((source.id, source.layer_name, feature_source(table), table.fields(), wanted,
                                 int(table.featureCount())))
 
+        self.levels = []                     # (niveau, source, champs, champs lus, nombre, scr)
+        self.hierarchy_extra: list[str] = []
+        if dashboard.hierarchy:
+            spec = dashboard.hierarchy
+            missing = [n for n in main_fields(spec) if info.field(n) is None]
+            if missing:
+                raise ExportError(f"niveaux géographiques : champ(s) absent(s) de la couche : "
+                                  f"{', '.join(missing)}")
+            self.hierarchy_extra = [n for n in main_fields(spec) if n not in names + self.extra]
+            for declared in spec["levels"]:
+                extra = (levels or {}).get(declared["id"])
+                if extra is None or not extra.isValid():
+                    raise ExportError(f"couche du niveau « {declared['label']} » introuvable")
+                wanted = level_fields(spec, declared["id"])
+                absent = [n for n in wanted if extra.fields().indexOf(n) < 0]
+                if absent:
+                    raise ExportError(f"niveau « {declared['label']} » : champ(s) absent(s) : "
+                                      + ", ".join(absent))
+                wanted += [n for n in shared_fields(dashboard)
+                           if extra.fields().indexOf(n) >= 0 and n not in wanted]
+                self.levels.append((declared["id"], feature_source(extra), extra.fields(), wanted,
+                                    int(extra.featureCount()), extra.crs()))
+        self.overlays = []                   # (couche déclarée, source des entités, champs, nombre, scr)
+        for overlay in dashboard.overlays if dashboard.map is not None else []:
+            extra = (overlays or {}).get(overlay.id)
+            if extra is None or not extra.isValid() or not extra.isSpatial():
+                raise ExportError(f"couche superposée « {overlay.layer_name} » introuvable")
+            wanted = list(dict.fromkeys([f for f in [overlay.name_field, *overlay.fields] if f]))
+            absent = [n for n in wanted if extra.fields().indexOf(n) < 0]
+            if absent:
+                raise ExportError(f"couche superposée « {overlay.layer_name} » : champ(s) absent(s) : "
+                                  + ", ".join(absent))
+            self.overlays.append((overlay, feature_source(extra), extra.fields(), wanted,
+                                  int(extra.featureCount()), extra.crs()))
+
+    def _add_hierarchy(self, payload: dict, columns: dict, links: dict, geometry_text: str,
+                       notes: list, is_canceled: Callable[[], bool], contours: list) -> str:
+        """Lit les niveaux, construit l'arbre et découpe les contours fins s'ils sont nombreux."""
+        dashboard = self.dashboard
+        spec = dashboard.hierarchy
+        read, shapes, outlines = {}, {}, {}
+        for level, source, fields, wanted, total, crs in self.levels:
+            data, geometries = read_features_from(source, fields, wanted, total, is_canceled)
+            read[level] = data
+            outlines[level] = (geometries, crs)
+            if dashboard.map is not None:
+                prepared = prepare_geometries(geometries, crs, tolerance_ratio=self.tolerance_ratio,
+                                              is_canceled=is_canceled)
+                shapes[level] = json.loads(prepared.json_text)
+        main = {**columns, **links}
+        add_geometry_parents(spec, read, main, outlines, (contours, self.crs))
+        tree = build_tree(spec, read, main)
+        payload["dashboard"]["hierarchy"] = hierarchy_block(dashboard, tree, main, read, shapes,
+                                                            classify_values)
+        notes += tree.warnings
+        if dashboard.map is None or payload["dashboard"]["count"] <= CHUNK_ABOVE:
+            return geometry_text
+        if extra_maps(dashboard):
+            raise ExportError(f"au-delà de {CHUNK_ABOVE} unités avec des niveaux géographiques, les cartes "
+                              "à comparer ne sont pas disponibles : retirez-les")
+        parts = split_geometry(json.loads(geometry_text), tree.rows[0][-1])
+        payload["chunks"] = parts
+        payload["dashboard"]["hierarchy"]["chunked"] = True
+        return "[]"
+
     def run(self, is_canceled: Callable[[], bool] = lambda: False,
             progress: Callable[[int], None] | None = None) -> ExportReport:
         """Lève ExportError, ExportCancelled ou une erreur de géométrie."""
@@ -141,8 +217,9 @@ class ExportJob:
                 progress(int(percent))
 
         columns, geometries = read_features_from(
-            self.source, self.fields, self.names + self.extra, self.total, is_canceled,
-            lambda p: report(p * 0.3), with_geometry=dashboard.map is not None)
+            self.source, self.fields, self.names + self.extra + self.hierarchy_extra, self.total, is_canceled,
+            lambda p: report(p * 0.3), with_geometry=dashboard.map is not None or bool(
+                dashboard.hierarchy and any(a is None for a, _b in geometry_links(dashboard.hierarchy))))
         citations = distinct_citations(columns[self.citation_field]) if self.citation_field else []
         cleaning = Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
                             tuple(dashboard.missing_texts), tuple(dashboard.humanize))
@@ -150,7 +227,8 @@ class ExportJob:
         for sid, _name, source, fields, wanted, total in self.tables:
             read, _ = read_features_from(source, fields, wanted, total, is_canceled, with_geometry=False)
             tables[sid], _report = apply_cleaning(read, cleaning)
-        columns = {k: v for k, v in columns.items() if k not in self.extra}
+        links = {k: columns[k] for k in main_fields(dashboard.hierarchy)} if dashboard.hierarchy else {}
+        columns = {k: v for k, v in columns.items() if k not in self.extra + self.hierarchy_extra}
         columns, cleaning_report = apply_cleaning(
             columns, Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
                               tuple(dashboard.missing_texts), tuple(dashboard.humanize)))
@@ -182,9 +260,20 @@ class ExportJob:
         if main_block and main_block["template"] == "dots":
             shapes = json.loads(geometry_result.json_text)
             main_block["points"] = [geometry_points(shape, count, i)
-                                    for i, (shape, count) in enumerate(zip(shapes, main_block["dots"],
-                                                                          strict=True))]
+                                    for i, (shape, count)
+                                     in enumerate(zip_strict(shapes, main_block["dots"]))]
+        overlay_notes = []
+        payload["dashboard"]["overlays"] = []
+        for overlay, source, fields, wanted, total, crs in self.overlays:
+            read, shapes = read_features_from(source, fields, wanted, total, is_canceled)
+            prepared = prepare_geometries(shapes, crs, tolerance_ratio=self.tolerance_ratio,
+                                          is_canceled=is_canceled)
+            payload["dashboard"]["overlays"].append(overlay_block(overlay, read, prepared.json_text))
+            overlay_notes += [f"{overlay.layer_name} : {w}" for w in prepared.warnings]
         geometry_text, shape_notes = geometry_result.json_text, []
+        if dashboard.hierarchy:
+            geometry_text = self._add_hierarchy(payload, columns, links, geometry_text, shape_notes,
+                                                is_canceled, geometries)
         if main_block and main_block["template"] in CARTOGRAM_TEMPLATES:    # formes déformées
             try:
                 shapes, shape_notes = distort_geojson(main_block["template"], json.loads(geometry_text),
@@ -207,7 +296,8 @@ class ExportJob:
             raise ExportError("contrôle de l'export en échec : "
                               + "; ".join(f"{p.where}: {p.message}" for p in blocking))
         warnings = ([f"{p.where}: {p.message}" for p in findings] + cleaning_report.messages()
-                    + list(geometry_result.warnings) + volume_warnings(geometry_result) + shape_notes)
+                    + list(geometry_result.warnings) + volume_warnings(geometry_result) + shape_notes
+                    + overlay_notes)
         if self.replace:
             written = _swap(target, self.target, written)
             target = self.target
@@ -223,10 +313,12 @@ class ExportJob:
 def export_dashboard(dashboard: Dashboard, layer: QgsVectorLayer, target: str | Path, *,
                      tolerance_ratio: float = DEFAULT_TOLERANCE_RATIO,
                      make_zip: bool = False,
-                     tables: Mapping[str, QgsVectorLayer] | None = None) -> ExportReport:
+                     tables: Mapping[str, QgsVectorLayer] | None = None,
+                     overlays: Mapping[str, QgsVectorLayer] | None = None,
+                     levels: Mapping[str, QgsVectorLayer] | None = None) -> ExportReport:
     """Écrit le dossier `target` (vide ou absent). Lève ExportError ou FileExistsError."""
     return ExportJob(dashboard, layer, target, tolerance_ratio=tolerance_ratio,
-                     make_zip=make_zip, tables=tables).run()
+                     make_zip=make_zip, tables=tables, overlays=overlays, levels=levels).run()
 
 
 class ExportTask(QgsTask):
@@ -273,10 +365,16 @@ def classify_maps(dashboard: Dashboard, columns: Mapping, style=None) -> dict[st
     if spec.template in THEMATIC_TEMPLATES:         # bivarié : trois classes ; taux des cercles : au choix
         method = spec.classification
         classes = 3 if spec.template == "bivariate" else spec.classes
-    return {key: classify_values(values, method or "quantile", classes or 5,
-                                 spec.thresholds if main else None)
-            for key, values in classification_needs(dashboard, columns, style).items()
-            if any(v is not None for v in values)}
+
+    out = {}
+    for key, values in classification_needs(dashboard, columns, style).items():
+        if not any(v is not None for v in values):
+            continue
+        # des seuils saisis pour la carte principale ne valent pas pour une carte à sa propre échelle
+        own = key != MAIN_MAP and method == "manual"
+        out[key] = classify_values(values, "quantile" if own else method or "quantile", classes or 5,
+                                   spec.thresholds if main and not own else None)
+    return out
 
 
 def volume_warnings(result) -> list[str]:

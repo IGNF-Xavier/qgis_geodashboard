@@ -22,6 +22,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QMetaType
 
+from ..core.seq import zip_strict
 from .profile import Profile, best_profile, load_profile, slots_of
 from .reader import distinguish, is_single, read_rows, to_wide
 
@@ -137,9 +138,9 @@ def _long(layer, name, entities, labels, citations) -> Result:
     provider.addAttributes(fields)
     out.updateFields()
     features = []
-    for entity, rows in zip(labels, entities, strict=True):
+    for entity, rows in zip_strict(labels, entities):
         shorts = distinguish([row.label for row in rows])
-        for row, short in zip(rows, shorts, strict=True):
+        for row, short in zip_strict(rows, shorts):
             feature = QgsFeature(out.fields())
             feature.setAttributes(
                 ([entity] if several else [])
@@ -162,7 +163,7 @@ def _wide(layer, name, entities, labels, geometries, citations, profile) -> Resu
     out.dataProvider().addAttributes(list(fields))
     out.updateFields()
     features = []
-    for entity, record, geometry in zip(labels, wide.records, geometries, strict=True):
+    for entity, record, geometry in zip_strict(labels, wide.records, geometries):
         feature = QgsFeature(out.fields())
         feature.setGeometry(geometry)
         feature.setAttributes([entity, *[record[c] for c, *_ in wide.columns]])

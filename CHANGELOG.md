@@ -1,5 +1,38 @@
 # Journal des modifications
 
+## 1.0.4 — version expérimentale
+
+- Niveaux géographiques : assistant en quatre écrans (couches, rattachements proposés et comptés, valeurs à
+  ne pas additionner, vérification) ; rattachement possible d'après la géométrie, sans champ parent, ou d'après
+  un code porté par la couche la plus fine (une table de communes qui cite aussi la région).
+- Dashboard à niveaux : une liste par niveau en cascade (région, département, commune…), jusqu'à une seule
+  commune ; les listes des filtres affichent au plus 1 000 valeurs à la fois.
+- macOS et Python 3.9 : la lecture des données échouait avec « zip() takes no keyword arguments » ; l'export
+  aurait échoué de même. Python 3.9 est désormais la version minimale, avec un contrôle automatique.
+- Pyramides : les barres partent de la même origine et ont la même échelle des deux côtés, quelles que soient
+  les longueurs des libellés et des valeurs.
+- Éditeur réorganisé : à gauche la structure (onglets puis éléments) avec le seul bouton « Ajouter », au
+  centre l'aperçu sur toute la largeur, à droite les réglages du seul élément choisi. Ajout sans boîte de
+  dialogue, avec des choix par défaut sans identifiant technique.
+- Logo et nom de marque dans l'en-tête du dashboard.
+- Sources citées sans doublon avec les couches concernées ; nom du territoire à la place du champ technique
+  « Entite » ; tableau avec recherche et pages ; légende repliable, qui ne couvre plus le territoire.
+- Unités et années saisies par champ ou par chiffre ; totaux et sous-totaux signalés dans les graphiques.
+- Rapport de qualité des données, exportable en HTML et CSV.
+- Couches superposées à la carte (camps, sites).
+- Niveaux géographiques emboîtés : descente et remontée (pays, région, département, commune…), fil d'Ariane,
+  sommes et rapports exacts.
+- Graphiques proposés d'après les données : flux (Sankey), pyramide, camembert pour les parts d'un tout,
+  courbe pour les années, sinon barres. Liste « Lignes tracées » pour écarter des valeurs.
+- Les axes des graphiques portent les libellés saisis ; une colonne d'années d'une table complémentaire reste
+  utilisable comme axe.
+- Tutoriels, captures et exemples en ligne refaits avec cette version.
+- Dashboard : les listes de territoire ne figurent que dans les onglets qu'elles changent ; les cartes à
+  comparer suivent le territoire et le niveau affiché ; les légendes comptent ce qui est montré, sans classe
+  vide de largeur nulle, et signalent une échelle commune (proposée seulement entre variables comparables).
+- La hauteur des graphiques et des tableaux s'adapte à leur contenu ; libellés longs sur plusieurs lignes
+  (barres, Sankey) ; valeurs écrites sur les courbes ; camembert sans pourcentage répété.
+
 ## 1.0.3 — version expérimentale
 
 - Dashboard proposé à partir de couches statistiques : carte à gauche et graphiques à côté, hauteur des

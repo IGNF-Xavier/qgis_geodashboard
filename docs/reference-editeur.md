@@ -4,24 +4,24 @@ title: "Référence : l'éditeur"
 
 # Référence de l'éditeur
 
-La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a l'**aperçu** au centre, les
-**réglages** à droite, la palette **Ajouter** et les **sections** à gauche, et en haut le bandeau du projet
-(titre, profil, Aperçu, Exporter…, Aide, Accueil). Cliquer un élément de l'aperçu ouvre ses
-réglages.
+La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a, à gauche, les **étapes** et la
+**structure** du dashboard (onglets puis éléments, avec « ＋ Ajouter », « ＋ Onglet », Dupliquer, Supprimer,
+Déplacer) ; au centre l'**aperçu** ; à droite les **réglages du seul élément choisi** (ou du dashboard entier).
+En haut, le bandeau du projet (titre, profil, Aperçu, Exporter…, Aide, Accueil).
 
 ![L'accueil](assets/img/accueil.png)
 
 Cette page est un **index illustré** ; le détail de chaque réglage est dans le [guide utilisateur](guide.md).
 
-| # | Section | Pour faire quoi |
+| Étape | Réglages | Pour faire quoi |
 |---|---|---|
-| 1 | [Données](#donnees) | choisir la couche, la lire, ajouter des tables complémentaires |
-| 2 | [Champs et nettoyage](#champs) | donner un rôle et un libellé à chaque champ, traiter les valeurs manquantes |
-| 3 | [Carte](#carte) | variable cartographiée, représentation, classification, filtres |
-| 4 | [Chiffres](#indicateurs) | les chiffres clés |
-| 5 | [Graphiques](#graphiques) | jusqu'à 60 graphiques |
-| 6 | [Dashboard](#mise-en-page) | titre, accueil, onglets, grille de tuiles, filtres par onglet, tableaux |
-| 7 | [Export](#export) | dossier HTML, ZIP, dossier de travail |
+| 1. Données | [Données](#donnees) | choisir la couche, la lire, tables complémentaires, niveaux géographiques |
+| 2. Champs et nettoyage | [Champs](#champs) | rôle, libellé, unité et année des champs, valeurs manquantes, rapport de qualité |
+| 3. Composer le dashboard | [Carte](#carte) | variable cartographiée, représentation, classification, couches superposées |
+| | [Chiffre](#indicateurs) | les chiffres clés |
+| | [Graphique](#graphiques) | jusqu'à 60 graphiques |
+| | [Dashboard entier](#mise-en-page) | titre, logo, accueil, filtres, grille, impression |
+| 4. Exporter | [Export](#export) | dossier HTML, ZIP, dossier de travail |
 
 ## Profils {#profils}
 
@@ -29,9 +29,9 @@ Cette page est un **index illustré** ; le détail de chaque réglage est dans l
 
 Voir [Profils, curation et traductions](profils.md).
 
-## 1. Données {#donnees}
+## Données {#donnees}
 
-![Section Données](assets/img/t1-02-donnees-lues.png)
+![Étape Données](assets/img/t1-02-donnees-lues.png)
 
 - **Couche** : polygones ou points. Une table sans géométrie est acceptée (pas de carte). L'extension indique
   le nombre d'entités, de champs, le système de coordonnées et les problèmes bloquants (couche invalide, vide).
@@ -41,8 +41,14 @@ Voir [Profils, curation et traductions](profils.md).
 - **Tables complémentaires** : une autre couche du projet lue à côté de la principale (par exemple une pyramide des
   âges par région). Avec une **jointure** (champ de la table = champ de la couche), ses graphiques suivent le filtre
   et la sélection de la carte.
+- **Niveaux géographiques** : **Assistant des niveaux géographiques…** choisit les couches, propose les
+  rattachements (par un champ, de la couche du niveau ou de la couche lue, ou d'après la géométrie) et les vérifie ; le tableau en dessous montre la
+  déclaration et se modifie à la main. La descente se fait **par listes en cascade ou au clic** dans le
+  dashboard, et non selon le zoom. Détail et exemple : [Niveaux géographiques](hierarchie-territoriale.md).
 
-## 2. Champs et nettoyage {#champs}
+![Déclaration des niveaux](assets/img/niveaux-declaration.png)
+
+## Champs et nettoyage {#champs}
 
 ![Section Champs](assets/img/t1-04-champs-confirmes.png)
 
@@ -54,6 +60,8 @@ Voir [Profils, curation et traductions](profils.md).
 | Rôle | identifiant, code, nom, catégorie, effectif, taux, mesure, date, ignorer |
 | Confirmé | à cocher quand le rôle vous convient ; changer le rôle coche la case |
 | Pourquoi | la raison du rôle proposé |
+| Signalements | valeurs suspectes, lignes de total repérées |
+| Unité, Année | saisies par vous, affichées dans les titres, chiffres et tableaux ; rien n'est deviné |
 
 Rôles :
 
@@ -71,20 +79,21 @@ Au-dessus du tableau, deux zones : **codes de valeur manquante** (`-9999, 99999`
 manquants** (`inconnu; non renseigné`, séparés par « ; »). L'extension propose aussi, d'elle-même, les codes
 suspects qu'elle repère.
 
-## 3. Carte {#carte}
+Au bas de l'étape, **Rapport de qualité des données…** contrôle les couches lues et s'exporte en HTML ou CSV.
 
-![Section Carte et dashboard](assets/img/t1-05-carte.png)
+![Rapport de qualité](assets/img/rapport-qualite.png)
+
+## Carte {#carte}
+
+![Réglages de la carte](assets/img/t1-05-carte.png)
 
 | Réglage | Effet |
 |---|---|
-| Titre | titre du dashboard |
-| Onglet d'accueil | intitulé, informations clés (une par ligne, « Libellé : valeur »), texte mis en forme |
 | Variable à cartographier | un effectif, un taux, une mesure ou une catégorie |
 | Rapporter à | dénominateur facultatif : un effectif divisé par un autre champ devient un taux (rapport de sommes) |
 | Représentation | voir ci-dessous |
 | Classification | quantiles, intervalles égaux, seuils naturels (Jenks), 2 à 9 classes, ou seuils saisis à la main |
-| Filtres du dashboard | jusqu'à 5 champs : liste à cocher pour une catégorie, deux curseurs pour un nombre |
-| Disposition | une seule page ou plusieurs onglets, point de départ de la mise en page |
+| Couches superposées | d'autres couches (camps, sites) dessinées par-dessus la carte |
 
 ### Représentations de la carte {#representations-carte}
 
@@ -110,20 +119,20 @@ ne sont pas proposées.
 
 🖼️ [Chaque représentation en image](guide.md#representations-en-images), dans le guide utilisateur.
 
-## 4. Chiffres {#indicateurs}
+## Chiffre {#indicateurs}
 
-![Section Cartes d'indicateurs](assets/img/t1-06-indicateurs.png)
+![Réglages d'un chiffre](assets/img/t1-06-indicateurs.png)
 
 Chaque carte montre un chiffre recalculé selon le filtre et la sélection. Réglages : titre, données, **calcul**
-(nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, décimales,
-sous-titre, source affichée. 120 cartes au plus, tous onglets confondus. Boutons : **Ajouter une carte**, **Catalogue d'indicateurs…**, **Supprimer**,
-**Revenir aux cartes proposées**, **Garder cette carte dans mon catalogue**.
+(nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, année ou période, décimales,
+sous-titre, source affichée. 120 cartes au plus, tous onglets confondus. Ajout : **＋ Ajouter** > **Chiffre clé** ou **Chiffre du catalogue…**. Dans les réglages :
+**Garder cette carte dans mon catalogue** ; dans les réglages du dashboard : **Revenir aux cartes proposées**.
 
-## 5. Graphiques {#graphiques}
+## Graphique {#graphiques}
 
-![Section Graphiques](assets/img/t1-07-graphique.png)
+![Réglages d'un graphique](assets/img/t1-07-graphique.png)
 
-« Ajouter un graphique » propose un type selon vos champs ; 60 graphiques au plus. Un graphique **dont les champs
+**＋ Ajouter** > **Graphique** propose un type selon vos champs ; 60 graphiques au plus. Un graphique **dont les champs
 ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correction.
 
 ### Types de graphiques {#types-graphiques}
@@ -147,13 +156,27 @@ ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correctio
 
 Les valeurs affichées sont des **sommes sur les entités visibles** : un graphique suit le filtre et la sélection.
 
-## 6. Dashboard {#mise-en-page}
+À l'ajout, la forme est proposée d'après les données (Sankey, pyramide, camembert, courbe, sinon barres). La
+liste **Lignes tracées** permet d'écarter des valeurs sans préparer une autre table.
 
-![Section Mise en page](assets/img/t1-08-mise-en-page.png)
+## Dashboard entier {#mise-en-page}
 
-Une grille de 12 colonnes. Barre d'outils : **Onglet** (page à disposer), **Onglets** (ajouter, renommer, déplacer,
-supprimer), **Mode consultation**, **Annuler / Rétablir**, **Ajouter** (filtre, tableau, groupe, titre, texte,
-image, carte à comparer), **Aligner**, **Verrouiller**, **Disposition par défaut**, zoom **− / + / Ajuster**.
+![Réglages du dashboard entier](assets/img/t1-08-mise-en-page.png)
+
+Ces réglages s'affichent quand aucun élément n'est choisi.
+
+| Réglage | Effet |
+|---|---|
+| Titre | titre du dashboard |
+| En-tête : logo et marque | logo (PNG, JPG, SVG, 500 Ko au plus), texte alternatif, nom de marque à côté du titre |
+| Onglet d'accueil | intitulé, informations clés (une par ligne, « Libellé : valeur »), texte mis en forme |
+| Disposition | une seule page ou plusieurs onglets, point de départ de la mise en page |
+| Filtres du dashboard | jusqu'à 5 champs : liste à cocher pour une catégorie, deux curseurs pour un nombre |
+| Impression | format et orientation du bouton « Imprimer » |
+
+L'aperçu est une grille de 12 colonnes. Les onglets et les éléments se gèrent dans la structure à gauche. Barre de
+l'aperçu : **Mode consultation**, **Annuler / Rétablir**, zoom **− / + / Ajuster**, **Aligner**,
+**Verrouiller**, **Disposition par défaut**.
 
 | Geste | Effet |
 |---|---|
@@ -166,9 +189,9 @@ image, carte à comparer), **Aligner**, **Verrouiller**, **Disposition par défa
 Un dashboard est une **page web avec autant d'onglets que voulu** (20 au plus). Les filtres se posent **dans**
 un onglet et peuvent ne viser que certains éléments.
 
-## 7. Export {#export}
+## Export {#export}
 
-![Section Export](assets/img/t1-09-export.png)
+![Étape Exporter](assets/img/t1-09-export.png)
 
 | Réglage ou bouton | Effet |
 |---|---|
@@ -177,7 +200,6 @@ un onglet et peuvent ne viser que certains éléments.
 | Valeurs distinctes d'un champ de citation | listées en sources sans diffuser le champ |
 | Champs diffusés / restent sur ce poste | contrôle de ce qui quitte votre poste |
 | Copie ZIP | une archive à côté du dossier |
-| Impression | format et orientation du bouton « Imprimer » |
 | **Exporter** | écrit le dossier HTML |
 | **Ouvrir dans le navigateur** | affiche l'export |
 | **Enregistrer dans le projet sans exporter** | garde les réglages dans le projet QGIS |

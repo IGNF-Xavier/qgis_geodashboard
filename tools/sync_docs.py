@@ -12,13 +12,15 @@ guide = (ROOT / "qgis_geodashboard_builder" / "help" / "guide.md").read_text(enc
 PICTURES = {
     "### Accueil": ("accueil.png", "L'accueil"),
     "### Profils": ("profils.png", "Gestion des profils"),
-    "### 1. Données": ("t1-02-donnees-lues.png", "Section Données, après la lecture de la couche"),
+    "### 1. Données": ("t1-02-donnees-lues.png", "Étape Données, après la lecture de la couche"),
+    "#### Niveaux géographiques (filtre imbriqué)": ("niveaux-declaration.png", "Niveaux, étape Données"),
+    "#### Rapport de qualité des données": ("rapport-qualite.png", "Rapport de qualité des données"),
     "### 2. Champs et nettoyage": ("t1-04-champs-confirmes.png", "Champs : rôles et libellés"),
-    "### 3. Carte": ("t1-05-carte.png", "Section Carte"),
-    "### 4. Chiffres": ("t1-06-indicateurs.png", "Section Chiffres"),
-    "### 5. Graphiques": ("t1-07-graphique.png", "Section Graphiques"),
-    "### 6. Dashboard": ("t1-08-mise-en-page.png", "Section Dashboard"),
-    "### 7. Export": ("t1-09-export.png", "Section Export"),
+    "### 3. Carte": ("t1-05-carte.png", "Composer : la carte et ses réglages"),
+    "### 4. Chiffres": ("t1-06-indicateurs.png", "Composer : les réglages d'un chiffre"),
+    "### 5. Graphiques": ("t1-07-graphique.png", "Composer : les réglages d'un graphique"),
+    "### 6. Dashboard": ("t1-08-mise-en-page.png", "Composer : les réglages du dashboard entier"),
+    "### 7. Export": ("t1-09-export.png", "Étape Exporter"),
     "## Utiliser le dossier exporté": ("t1-10-dashboard-main.png", "Un dashboard exporté"),
 }
 

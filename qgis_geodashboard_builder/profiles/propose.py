@@ -18,6 +18,7 @@ from pathlib import Path
 from qgis.core import QgsFeature, QgsField, QgsVectorLayer, QgsWkbTypes
 from qgis.PyQt.QtCore import QMetaType
 
+from ..core.forms import PIE_MAX, display_for, is_years
 from .curation import Curation
 from .normalise import Result, save
 from .profile import Profile, Themes, load_profile
@@ -251,6 +252,8 @@ class Item:
     def height(self) -> int:
         """Rangées de 40 px (10 px d'écart) nécessaires au contenu, pour ne pas laisser de blanc sous les
         barres ; au-delà, la tuile défile."""
+        if self.options.get("display") in ("pie", "line"):
+            return 6 if self.options["display"] == "pie" else 7
         if self.options.get("kind") == "pyramid":
             pixels = 100 + 22 * self.bars
         else:
@@ -355,6 +358,7 @@ def build(
         Source,
     )
     from ..core.templates import territorial_dashboard
+    from ..core.territory import territory_label
 
     profile = profile or load_profile()[0]
     rules, cur = profile.themes, curation or Curation()
@@ -408,22 +412,27 @@ def build(
         first[0] = False
         return key
 
-    def bars(key: str, head: str, label: str, rows: list[tuple[str, float]], unit: str) -> Item:
-        """Graphique en barres d'un thème : trié par valeur, sauf libellés qui se suivent."""
-        if not _ordered([r[0] for r in rows]):
+    def bars(key: str, head: str, label: str, rows: list[tuple[str, float]], unit: str,
+             totals: list[float] | None = None) -> Item:
+        """Graphique d'un thème : camembert pour les parts d'un tout, courbe pour des années, sinon des
+        barres triées par valeur (sauf libellés qui se suivent)."""
+        display = display_for([r[0] for r in rows], [r[1] for r in rows], unit.strip() == "(%)", totals or [])
+        if display == "line":
+            rows = sorted(rows, key=lambda r: r[0])
+        elif not _ordered([r[0] for r in rows]):
             rows = sorted(rows, key=lambda r: -abs(r[1]))
         rows = rows[: rules.max_bars]
         derive(key, [("Court", False), ("Valeur", True)], [[a, b] for a, b in rows], head + unit)
-        return Item(
-            {
-                "kind": "grouped",
-                "dataset": key,
-                "category": "Court",
-                "title": head + unit,
-                "series": [{"label": label, "field": "Valeur"}],
-            },
-            len(rows),
-        )
+        options = {
+            "kind": "grouped",
+            "dataset": key,
+            "category": "Court",
+            "title": head + unit,
+            "series": [{"label": label, "field": "Valeur"}],
+        }
+        if display != "bars":
+            options["display"] = display
+        return Item(options, len(rows))
 
     # -- familles de tables nationales : mêmes tables à des années différentes
     families: dict[str, list[Table]] = {}
@@ -517,9 +526,11 @@ def build(
                     if measure == "Pourcentage" and _same_as_value(details):
                         continue
                     named_rows = [{**r, "Court": named(r, bool(head))} for r in details]
-                    found.setdefault((measure, YEAR.sub("#", head)), {"head": head, "years": {}})["years"][
-                        year
-                    ] = named_rows
+                    theme_ = found.setdefault((measure, YEAR.sub("#", head)), {"head": head, "years": {}})
+                    theme_["years"][year] = named_rows
+                    if measure == "Valeur":                  # reconnaît les parts d'un total
+                        theme_.setdefault("totals", {})[year] = [
+                            r[measure] for r in totals if r.get(measure) is not None]
                 if table is latest:
                     known = {r["Rang"] for r in totals}
                     totals += [
@@ -562,6 +573,32 @@ def build(
                     for k, v in shown_name.items()
                 }
                 overlap = sum(1 for y in years[:-1] for k in values[y] if k in values[years[-1]])
+                followed = list(dict.fromkeys(k for y in years for k in values[y]))
+                if overlap and len(followed) <= PIE_MAX and is_years(years):   # évolution : une courbe
+                    title_ = YEAR.sub("", head).strip(" ,:-") + suffix
+                    key = derive(
+                        f"c{index}_{len(items)}",
+                        [("Annee", False), *[(f"S{n}", True) for n in range(len(followed))]],
+                        [[y, *[values[y].get(c) for c in followed]] for y in years],
+                        f"{title_} : {years[0]} à {years[-1]}",
+                    )
+                    index += 1
+                    items.append(
+                        Item(
+                            {
+                                "kind": "grouped",
+                                "display": "line",
+                                "dataset": key,
+                                "category": "Annee",
+                                "title": title_,
+                                "series": [{"label": clean[c], "field": f"S{n}"}
+                                           for n, c in enumerate(followed)],
+                            },
+                            len(years),
+                            series=len(followed),
+                        )
+                    )
+                    continue
                 if overlap >= 3:
                     order = [nk(r["Court"]) for r in theme["years"][years[-1]]]
                     order += [k for y in years[:-1] for k in values[y] if k not in order]
@@ -607,6 +644,7 @@ def build(
                         label,
                         [(r["Court"], r[measure]) for r in rows_],
                         suffix,
+                        theme.get("totals", {}).get(y),
                     )
                 )
         if items or unit["cards"]:
@@ -866,7 +904,10 @@ def build(
                 if field_.name().endswith("(%)")
                 else Role.COUNT
             )
-            dashboard.fields.append(FieldSpec("s1", field_.name(), role, confirmed_by_user=True))
+            label = territory_label(n for t in members for n in (t.raw, t.title)) \
+                if field_.name() == "Entite" else ""
+            dashboard.fields.append(FieldSpec("s1", field_.name(), role, confirmed_by_user=True,
+                                              label=label))
     for src in dashboard.sources:
         src.notes = (source_notes.get(src.id) or [])[:40]
     source_lines = [f"{sid} : {text}" for sid, text in sorted(citations.items())][:80]

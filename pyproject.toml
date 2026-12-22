@@ -2,7 +2,7 @@
 name = "qgis-geodashboard-builder"
 version = "0.1.0"
 description = "Plugin QGIS de dashboards géographiques (outils de développement)"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 license = { text = "GPL-3.0-or-later" }
 
 [tool.pytest.ini_options]
@@ -10,9 +10,9 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
-target-version = "py310"
+target-version = "py39"
 extend-exclude = ["prototypes", "export"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "N"]
+select = ["E", "F", "W", "I", "B", "UP", "N", "FA102"]
 

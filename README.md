@@ -3,23 +3,37 @@
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navigateur, sans QGIS ni connexion.
 
-> 🧪 **Version 1.0.3, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.4, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
-📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/>
+📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
+[Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
+
+## 🆕 Nouveau dans la 1.0.4
+
+- **Niveaux géographiques** : pays, région, département, commune… avec une liste par niveau en cascade, et un
+  assistant pour les déclarer.
+- **Graphiques proposés d'après les données** (flux, pyramide, camembert, courbe, barres) et choix des lignes à
+  tracer.
+- **Dashboard plus lisible** : libellés entiers, hauteur des tuiles selon le contenu, légendes et cartes à
+  comparer qui suivent le territoire.
+- **Éditeur réorganisé** : la structure à gauche, l'aperçu au centre, les réglages à droite.
+- **macOS et Python 3.9** : la lecture des données n'échoue plus.
+
+Détail dans le [journal des modifications](CHANGELOG.md).
 
 ## ✨ Ce que fait le plugin
 
--  **Un éditeur en sept sections** : données, champs et nettoyage, carte, chiffres clés, graphiques, mise en
-  page sur une grille, export. Les choix sont conservés dans le projet.
--  **Cartes** : choroplèthe, symboles proportionnels ou catégories, avec classes calculées par QGIS et
-  reproduites à l'identique dans la page.
--  **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre ou une sélection sur la carte
-  met tout à jour.
--  **Tables complémentaires** jointes à la couche, et **modèles réutilisables** pour d'autres données de même
-  structure.
--  **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).
--  **Couches statistiques décrites par des fichiers** : un *profil* JSON dit comment lire vos tables, une
+- **Un éditeur en quatre étapes** : les données, les champs et leur nettoyage, la composition (carte, chiffres
+  clés, graphiques, mise en page sur une grille), l'export. Les choix sont conservés dans le projet.
+- **Cartes** : choroplèthe, catégories, symboles proportionnels, diagrammes, points, anamorphoses, ou le style
+  de la couche QGIS ; cartes à comparer côte à côte et couches superposées.
+- **Quatorze types de graphiques**, du diagramme en barres au diagramme de Sankey.
+- **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre, un territoire ou une sélection
+  sur la carte met tout à jour.
+- **Tables complémentaires** jointes à la couche, **modèles réutilisables** et **rapport de qualité** des données.
+- **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).
+- **Couches statistiques décrites par des fichiers** : un *profil* JSON dit comment lire vos tables, une
   *curation* règle titres, onglets et graphiques, un CSV traduit les libellés. Le plugin peut alors **proposer
   un dashboard complet** (voir ci-dessous).
 
@@ -53,8 +67,10 @@ code, importer, exporter pour partager). Format détaillé : [Profils, curation 
 
 ## ⚠️ Limites
 
-- Un seul territoire de référence par dashboard (couche de polygones ou de points) ; pas de lignes, de rasters,
-  d'export PDF (l'impression du navigateur sert à cela) ni de publication en ligne intégrée.
+- Une couche de référence par dashboard (polygones ou points), avec au besoin des niveaux au-dessus d'elle ; pas
+  de lignes, de rasters, d'export PDF (l'impression du navigateur sert à cela) ni de publication en ligne
+  intégrée.
+- Niveaux géographiques : aplats, catégories ou cercles proportionnels seulement.
 - Pas de fond de carte (le dossier est autonome).
 - Testé surtout sous Windows. Le ZIP a été chargé dans QGIS 3.44 et les parcours essayés par pilotage du programme ; la boîte de
   dialogue « Installer depuis un ZIP » n'a pas été essayée à la main.

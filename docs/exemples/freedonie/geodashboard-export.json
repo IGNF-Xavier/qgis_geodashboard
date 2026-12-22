@@ -3,7 +3,7 @@
   "engine": 1,
   "generator": {
     "name": "QGIS GeoDashboard Builder",
-    "version": "0.20.1"
+    "version": "1.0.4"
   },
   "count": 6,
   "fields": [
@@ -26,22 +26,14 @@
     "Travail et économie : chiffres clés"
   ],
   "tables": {
-    "d0": [
-      "Libelle",
-      "Valeur",
-      "Pourcentage"
-    ],
+    "d0": [],
     "d0_age": [
       "Age",
       "Hommes",
       "Femmes"
     ],
     "d1": [],
-    "d2": [
-      "Libelle",
-      "Valeur",
-      "Pourcentage"
-    ],
+    "d2": [],
     "c3_0": [
       "Court",
       "A_2019",
@@ -69,6 +61,7 @@
   },
   "files": [
     "assets/app.js",
+    "assets/hierarchy.js",
     "assets/style.css",
     "assets/vendor/LICENSE-leaflet.txt",
     "assets/vendor/leaflet.css",
@@ -80,15 +73,16 @@
     "index.html"
   ],
   "sha256": {
-    "assets/app.js": "fc1bb13f6a68b776da2ae08b92e2867881e367aaf9b43de1771dca5efc2de238",
-    "assets/style.css": "ae5cec6aa9899685438c6bbb45b5faed55fb20c4b04def0338fab59b7f7c2829",
+    "assets/app.js": "56e54b0810246bea76ce5b8fee267576968c3f57d684b46886ce10ff5e48c688",
+    "assets/hierarchy.js": "53a26add93e0b587705aac67ba04731465b6fd87dab161e10d9625b9836669e3",
+    "assets/style.css": "27f079d1e395383772d30dac3278b8c04a529edc53332801de44d47f589a939a",
     "assets/vendor/LICENSE-leaflet.txt": "8015a4160199d67ea0e2cbe6462aad3cd86b6d28344c96b54e1fe094a9ce6da8",
     "assets/vendor/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
     "assets/vendor/leaflet.js": "3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff",
     "data/attributes.js": "089e7dd1e5f7cc0b7fb8238cb6d355fdaa907e68394ce1da4e94172d3dc3210c",
-    "data/dashboard.js": "fda5a95dc5dbe529bd7d0460e1775d92ffe68526ee58b6fe8b9d98aafdf57c9c",
+    "data/dashboard.js": "f4451fab68e91c87443e703f9b787279f79a5cf4e34c550a2c5761dec30a3b68",
     "data/geometry.js": "3e3f2b4dad1701491f4b38559409439c340433c46884e41ac21fdfd74baa6e5f",
-    "data/tables.js": "ba29d51093168f27e1efea5bfda425e72bd90b6baa36f4c0d32817acdc8764e3",
-    "index.html": "07815f307f89fd630d41a3f1fa885205d59e4228e4fa03d376f2ed4cd0050904"
+    "data/tables.js": "fd69e7e50554e75fcaadbed7abeaa0a59ea909c740fcdea6e75d74b4af091375",
+    "index.html": "3395907c6d4afe1dd20f17091ad8addd1c85d1cd7fdddd43a5765f6c67cb02f4"
   }
 }

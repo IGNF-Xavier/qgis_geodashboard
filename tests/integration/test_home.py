@@ -105,9 +105,9 @@ def test_work_screen_thumbnails_confirmation_palette_and_tile_click(project):
     dialog.refresh_if_changed()                          # l'aperçu suit le choix
     assert dialog.rendered == dialog.current_state()
     before = len(dialog.charts)
-    dialog.palette_buttons["chart"].click()
+    dialog.structure.add_actions["chart"].trigger()
     assert len(dialog.charts) == before + 1 and dialog.pages.currentIndex() == 4
-    dialog.palette_buttons["text"].click()
+    dialog.structure.add_actions["text"].trigger()
     assert any(d["type"] == "text" for d in dialog.decor)
     dialog.go(2)
     canvas = dialog.layout_canvas

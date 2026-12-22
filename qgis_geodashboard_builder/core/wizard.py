@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .cleaning import Cleaning
-from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Role, Source
+from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Overlay, Role, Source
 from .profiler import TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
 from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
@@ -71,6 +71,11 @@ class Saved:
     about_title: str = ABOUT_TITLE                          # intitulé de l'onglet d'accueil
     about_facts: str = ""                                   # informations clés (une par ligne)
     labels: dict[str, str] = field(default_factory=dict)   # libellés (alias) des champs, par nom de champ
+    header: dict = field(default_factory=dict)             # en-tête : logo, texte alternatif, marque
+    units: dict[str, str] = field(default_factory=dict)    # unité saisie, par nom de champ
+    years: dict[str, str] = field(default_factory=dict)    # année saisie, par nom de champ
+    overlays: list[Overlay] = field(default_factory=list)  # couches posées sur la carte
+    hierarchy: dict | None = None                          # niveaux géographiques
 
     @property
     def filter_field(self) -> str | None:
@@ -166,6 +171,11 @@ def restore(dashboard: Dashboard) -> Saved:
         about_facts=next((c.options.get("text", "") for c in dashboard.components
                           if c.id == ABOUT_FACTS), ""),
         labels={f.name: f.label for f in dashboard.fields if f.label},
+        header=dict(dashboard.metadata.get("header") or {}),
+        units={f.name: f.unit for f in dashboard.fields if f.unit},
+        years={f.name: f.year for f in dashboard.fields if f.year},
+        overlays=list(dashboard.overlays),
+        hierarchy=dashboard.hierarchy,
     )
 
 
@@ -270,7 +280,8 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
                     page_titles: dict[str, str] | None = None,
                     cards: list[Indicator] | None = None,
                     charts: list[dict] | None = None,
-                    labels: dict[str, str] | None = None) -> Dashboard:
+                    labels: dict[str, str] | None = None, units: dict[str, str] | None = None,
+                    years: dict[str, str] | None = None) -> Dashboard:
     variable, denominator = choice.variable, choice.denominator
     if choice.template in (NO_MAP, QGIS_STYLE, *SERIES_TEMPLATES, "dots", *SIZE_COLOR):
         denominator = None
@@ -343,7 +354,9 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
         dashboard.missing_texts = list(cleaning.missing_texts)
         dashboard.humanize = list(cleaning.humanize)
     labels = labels or {}
-    dashboard.fields = [FieldSpec("s1", name, role, None, name in confirmed, labels.get(name, ""))
+    units, years = units or {}, years or {}
+    dashboard.fields = [FieldSpec("s1", name, role, units.get(name) or None, name in confirmed,
+                                  labels.get(name, ""), years.get(name, ""))
                         for name, role in roles.items()]
     return dashboard
 

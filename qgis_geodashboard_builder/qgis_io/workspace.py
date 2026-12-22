@@ -83,20 +83,21 @@ def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | 
     (folder / "styles").mkdir(exist_ok=True)
 
     tables: dict[str, str] = {}
-    current = {s.id: _table_of(layers[s.id], gpkg) for s in dashboard.sources if s.id in layers}
+    entries = _entries(dashboard)
+    current = {key: _table_of(layers[key], gpkg) for key, _name in entries if key in layers}
     used = {t.lower() for t in current.values() if t}
     if update:                                           # ne pas réécrire une table encore lue ailleurs
         used |= {t.lower() for t in _manifest(folder)["layers"].values()}
-    for source in dashboard.sources:
-        layer = layers.get(source.id)
+    for key, name in entries:
+        layer = layers.get(key)
         if layer is None:
-            raise WorkspaceError(f"couche de « {source.layer_name} » indisponible")
-        table = current[source.id]
+            raise WorkspaceError(f"couche de « {name} » indisponible")
+        table = current[key]
         if table is None:
-            table = _table_name(source.layer_name, used)
+            table = _table_name(name, used)
             _write(layer, gpkg, table, project)
-        tables[source.id] = table
-        layer.saveNamedStyle(str(folder / "styles" / f"{source.id}.qml"))
+        tables[key] = table
+        layer.saveNamedStyle(str(folder / "styles" / f"{key}.qml"))
 
     saved = copy.deepcopy(dashboard)
     _copy_images(saved, folder)
@@ -106,9 +107,21 @@ def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | 
     return folder
 
 
+def _entries(dashboard: Dashboard) -> list[tuple[str, str]]:
+    """Couches à garder avec le dashboard : ses sources, puis les couches superposées à la carte."""
+    levels = (dashboard.hierarchy or {}).get("levels", [])
+    return [(s.id, s.layer_name) for s in dashboard.sources] \
+        + [(o.id, o.layer_name) for o in dashboard.overlays] \
+        + [(f"level-{x['id']}", x["layerName"]) for x in levels]
+
+
 def _copy_images(dashboard: Dashboard, folder: Path) -> None:
-    for component in dashboard.components:
-        file = component.options.get("file") if component.type == "image" else None
+    holders = [(c.options, "file") for c in dashboard.components if c.type == "image"]
+    if dashboard.metadata.get("header"):
+        dashboard.metadata["header"] = dict(dashboard.metadata["header"])
+        holders.append((dashboard.metadata["header"], "logo"))
+    for options, key in holders:
+        file = options.get(key)
         if not file or not os.path.isfile(file):
             continue
         images = folder / "images"
@@ -119,8 +132,8 @@ def _copy_images(dashboard: Dashboard, folder: Path) -> None:
             target, n = images / f"{source.stem}_{n}{source.suffix}", n + 1
         if not target.exists():
             shutil.copyfile(source, target)
-        component.options["file"] = str(target.resolve())
-    reuse.relative_images(dashboard.components, str(folder.resolve()))
+        options[key] = str(target.resolve())
+    reuse.relative_images(dashboard.components, str(folder.resolve()), dashboard.metadata)
 
 
 def _manifest(folder: Path) -> dict:
@@ -147,20 +160,20 @@ def load(path: str | Path, project: QgsProject | None = None) -> Workspace:
     gpkg = folder / DATA
     loaded: dict[str, QgsVectorLayer] = {}
     missing: list[str] = []
-    for source in dashboard.sources:
-        table = manifest["layers"].get(source.id)
+    for key, name in _entries(dashboard):
+        table = manifest["layers"].get(key)
         layer = next((x for x in project.mapLayers().values()          # déjà ouvert : ne pas doubler
                       if isinstance(x, QgsVectorLayer) and table and _table_of(x, gpkg) == table), None)
         if layer is None:
-            layer = QgsVectorLayer(f"{gpkg}|layername={table}", source.layer_name, "ogr")
+            layer = QgsVectorLayer(f"{gpkg}|layername={table}", name, "ogr")
             if not table or not layer.isValid():
-                missing.append(source.layer_name)
+                missing.append(name)
                 continue
-            style = folder / "styles" / f"{source.id}.qml"
+            style = folder / "styles" / f"{key}.qml"
             if style.is_file():
                 layer.loadNamedStyle(str(style))
             project.addMapLayer(layer)
-        loaded[source.id] = layer
+        loaded[key] = layer
     if not dashboard.sources or dashboard.sources[0].id not in loaded:
         raise WorkspaceError("la couche principale du dossier de travail est illisible")
     return Workspace(folder, dashboard, loaded, missing)

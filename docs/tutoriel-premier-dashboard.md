@@ -28,15 +28,15 @@ Menu **Extensions > GeoDashboard Builder** (ou le bouton de la barre d'outils). 
 ![L'accueil](assets/img/accueil.png)
 
 Cliquez sur **À partir d'une couche**. L'écran de travail a l'aperçu au centre, les réglages à droite, et à
-gauche la palette **Ajouter** et les sections. Dans **Données**, choisissez `communes_exemple` puis cliquez sur
+gauche les étapes puis la structure du dashboard. Dans **Données**, choisissez `communes_exemple` puis cliquez sur
 **Lire les données** : un premier dashboard est proposé, que la suite ajuste.
 
-![Section Données avant la lecture](assets/img/t1-01-donnees-avant.png)
+![Étape Données avant la lecture](assets/img/t1-01-donnees-avant.png)
 
 L'extension lit les valeurs en arrière-plan et indique le résultat : ici 24 entités, 10 champs. Votre couche
 n'est jamais modifiée.
 
-![Section Données après la lecture](assets/img/t1-02-donnees-lues.png)
+![Étape Données après la lecture](assets/img/t1-02-donnees-lues.png)
 
 ## 2. Vérifier les champs
 
@@ -44,7 +44,7 @@ La section **2. Champs et nettoyage** donne à chaque champ un **rôle** déduit
 identifiant, code, nom, catégorie, effectif, taux, mesure, date. La colonne « Pourquoi » explique chaque choix.
 Les rôles peu sûrs sont marqués « à confirmer ».
 
-![Section Champs au premier affichage](assets/img/t1-03-champs.png)
+![Étape Champs au premier affichage](assets/img/t1-03-champs.png)
 
 Deux choses à faire ici :
 
@@ -63,19 +63,18 @@ saisissez-les dans les deux zones au-dessus du tableau : ils seront traités com
 
 ## 3. Choisir la carte
 
-La section **Carte** règle la variable, la représentation (en vignettes) et les filtres ; le titre et la page de
-présentation sont dans la section **Dashboard** (étape 6).
+À l'étape **Composer le dashboard**, un clic sur la carte affiche à droite la variable et la représentation (en
+vignettes). Le titre, la page de présentation et les filtres de tête sont dans **Réglages du dashboard** (point 6).
 
-![Section Carte](assets/img/t1-05-carte.png)
+![Réglages de la carte](assets/img/t1-05-carte.png)
 
 Pour ce tutoriel :
 
-| Réglage (section Carte) | Valeur |
+| Réglage (étape Composer) | Valeur |
 |---|---|
 | Variable à cartographier | `Taux de chômage (%)` |
 | Représentation | `Carte choroplèthe (recommandé)` |
 | Classification (sous « Réglages avancés ») | `Quantiles`, 4 classes |
-| Filtres du dashboard | cochez `Région` |
 
 La liste « Représentation » ne propose que les cartes que les données permettent : une mesure absolue (population)
 sur des polygones est déconseillée en choroplèthe, car la couleur suivrait la taille des communes ; l'extension
@@ -86,13 +85,13 @@ Le style de la couche QGIS est proposé parmi les représentations quand la couc
 
 ## 4. Ajuster les chiffres
 
-La section **Chiffres** liste les chiffres affichés en tête du dashboard. Trois cartes sont
-proposées (nombre d'entités, population 2014, population 2024). Ajoutez-en deux avec **Ajouter une carte** :
+Trois chiffres sont proposés (nombre d'entités, population 2014, population 2024) : cliquez-en un dans la
+structure ou dans l'aperçu pour le régler à droite. Ajoutez-en deux avec **＋ Ajouter** > **Chiffre clé** :
 
 1. `Revenu médian moyen` : calcul **Moyenne**, champ `REVENU_MEDIAN`, unité `€`, 0 décimale.
 2. `Taux de chômage moyen` : calcul **Moyenne**, champ `TAUX_CHOMAGE`, unité `%`, 1 décimale.
 
-![Section Chiffres](assets/img/t1-06-indicateurs.png)
+![Réglages d'un chiffre](assets/img/t1-06-indicateurs.png)
 
 Chaque carte est recalculée quand on filtre ou qu'on sélectionne une commune. Le catalogue d'indicateurs
 (bouton du même nom) propose des calculs prêts à l'emploi : somme, moyenne, médiane, minimum, maximum, rapport
@@ -100,8 +99,8 @@ entre deux champs, part d'une catégorie…
 
 ## 5. Ajouter des graphiques
 
-La section **Graphiques** démarre vide ou avec une proposition. Cliquez sur **Ajouter un graphique**, choisissez
-un **type**, puis les champs.
+Cliquez sur **＋ Ajouter** > **Graphique** : une forme est proposée d'après vos données. À droite, choisissez
+le **type** voulu, puis les champs.
 
 **Graphique 1, barres par catégorie** : type `Barres par catégorie`, catégorie `Région`, indicateur
 `Population 2024 (total)`, titre `Population 2024 par région`, unité `hab.`
@@ -115,22 +114,26 @@ un **type**, puis les champs.
 **Graphique 3, nuage de points** : type `Nuage de points (deux champs)`, X = `Revenu médian`, Y = `Taux de chômage`,
 étiquette de point = `Commune`. Il montre en un coup d'œil la relation entre les deux.
 
+Pour les barres, la liste **Lignes tracées** permet de décocher des valeurs (une région, un total) sans préparer
+une autre table.
+
 Le texte sous le formulaire dit si le graphique est réalisable (« 24 catégories × 2 séries ») ou ce qui manque ;
 un graphique incomplet est marqué ⚠ dans la liste : corrigez-le ou supprimez-le avant l'export.
 Les quatorze types disponibles sont décrits dans [Types de graphiques](reference-editeur.md#types-graphiques).
 
 ## 6. Régler l'ensemble et la disposition
 
-La section **Dashboard** règle le titre (`Vallée de Valdoré : 24 communes`), l'onglet d'accueil (intitulé
+Sans élément choisi (« Réglages du dashboard »), le panneau de droite règle le titre (`Vallée de Valdoré : 24 communes`), l'onglet d'accueil (intitulé
 `Présentation`, informations clés une par ligne comme `Territoire : 24 communes`, quelques lignes de texte :
-`# titre`, `**gras**`, `- liste`), la disposition et le format d'impression. L'aperçu montre les tuiles sur
-une grille de 12 colonnes ; la liste **Onglet** choisit la page affichée.
+`# titre`, `**gras**`, `- liste`), les **filtres du dashboard** (cochez `Région`), la disposition et le format
+d'impression. L'aperçu montre les tuiles sur
+une grille de 12 colonnes ; la structure à gauche choisit l'onglet affiché.
 
-![Section Dashboard](assets/img/t1-08-mise-en-page.png)
+![Réglages du dashboard](assets/img/t1-08-mise-en-page.png)
 
 - **Glisser** une tuile pour la déplacer, tirer son **coin** pour la redimensionner.
-- **Ajouter** pose un filtre, un tableau, un groupe, un titre, un texte, une image ou une carte à comparer.
-- **Onglets** crée, renomme ou supprime des pages.
+- **＋ Ajouter** pose un filtre, un tableau, un groupe, un titre, un texte, une image ou une carte à comparer.
+- **＋ Onglet** crée des pages ; on les renomme à droite.
 - **Disposition par défaut** reprend la disposition proposée.
 - **Mode consultation** essaie la carte, le filtre et la sélection sans quitter QGIS.
 - **Annuler / Rétablir** défont les déplacements.
@@ -139,10 +142,10 @@ Pour ce tutoriel, la disposition par défaut convient.
 
 ## 7. Exporter
 
-La section **Export** (ou le bouton **Exporter…**) choisit le dossier de destination : vide ou à créer. Pour
+L'étape **Exporter** (ou le bouton **Exporter…**) choisit le dossier de destination : vide ou à créer. Pour
 réexporter au même endroit, cochez « Remplacer l'export précédent contenu dans ce dossier ».
 
-![Section Export](assets/img/t1-09-export.png)
+![Étape Exporter](assets/img/t1-09-export.png)
 
 Plusieurs réglages utiles :
 

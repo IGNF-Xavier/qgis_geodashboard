@@ -15,6 +15,7 @@
   var MANY_CATEGORIES = 20;     // barres à une série : au-delà, triées et limitées aux premières
   var MAX_GROUPS = 60;          // barres groupées ou empilées : au-delà, illisible
   var SEARCH_FROM = 12;         // liste de filtre plus longue : un champ de recherche
+  var MAX_CHOICES = 1000;       // valeurs affichées au plus dans une liste de filtre
   function fold(text) { return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
   // espace de noms (un identifiant, pas une adresse consultée), écrit sans URL littérale
   var SVG_NS = ["http:", "", "www.w3.org", "2000", "svg"].join("/");
@@ -32,6 +33,7 @@
   var canFilter = !!(byType.filter && wired("filter", "filter"));
 
   var selected = -1, selectedPage = null;    // la sélection ne vaut que dans l'onglet de la carte cliquée
+  var levels = window.GDLevels || null;      // niveaux géographiques (hierarchy.js), sinon rien
 
   // ---- pages (onglets) : chaque composant est affiché sur la page qui le cite ----
   function defaultPages() {
@@ -61,7 +63,14 @@
   var sourceById = {};
   D.sources.forEach(function (s) { sourceById[s.id] = s; });
   var FL = D.fieldLabels || {};
-  function labelOf(ds, name) { var m = FL[isMain(ds) ? MAIN : ds]; return (m && m[name]) || name; }
+  function labelOf(ds, name) {
+    var m = FL[isMain(ds) ? MAIN : ds];
+    return (m && m[name]) || (name === "Entite" ? "Entité" : name);
+  }
+  function headerOf(ds, name) {                     // en-tête de tableau : libellé (unité, année)
+    var notes = (D.fieldNotes || {})[isMain(ds) ? MAIN : ds];
+    return labelOf(ds, name) + (notes && notes[name] ? " (" + notes[name] + ")" : "");
+  }
   function isMain(ds) { return !ds || ds === MAIN || !T[ds]; }
   function columnsOf(ds) { return isMain(ds) ? A : T[ds].columns; }
   function rowsFor(ds, mainRows, cid) {
@@ -78,6 +87,21 @@
     return own.length ? all.filter(function (r) { return own.every(function (f) { return passes(f, r); }); }) : all;
   }
   function sourceName(ds) { return (sourceById[ds || MAIN] || {}).name || ""; }
+
+  // Le territoire choisi n'agit que sur la couche principale et les tables qui s'y joignent : un onglet qui
+  // n'en montre rien ne propose pas ses listes.
+  function follows(ds) { return isMain(ds) || !!(sourceById[ds] || {}).join; }
+  function territorial(cid) {
+    if (cid === "map" || cid === "legend") return !!M;
+    var c = componentById[cid];
+    if (!c) return false;
+    if (c.type === "map") return !!(D.maps || {})[cid];
+    if (c.type === "indicator") {
+      var indicator = indicators[c.options.indicator];
+      return !!indicator && follows(indicator.dataset);
+    }
+    return (c.type === "chart" || c.type === "table") && follows((c.options || {}).dataset);
+  }
 
   var DAY_RE = /^\d{4}-\d{2}-\d{2}/;
   function dayOf(v) { return typeof v === "string" && DAY_RE.test(v) ? v.slice(0, 10) : null; }
@@ -313,7 +337,8 @@
   function createMap(view, holder) {
     view.map = L.map(holder, { renderer: L.canvas(), zoomAnimation: false, fadeAnimation: false });
     if (!view.block) return;
-    var features = G.map(function (geometry, i) {
+    // avec des niveaux géographiques, les cartes sont remplies au fil de la navigation (hierarchy.js)
+    var features = levels ? [] : G.map(function (geometry, i) {
       return { type: "Feature", properties: { i: i }, geometry: geometry };
     });
     view.group = L.geoJSON(features, {
@@ -389,14 +414,58 @@
       tile.append(head, canvas, el("div", "Source : " + sourceName(MAIN), "tile-src"), legend);
       holder.appendChild(tile);
       createMap(view, canvas);
+      view.legendBox = inner;
       fillLegend(inner, block);
+      addOverlays(view, legend);
       addLegendControl(view.map, legend);
     });
   }
 
+  // ---- couches superposées : repères nommés, masquables depuis la légende ----
+  function addOverlays(view, legend) {
+    view.overlays = [];
+    (D.overlays || []).forEach(function (o) {
+      var features = [];
+      o.geometry.forEach(function (geometry, i) {
+        if (geometry) features.push({ type: "Feature", properties: { i: i }, geometry: geometry });
+      });
+      var layer = L.geoJSON(features, {
+        style: function () { return { color: o.color, weight: 2, fillColor: o.color, fillOpacity: 0.25 }; },
+        pointToLayer: function (f, latlng) {
+          return L.circleMarker(latlng, { radius: 5, color: "#fff", weight: 1, fillColor: o.color, fillOpacity: 1 });
+        },
+        onEachFeature: function (f, shape) {
+          var i = f.properties.i, box = el("div"), name = o.names[i];
+          box.appendChild(el("b", name === null || name === undefined ? o.label : name));
+          o.fields.forEach(function (field, k) {
+            var value = o.values[i] ? o.values[i][k] : null;
+            box.appendChild(el("div", field + " : " + format(value)));
+          });
+          shape.bindTooltip(box, { sticky: true });
+        }
+      }).addTo(view.map);
+      view.overlays.push({ layer: layer, overlay: o });
+      var line = el("label", null, "overlay-key"), check = el("input"), swatch = el("i");
+      check.type = "checkbox";
+      check.checked = true;
+      swatch.style.background = o.color;
+      check.addEventListener("change", function () {
+        if (check.checked) layer.addTo(view.map); else layer.remove();
+      });
+      line.append(check, swatch, document.createTextNode(o.label));
+      legend.appendChild(line);
+    });
+  }
+
   function fitView(view) {
-    var bounds = view.group ? view.group.getBounds() : null;
-    if (bounds && bounds.isValid()) view.map.fitBounds(bounds);
+    // avec des niveaux, le territoire choisi (ses contours peuvent encore être en cours de chargement)
+    var bounds = view.bounds || (view.group ? view.group.getBounds() : null);
+    if (bounds && bounds.isValid()) {                 // le territoire à côté de la légende, pas dessous
+      var legend = view.map.getContainer().querySelector(".legend"), width = view.map.getSize().x;
+      var side = legend && !legend.classList.contains("collapsed") && legend.offsetWidth < 0.45 * width ?
+        legend.offsetWidth + 10 : 0;
+      view.map.fitBounds(bounds, { paddingTopLeft: [side, 0] });
+    }
     else view.map.setView([0, 0], 2);
   }
   function fitMap() { views.forEach(function (view) { if (!view.tile.hidden) fitView(view); }); }
@@ -421,9 +490,15 @@
       if (!indicator) return;
       var card = el("div", null, "tile card");
       card.id = "tile-" + component.id;
-      card.append(el("span", indicator.label),
-                  el("b", format(compute(indicator, rowsFor(indicator.dataset, rowsOf(component.id, rows), component.id)), indicator.unit,
-                                 indicator.decimals)));
+      var used = rowsFor(indicator.dataset, rowsOf(component.id, rows), component.id);
+      var shownValue = compute(indicator, used), note = "";
+      if (levels) {
+        var at = levels.value(indicator, shownValue, used, filters.some(isActive) || selected >= 0);
+        shownValue = at.value;
+        note = at.note || "";
+      }
+      card.append(el("span", indicator.label), el("b", format(shownValue, indicator.unit, indicator.decimals)));
+      if (note) card.appendChild(el("small", note, "level-note"));
       if (indicator.subtitle) card.appendChild(el("small", indicator.subtitle));
       if (indicator.source) card.appendChild(el("small", "Source : " + indicator.source, "src"));
       cards.appendChild(card);
@@ -560,20 +635,23 @@
     });
   }
 
-  // Sous un filtre, un graphique ou un tableau peut avoir bien moins à montrer : sa tuile rétrécit à la
-  // hauteur de son contenu et ce qui est dessous remonte. Sans filtre, la disposition voulue revient.
-  var MIN_FIT_ROWS = 2;
+  // Barres, camembert, matrice, tableau : leur contenu a sa propre hauteur. La tuile la prend (plus courte
+  // que prévu plutôt qu'un grand blanc ; un graphique peut aussi grandir, de GROW_ROWS rangées au plus,
+  // plutôt que de défiler) et ce qui est dessous suit. Les tuiles côte à côte de même hauteur le restent.
+  var MIN_FIT_ROWS = 2, GROW_ROWS = 16, MAX_FIT_ROWS = 40;
   function contentRows(tile) {
     var body = tile.querySelector(".tile-body");
     if (!body || !body.lastElementChild) return null;
     var top = body.getBoundingClientRect().top - body.scrollTop, bottom = 0;
+    var end = body.appendChild(el("div"));       // repère : se place après la marge du dernier élément
     Array.prototype.forEach.call(body.children, function (child) {
       bottom = Math.max(bottom, child.getBoundingClientRect().bottom - top);
     });
+    body.removeChild(end);
     var around = tile.offsetHeight - body.clientHeight;           // titre, source, marges
     return Math.max(MIN_FIT_ROWS, Math.ceil((bottom + around + grid.gap) / (grid.row + grid.gap)));
   }
-  function fitTiles(filtered) {
+  function fitTiles() {
     var frames = (current && current.frames) || {};
     var items = Object.keys(frames).map(function (id) {
       var tile = tileOf(id), f = frames[id];
@@ -581,15 +659,21 @@
     }).filter(Boolean);
     placeTiles();
     var grouped = items.some(function (t) { return t.tile.classList.contains("group-tile"); });
-    if (!filtered || grouped || window.matchMedia("(max-width: 760px)").matches) return;
-    var shrinking = chartTiles.concat(tableTiles).map(function (s) { return s.tile; });
+    if (grouped) return;                        // un cadre titré garde la disposition dessinée
+    var graphs = {}, tables = tableTiles.map(function (s) { return s.tile; });
+    chartTiles.forEach(function (s) { graphs[s.tile.id] = !s.asTable; });
     var main = document.getElementById("table-box");
-    if (main) shrinking.push(main);
+    if (main) tables.push(main);
     items.forEach(function (t) {
-      var need = shrinking.indexOf(t.tile) >= 0 && !t.tile.classList.contains("expanded") ?
-        contentRows(t.tile) : null;
-      t.fit = need === null ? t.h : Math.min(t.h, need);
+      var graph = graphs[t.tile.id], fits = graph !== undefined || tables.indexOf(t.tile) >= 0;
+      var need = fits && !t.tile.classList.contains("expanded") ? contentRows(t.tile) : null;
+      var most = graph ? Math.min(MAX_FIT_ROWS, t.h + GROW_ROWS) : t.h;
+      t.fit = need === null ? t.h : Math.min(most, need);
     });
+    if (window.matchMedia("(max-width: 760px)").matches) {      // une colonne : seule la hauteur compte
+      items.forEach(function (t) { t.tile.style.setProperty("--h", t.fit); });
+      return;
+    }
     items.forEach(function (t) {              // côte à côte et de même hauteur : ils le restent
       t.newH = Math.max.apply(null, items.filter(function (o) { return o.y === t.y && o.h === t.h; })
         .map(function (o) { return o.fit; }));
@@ -631,8 +715,36 @@
   function chartData(o, mainRows, cid) {
     return chartDataOf(o, columnsOf(o.dataset), rowsFor(o.dataset, mainRows, cid), mainRows, cid);
   }
+  // « Total », « Sous-total », « Ensemble » : mêmes mots que core/totals.py
+  var TOTAL_LABEL = /^(?:(?:grand|sous|sub)[ -]?)?(?:total|totale|totaux|totals)\b|\b(?:total|totale|totaux)$|^(?:ensemble|all|overall)$|\bensemble\)/;
+  function isTotalLabel(value) {
+    if (value === null || value === undefined) return false;
+    return TOTAL_LABEL.test(String(value).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+      .replace(/_/g, " ").split(/\s+/).filter(Boolean).join(" "));
+  }
+  // lignes à tracer : sans celles que le graphique écarte (`exclude`, comme core/charts.py)
+  var EXCLUDABLE = ["bar", "stacked", "grouped", "pyramid", "box", "sankey", "matrix"];
+  function keptRows(o, A, rows) {
+    var kind = o.kind || "bar", excluded = o.exclude || [];
+    if (!excluded.length || EXCLUDABLE.indexOf(kind) < 0) return rows;
+    var names = kind === "sankey" || kind === "matrix" ? [o.origin, o.destination] : [o.category];
+    var read = names.map(function (n) { return A[n]; }).filter(Boolean);
+    return rows.filter(function (i) {
+      return !read.some(function (column) {
+        var v = column[i];
+        return excluded.indexOf(v === null || v === undefined ? "(vide)" : String(v)) >= 0;
+      });
+    });
+  }
   function chartDataOf(o, A, rows, mainRows, cid) {
     var kind = o.kind || "bar", series = o.series || [], g, data;
+    rows = keptRows(o, A, rows);
+    var childNames = levels ? levels.column(o.category, o.dataset) : null;
+    if (childNames) {                                       // « par entité » : les unités du niveau affiché
+      A = Object.assign({}, A);
+      A[o.category] = childNames;
+    }
+    if (o.skipTotals && A[o.category]) rows = rows.filter(function (i) { return !isTotalLabel(A[o.category][i]); });
     if (kind === "scatter") {                                // un point par entité
       var xs = A[o.x], ys = A[o.y], names = o.label ? A[o.label] : null;
       var points = rows.filter(function (i) { return valid(xs[i]) && valid(ys[i]); });
@@ -700,6 +812,13 @@
                    return [sumOf(A[o.left], g.groups[k]), sumOf(A[o.right], g.groups[k])];
                  }) };
       }
+    }
+    if (o.display === "line" && kind !== "fields" && data.categories.length >= 4 &&
+        data.categories.every(function (c) { return /^\s*(19|20)\d\d(\.0)?\s*$/.test(c); })) {
+      var years = data.categories.map(function (c, k) { return k; })     // des années : dans l'ordre
+        .sort(function (a, b) { return Number(data.categories[a]) - Number(data.categories[b]); });
+      data.categories = years.map(function (k) { return data.categories[k]; });
+      data.values = years.map(function (k) { return data.values[k]; });
     }
     if (kind !== "bar") { data.unit = o.unit; data.decimals = o.decimals; }
     if (o.percent) {
@@ -826,7 +945,10 @@
     svg.appendChild(svgEl("line", { x1: (+x1).toFixed(1), y1: (+y1).toFixed(1), x2: (+x2).toFixed(1),
                                     y2: (+y2).toFixed(1), stroke: color || "#e2e6ec", "stroke-width": 1 }));
   }
-  function measureName(o) { return o.denominator ? o.x + " / " + o.denominator : o.x; }
+  function measureName(o) {                          // libellés saisis, pas les noms de champs
+    var x = labelOf(o.dataset, o.x);
+    return o.denominator ? x + " / " + labelOf(o.dataset, o.denominator) : x;
+  }
   function drawHistogram(target, data, o) {
     if (!data.values.length) { target.appendChild(el("div", "Aucune donnée", "warn")); return; }
     var size = room(target), W = size.W, H = size.H, L = 4 * FONT, B = 3 * FONT, T = FONT, R = FONT;
@@ -1025,9 +1147,45 @@
              values: matrix.map(function (r) { return r.map(function (v) { return v || null; }); }),
              note: pairs.length ? "Total des flux : " + format(total, o.unit, o.decimals) : "" };
   }
+  // libellé sur deux lignes d'au plus « max » caractères (le nom entier reste dans l'infobulle)
+  function wrapLabel(name, max) {
+    if (name.length <= max) return [name];
+    var words = name.split(/\s+/), first = "", k = 0;
+    while (k < words.length && (first ? first.length + 1 : 0) + words[k].length <= max) {
+      first += (first ? " " : "") + words[k];
+      k++;
+    }
+    var rest = words.slice(k).join(" ");
+    if (!first) { first = name.slice(0, max - 1) + "-"; rest = name.slice(max - 1); }
+    return [first, rest.length > max ? rest.slice(0, max - 1) + "…" : rest];
+  }
+  // hauts des libellés d'une colonne : au niveau de leur nœud, sans se chevaucher ni sortir du dessin
+  function spreadLabels(centers, heights, H) {
+    var free = 0, tops = centers.map(function (c, k) {
+      var top = Math.max(free, c - heights[k] / 2);
+      free = top + heights[k];
+      return top;
+    });
+    for (var k = tops.length - 1, limit = H; k >= 0; k--) {
+      tops[k] = Math.min(tops[k], limit - heights[k]);
+      limit = tops[k];
+    }
+    return tops;
+  }
   function drawSankey(target, data) {
     if (!data.categories.length) { target.appendChild(el("div", "Aucun flux", "warn")); return; }
-    var W = 420, H = 280, gap = 6, bar = 10, side = 104;
+    var space = room(target, 22, 320, 240), gap = 6, bar = 10, charW = FONT * 0.56, lineH = FONT * 1.15;
+    var longest = data.categories.concat(data.series).reduce(function (a, n) { return Math.max(a, n.length); }, 0);
+    var W = space.W, side = Math.min(Math.round(W * 0.3), Math.round(longest * charW) + 8);
+    var chars = Math.max(6, Math.floor((side - 4) / charW));
+    var wrapped = [data.categories, data.series].map(function (names) {
+      return names.map(function (n) { return wrapLabel(n, chars); });
+    });
+    var heights = wrapped.map(function (names) {
+      return names.map(function (lines) { return lines.length * lineH + 2; });
+    });
+    var H = Math.ceil(Math.max(space.H, heights[0].reduce(function (a, v) { return a + v; }, 0),
+                               heights[1].reduce(function (a, v) { return a + v; }, 0)));
     var fmt = function (v) { return format(v, data.unit, data.decimals); };
     var out = data.values.map(function (r) { return r.reduce(function (a, v) { return a + (v || 0); }, 0); });
     var into = data.series.map(function (s, k) {
@@ -1039,7 +1197,7 @@
       return totals.map(function (v) { var at = y; y += v * scale + gap; return at; });
     }
     var leftAt = place(out), rightAt = place(into), used = into.map(function () { return 0; });
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, "class": "sankey-chart", role: "img" });
+    var svg = canvasSvg(W, H, "sankey-chart");
     var x0 = side + bar, x1 = W - side - bar, middle = (x0 + x1) / 2;
     data.values.forEach(function (row, i) {
       var y = leftAt[i];
@@ -1047,30 +1205,36 @@
         if (!v) return;
         var h = v * scale, top = y + h / 2, end = rightAt[k] + used[k] + h / 2;
         svg.appendChild(tip(svgEl("path", { d: "M" + x0 + " " + top + "C" + middle + " " + top + " " + middle + " " +
-                                            end + " " + x1 + " " + end, fill: "none",
-                                            stroke: PALETTE[i % PALETTE.length], "stroke-width": Math.max(0.5, h),
-                                            "stroke-opacity": 0.45 }),
-                            data.categories[i] + " → " + data.series[k] + " : " + fmt(v)));
+                                                end + " " + x1 + " " + end, fill: "none",
+                                                stroke: PALETTE[i % PALETTE.length], "stroke-width": Math.max(0.5, h),
+                                                "stroke-opacity": 0.45 }),
+                                data.categories[i] + " → " + data.series[k] + " : " + fmt(v)));
         y += h;
         used[k] += h;
       });
     });
-    function node(x, y, total, name, anchor, textX, color) {
-      var h = Math.max(1, total * scale);
-      svg.appendChild(tip(svgEl("rect", { x: x, y: y, width: bar, height: h, fill: color }), name + " : " + fmt(total)));
-      svgText(svg, textX, y + h / 2 + 4, name.length > 17 ? name.slice(0, 16) + "…" : name, anchor);
-    }
-    out.forEach(function (v, i) { node(side, leftAt[i], v, data.categories[i], "end", side - 4, PALETTE[i % PALETTE.length]); });
-    into.forEach(function (v, k) { node(x1, rightAt[k], v, data.series[k], "start", x1 + bar + 4, "#6b7480"); });
+    [[data.categories, out, leftAt, side, "end", side - 4],
+     [data.series, into, rightAt, x1, "start", x1 + bar + 4]].forEach(function (col, s) {
+      var names = col[0], totals = col[1], at = col[2];
+      var tops = spreadLabels(totals.map(function (v, k) { return at[k] + v * scale / 2; }), heights[s], H);
+      totals.forEach(function (v, k) {
+        var title = names[k] + " : " + fmt(v);
+        svg.appendChild(tip(svgEl("rect", { x: col[3], y: at[k], width: bar, height: Math.max(1, v * scale),
+                                            fill: s ? "#6b7480" : PALETTE[k % PALETTE.length] }), title));
+        wrapped[s][k].forEach(function (line, j) {
+          svgText(svg, col[5], tops[k] + (j + 1) * lineH - 2, line, col[4]);
+        });
+      });
+    });
     target.appendChild(svg);
     target.appendChild(el("div", data.note, "chart-note"));
   }
-  function drawMatrix(target, data) {
+  function drawMatrix(target, data, o) {
     if (!data.categories.length) { target.appendChild(el("div", "Aucun flux", "warn")); return; }
     var max = data.values.reduce(function (a, r) {
       return r.reduce(function (b, v) { return Math.max(b, v || 0); }, a); }, 0) || 1;
     var table = el("table", null, "flow-matrix"), head = el("tr");
-    head.appendChild(el("th", "Origine \\ Destination"));
+    head.appendChild(el("th", labelOf(o.dataset, o.origin) + " \\ " + labelOf(o.dataset, o.destination)));
     data.series.forEach(function (s) { head.appendChild(el("th", s)); });
     table.appendChild(head);
     data.categories.forEach(function (c, i) {
@@ -1206,10 +1370,19 @@
                                    number.format(data.total), "warn"));
     }
   }
+  // Une seule grille pour toute la pyramide : les colonnes sont communes à toutes les lignes, les barres
+  // partent donc de la même origine et ont la même échelle des deux côtés, quelles que soient les longueurs
+  // des libellés et des valeurs.
+  function pyramidGrid(target, kind) {
+    var grid = el("div", null, "pyramid " + kind);
+    target.appendChild(grid);
+    return grid;
+  }
   function drawPyramids(target, data, fmt, max) {       // la seconde en contour sur la première
     var legend = swatchLegend(data.series.slice(0, 2), PYRAMID);
     legend.appendChild(el("span", "Contour noir : " + data.series[2] + " et " + data.series[3]));
     target.appendChild(legend);
+    var grid = pyramidGrid(target, "two");
     data.categories.forEach(function (c, k) {
       var line = el("div", null, "pyr"), left = el("div", null, "pyr-side left"), right = el("div", null, "pyr-side");
       [left, right].forEach(function (side, s) {
@@ -1223,12 +1396,31 @@
         side.appendChild(stack);
       });
       line.append(left, el("span", c, "pyr-label"), right);
-      target.appendChild(line);
+      grid.appendChild(line);
+    });
+  }
+  function drawPyramid(target, data, fmt, max) {
+    target.appendChild(swatchLegend(data.series, PYRAMID));
+    var grid = pyramidGrid(target, "one");
+    data.categories.forEach(function (c, k) {
+      var line = el("div", null, "pyr"), sides = [0, 1].map(function (s) {
+        var v = data.values[k][s], side = el("div", null, s ? "pyr-side" : "pyr-side left"), bar = el("i");
+        bar.style.width = (100 * Math.abs(v || 0) / max) + "%";
+        bar.style.background = PYRAMID[s];
+        bar.title = data.series[s] + " : " + fmt(v);
+        side.appendChild(bar);
+        return { track: side, value: el("small", fmt(v), s ? "right" : "left") };
+      });
+      line.append(sides[0].value, sides[0].track, el("span", c, "pyr-label"), sides[1].track, sides[1].value);
+      grid.appendChild(line);
     });
   }
 
   function chartTitle(o) {
     if (o.title) return o.title;
+    return autoTitle(o) + (o.period ? " (" + o.period + ")" : "");
+  }
+  function autoTitle(o) {
     var kind = o.kind || "bar";
     function L(name) { return name ? labelOf(o.dataset, name) : name; }
     if (kind === "bar") return (indicators[o.indicator] || {}).label + " par " + L(o.category);
@@ -1283,7 +1475,10 @@
     var angle = -Math.PI / 2;
     items.forEach(function (d, k) {
       var share = d.value / total, end = angle + share * 2 * Math.PI, color = PALETTE[k % PALETTE.length];
-      var text = d.label + " : " + fmt(d.value) + " (" + number.format(Math.round(share * 1000) / 10) + " %)";
+      // des valeurs qui sont déjà des parts (total 100) ne sont pas répétées : pas de « 20,3 (20,3 %) »
+      var part = Math.round(share * 1000) / 10, same = Math.abs(total - 100) < 1 && Math.abs(d.value - part) < 0.5;
+      var text = d.label + " : " + fmt(d.value) +
+        (same ? "" : " (" + number.format(part) + (data.unit === "%" ? " % du disque)" : " %)"));
       var shape = share >= 0.9999 ? svgEl("circle", { r: 1, fill: color }) : svgEl("path", {
         fill: color, stroke: "#fff", "stroke-width": 0.01,
         d: "M0 0L" + Math.cos(angle) + " " + Math.sin(angle) + "A1 1 0 " + (share > 0.5 ? 1 : 0) + " 1 " +
@@ -1301,6 +1496,40 @@
     });
     box.append(svg, legend);
     target.appendChild(box);
+  }
+  // Valeurs écrites sur la courbe : la dernière, la première et les extrêmes d'abord, puis les autres tant
+  // qu'elles ne se chevauchent pas (au-dessus du point, sinon au-dessous).
+  function lineValues(svg, data, fmt, x, y, W, floor) {
+    var wanted = [], placed = [];
+    data.series.forEach(function (name, s) {
+      var values = data.values.map(function (row) { return row[s]; });
+      var present = values.filter(valid);
+      if (!present.length) return;
+      var high = Math.max.apply(null, present), low = Math.min.apply(null, present);
+      var first = values.indexOf(present[0]), last = values.lastIndexOf(present[present.length - 1]);
+      values.forEach(function (v, k) {
+        if (!valid(v)) return;
+        var rank = k === last ? 0 : k === first ? 1 : v === high || v === low ? 2 : 3;
+        wanted.push({ rank: rank, order: wanted.length, x: x(k), y: y(v), text: fmt(v),
+                      color: data.series.length > 1 ? PALETTE[s % PALETTE.length] : "#1f2733" });
+      });
+    });
+    wanted.sort(function (a, b) { return a.rank - b.rank || a.order - b.order; });
+    wanted.forEach(function (w) {
+      var width = w.text.length * FONT * 0.56, left = Math.max(0, Math.min(W - width, w.x - width / 2));
+      [w.y - 7, w.y + FONT + 6].some(function (base) {
+        var box = [left - 2, base - FONT, left + width + 2, base + 2];
+        if (box[1] < 0 || box[3] > floor || placed.some(function (p) {
+          return box[0] < p[2] && p[0] < box[2] && box[1] < p[3] && p[1] < box[3];
+        })) return false;
+        placed.push(box);
+        var node = svgEl("text", { x: left.toFixed(1), y: base.toFixed(1), "font-size": FONT, fill: w.color,
+                                   "class": "value" });
+        node.textContent = w.text;
+        svg.appendChild(node);
+        return true;
+      });
+    });
   }
   function drawLine(target, data, fmt) {
     var space = room(target, data.series.length > 1 ? 22 : 0), W = space.W, H = space.H;
@@ -1330,14 +1559,9 @@
     var step = Math.max(1, Math.ceil(n / 8));
     data.categories.forEach(function (c, k) {
       if (k !== n - 1 && (k % step || n - 1 - k < step)) return;
-      var label = svgEl("text", { x: x(k), y: H - 6, "text-anchor": k === 0 ? "start" : k === n - 1 ? "end" : "middle",
-                                  "font-size": 11, fill: "#555" });
-      label.textContent = c;
-      svg.appendChild(label);
+      svgText(svg, x(k), H - 6, c, k === 0 ? "start" : k === n - 1 ? "end" : "middle");
     });
-    var top = svgEl("text", { x: L, y: 12, "font-size": 11, fill: "#555" });
-    top.textContent = "max. " + fmt(hi);
-    svg.appendChild(top);
+    lineValues(svg, data, fmt, x, y, W, H - B);
     target.appendChild(svg);
   }
 
@@ -1366,8 +1590,9 @@
     });
     gridLine(svg, L, H - B, W - R, H - B, "#999");
     gridLine(svg, L, T, L, H - B, "#999");
-    svgText(svg, (L + W - R) / 2, H - 3, o.x, "middle");
-    svgText(svg, 4, FONT, o.y, "start");
+    var nameX = labelOf(o.dataset, o.x), nameY = labelOf(o.dataset, o.y);
+    svgText(svg, (L + W - R) / 2, H - 3, nameX, "middle");
+    svgText(svg, 4, FONT, nameY, "start");
     if (context.values.length !== data.values.length) {      // les entités écartées restent en repère
       context.values.forEach(function (p) {
         svg.appendChild(svgEl("circle", { cx: x(p[0]).toFixed(1), cy: y(p[1]).toFixed(1), r: 3, fill: "#c3c8d0" }));
@@ -1377,7 +1602,7 @@
     data.values.forEach(function (p, k) {
       svg.appendChild(tip(svgEl("circle", { cx: x(p[0]).toFixed(1), cy: y(p[1]).toFixed(1), r: alone ? 6 : 3,
                                             fill: alone ? "#d7191c" : PALETTE[0], "fill-opacity": alone ? 1 : 0.6 }),
-                          data.categories[k] + " — " + o.x + " : " + short(p[0]) + ", " + o.y + " : " + short(p[1])));
+                          data.categories[k] + " — " + nameX + " : " + short(p[0]) + ", " + nameY + " : " + short(p[1])));
       if (alone) svgText(svg, x(p[0]) + 9, y(p[1]) - 6, data.categories[k] + " (" + short(p[0]) + " ; " + short(p[1]) + ")");
     });
     target.appendChild(svg);
@@ -1395,7 +1620,7 @@
     if (kind === "box") { drawBoxes(target, data, o); return; }
     if (kind === "ternary") { drawTernary(target, data, o, context); return; }
     if (kind === "sankey") { drawSankey(target, data); return; }
-    if (kind === "matrix") { drawMatrix(target, data); return; }
+    if (kind === "matrix") { drawMatrix(target, data, o); return; }
     if (kind === "lorenz") { drawLorenz(target, data); return; }
     if (kind === "rank") { drawRank(target, data, o); return; }
     if (kind === "time") { drawLine(target, data, fmt); return; }
@@ -1409,22 +1634,7 @@
     });
     max = max || 1;
     if (kind === "pyramid" && data.series.length === 4) { drawPyramids(target, data, fmt, max); return; }
-    if (kind === "pyramid") {
-      target.appendChild(swatchLegend(data.series, PYRAMID));
-      data.categories.forEach(function (c, k) {
-        var line = el("div", null, "pyr"), left = el("div", null, "pyr-side left"), right = el("div", null, "pyr-side");
-        [left, right].forEach(function (side, s) {
-          var v = data.values[k][s], bar = el("i");
-          bar.style.width = (85 * Math.abs(v || 0) / max) + "%";
-          bar.style.background = PYRAMID[s];
-          bar.title = data.series[s] + " : " + fmt(v);
-          side.append(bar, el("small", fmt(v)));
-        });
-        line.append(left, el("span", c, "pyr-label"), right);
-        target.appendChild(line);
-      });
-      return;
-    }
+    if (kind === "pyramid") { drawPyramid(target, data, fmt, max); return; }
     var many = data.series.length > 1;
     var spread = { low: 0, high: 0, span: max, zero: 0 };     // étendue des barres groupées (valeurs négatives comprises)
     data.values.forEach(function (row) {
@@ -1476,7 +1686,11 @@
         track.appendChild(seg);
       });
       var total = row.reduce(function (a, v) { return a + (valid(v) ? v : 0); }, 0);
-      line.append(el("span", c), track, el("small", many ? (o.percent ? "" : fmt(total)) : fmt(row[0])));
+      var label = el("span", c);
+      label.title = c;
+      label.style.setProperty("--label",           // colonne à la taille du libellé le plus long
+        Math.max.apply(null, data.categories.map(function (t) { return String(t).length; })) + 2 + "ch");
+      line.append(label, track, el("small", many ? (o.percent ? "" : fmt(total)) : fmt(row[0])));
       target.appendChild(line);
     });
     if (data.categories.length > limit) {
@@ -1646,6 +1860,47 @@
     return found ? chartSvg(found).text : null;
   };
 
+  // ---- tableaux : recherche et pages (MAX_TABLE_ROWS lignes affichées à la fois) ----
+  function plainText(value) {
+    return String(value).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+  // cells(ligne) -> textes affichés ; draw() est rappelé quand la recherche ou la page changent
+  function tablePager(wrap, draw) {
+    var bar = el("div", null, "table-tools"), search = el("input"), previous = el("button", "‹ Précédent");
+    var next = el("button", "Suivant ›"), where = el("span", null, "table-page");
+    var state = { page: 0, rows: [] };
+    search.type = "search";
+    search.placeholder = "Rechercher dans le tableau";
+    search.setAttribute("aria-label", search.placeholder);
+    previous.type = next.type = "button";
+    bar.append(search, previous, where, next);
+    wrap.parentNode.insertBefore(bar, wrap);
+    search.addEventListener("input", function () { state.page = 0; draw(); });
+    previous.addEventListener("click", function () { state.page -= 1; draw(); });
+    next.addEventListener("click", function () { state.page += 1; draw(); });
+    state.shown = function (rows, cells) {          // lignes retenues par la recherche, et page affichée
+      var needle = plainText(search.value.trim());
+      state.rows = !needle ? rows : rows.filter(function (r) {
+        return cells(r).some(function (text) { return plainText(text).indexOf(needle) >= 0; });
+      });
+      var pages = Math.max(1, Math.ceil(state.rows.length / MAX_TABLE_ROWS));
+      state.page = Math.max(0, Math.min(state.page, pages - 1));
+      var first = state.page * MAX_TABLE_ROWS;
+      var slice = state.rows.slice(first, first + MAX_TABLE_ROWS);
+      bar.hidden = rows.length <= 10;
+      previous.hidden = next.hidden = where.hidden = pages === 1;
+      previous.disabled = state.page === 0;
+      next.disabled = state.page === pages - 1;
+      where.textContent = "Page " + (state.page + 1) + " sur " + number.format(pages);
+      state.title = pages === 1 ? number.format(state.rows.length) + " lignes sur " + number.format(rows.length) :
+        "lignes " + number.format(first + 1) + " à " + number.format(first + slice.length) + " sur " +
+        number.format(state.rows.length);
+      return slice;
+    };
+    return state;
+  }
+  var mainPager = null;
+
   // ---- tableaux ajoutés dans un onglet : couche principale ou table complémentaire ----
   var tableTiles = [];
   function buildTables() {
@@ -1664,7 +1919,8 @@
       body.appendChild(table);
       tile.append(head, body, el("div", "Source : " + sourceName(c.options.dataset), "tile-src chart-src"));
       document.querySelector("main").appendChild(tile);
-      var state = { component: c, tile: tile, title: title, table: table, rows: [] };
+      var state = { component: c, tile: tile, title: title, table: table, rows: [], all: [] };
+      state.pager = tablePager(body, function () { drawTable(state); });
       csv.addEventListener("click", function () {
         var fields = c.options.fields || [], cols = columnsOf(c.options.dataset);
         downloadCsv("tableau-" + (n + 1), fields.map(function (f) { return labelOf(c.options.dataset, f); }), state.rows.map(function (r) {
@@ -1674,50 +1930,61 @@
       tableTiles.push(state);
     });
   }
+  function drawTable(state) {
+    var c = state.component, ds = c.options.dataset, fields = c.options.fields || [], cols = columnsOf(ds);
+    var cells = function (r) { return fields.map(function (f) { return format(cols[f] ? cols[f][r] : null); }); };
+    var slice = state.pager.shown(state.all, cells);
+    state.rows = state.pager.rows;
+    state.title.textContent = (c.options.title || "Tableau") + " (" + state.pager.title + ")";
+    state.table.textContent = "";
+    var headRow = el("tr");
+    fields.forEach(function (f) { headRow.appendChild(el("th", headerOf(ds, f))); });
+    state.table.appendChild(headRow);
+    slice.forEach(function (r) {
+      var tr = el("tr");
+      cells(r).forEach(function (text) { tr.appendChild(el("td", text)); });
+      state.table.appendChild(tr);
+    });
+  }
   function refreshTables(rows) {
     tableTiles.forEach(function (state) {
-      var c = state.component, ds = c.options.dataset;
+      var c = state.component;
       state.tile.hidden = !onPage(c.id);
       if (state.tile.hidden) return;
-      var fields = c.options.fields || [], cols = columnsOf(ds);
-      var shown = rowsFor(ds, rowsOf(c.id, rows), c.id);
-      state.rows = shown;
-      state.title.textContent = (c.options.title || "Tableau") + " (" + Math.min(shown.length, MAX_TABLE_ROWS) +
-        " lignes sur " + number.format(shown.length) + ")";
-      state.table.textContent = "";
-      var headRow = el("tr");
-      fields.forEach(function (f) { headRow.appendChild(el("th", labelOf(ds, f))); });
-      state.table.appendChild(headRow);
-      shown.slice(0, MAX_TABLE_ROWS).forEach(function (r) {
-        var tr = el("tr");
-        fields.forEach(function (f) { tr.appendChild(el("td", format(cols[f] ? cols[f][r] : null))); });
-        state.table.appendChild(tr);
-      });
+      state.all = rowsFor(c.options.dataset, rowsOf(c.id, rows), c.id);
+      drawTable(state);
     });
   }
 
+  var mainRows = [];
+  function drawMainTable() {
+    var component = (byType.table || []).filter(function (c) { return c.id === "table"; })[0];
+    var fields = component.options.fields || [];
+    var cells = function (i) { return fields.map(function (f) { return format(A[f][i]); }); };
+    if (!mainPager) mainPager = tablePager(document.getElementById("table-head").parentNode.parentNode, drawMainTable);
+    var slice = mainPager.shown(mainRows, cells);
+    tableRows = mainPager.rows;
+    document.getElementById("table-title").textContent = "Tableau (" + mainPager.title + ")";
+    var head = document.getElementById("table-head");
+    head.textContent = "";
+    var headRow = el("tr");
+    fields.forEach(function (f) { headRow.appendChild(el("th", headerOf(null, f))); });
+    head.appendChild(headRow);
+    var body = document.getElementById("table-body");
+    body.textContent = "";
+    slice.forEach(function (i) {
+      var tr = el("tr");
+      cells(i).forEach(function (text) { tr.appendChild(el("td", text)); });
+      body.appendChild(tr);
+    });
+  }
   function refreshTable(rows) {
     refreshTables(rows);
     var component = (byType.table || []).filter(function (c) { return c.id === "table"; })[0];
     show("table-box", !!component && onPage(component.id));
     if (!component) return;
-    var fields = component.options.fields || [];
-    rows = rowsOf(component.id, rows);
-    tableRows = rows;
-    document.getElementById("table-title").textContent =
-      "Tableau (" + Math.min(rows.length, MAX_TABLE_ROWS) + " lignes sur " + number.format(rows.length) + ")";
-    var head = document.getElementById("table-head");
-    head.textContent = "";
-    var headRow = el("tr");
-    fields.forEach(function (f) { headRow.appendChild(el("th", labelOf(null, f))); });
-    head.appendChild(headRow);
-    var body = document.getElementById("table-body");
-    body.textContent = "";
-    rows.slice(0, MAX_TABLE_ROWS).forEach(function (i) {
-      var tr = el("tr");
-      fields.forEach(function (f) { tr.appendChild(el("td", format(A[f][i]))); });
-      body.appendChild(tr);
-    });
+    mainRows = rowsOf(component.id, rows);
+    drawMainTable();
   }
 
   function refresh() {
@@ -1726,10 +1993,49 @@
     placeTiles();                       // les graphiques se dessinent dans leur cadre d'origine
     refreshChart(rows);
     refreshTable(rows);
-    fitTiles(rows.length < N);
+    fitTiles();
+    refreshLegends();
     var status = number.format(rows.length) + " / " + number.format(N) + " entités";
     document.getElementById("status").textContent =
       selected >= 0 && current && current.id === selectedPage ? "1 entité sélectionnée sur " + number.format(N) : status;
+  }
+
+  // effectifs de la légende : ce que la carte montre (territoire et filtres), pas toute la couche
+  function recount(block, rows) {
+    var out = Object.assign({}, block), t = block.template;
+    function at(values) { return rows.map(function (i) { return values[i]; }); }
+    if (t === "categorical") { out.values = at(block.values); return out; }
+    if (t === "bivariate") {
+      out.missing = at(block.values).filter(function (v) { return v === null || v === undefined; }).length;
+      return out;
+    }
+    var n = t === "qgis" ? block.categories.length : (block.ranges || []).length;
+    if (!block.counts || !n) return out;
+    var counts = [], k;
+    for (k = 0; k <= n; k++) counts.push(0);
+    at(t === "colored_symbols" ? block.colorValues : block.values).forEach(function (v) {
+      var found = n;
+      if (v !== null && v !== undefined) {
+        if (t === "qgis") found = v;
+        else for (var j = n - 1; j >= 0; j--) if (v >= block.ranges[j][0] && v <= block.ranges[j][1]) found = j;
+      }
+      counts[found]++;
+    });
+    out.counts = counts;
+    return out;
+  }
+  function refreshLegends() {
+    views.forEach(function (view) {
+      if (!view.block || !view.legendBox) return;
+      var rows = view.unitBlock ? view.shownUnits : [];
+      if (!view.unitBlock) for (var i = 0; i < N; i++) if (view.visible[i]) rows.push(i);
+      fillLegend(view.legendBox, recount(view.unitBlock || view.block, rows));
+    });
+  }
+  // classe sans entité et de largeur nulle à l'affichage (« -10 – -10 (0) ») : elle n'apprend rien
+  function hollow(block, k) {
+    var r = block.ranges[k];
+    return !block.counts[k] && legendNumber(r[0]) === legendNumber(r[1]);
   }
 
   function rangeText(ranges, k) {
@@ -1738,7 +2044,8 @@
   }
   function buildLegend() {
     if (!M) { show("legend-box", false); return; }
-    fillLegend(document.getElementById("legend"), M);
+    mainView.legendBox = document.getElementById("legend");
+    fillLegend(mainView.legendBox, M);
   }
   function roundValue(v) {               // 1, 2, 2,5 ou 5 fois une puissance de dix, au plus près
     var p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -1787,6 +2094,7 @@
       circleLegend(box, M.maxValue, M.maxRadius, M.exponent || 0.5, "#8a9099");
       box.appendChild(el("div", "Couleur : " + M.colorLabel));
       M.ranges.forEach(function (r, k) {
+        if (hollow(M, k)) return;
         key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
       });
       if (M.counts[M.ranges.length]) key(M.noData, "Sans donnée (" + number.format(M.counts[M.ranges.length]) + ")");
@@ -1823,6 +2131,7 @@
     } else if (M.template === "choropleth" || M.template === "dorling" || M.template === "cartogram") {
       if (M.note) box.appendChild(el("div", M.note));
       M.ranges.forEach(function (r, k) {
+        if (hollow(M, k)) return;
         key(M.colors[k], legendNumber(r[0]) + " – " + legendNumber(r[1]) + " (" + number.format(M.counts[k]) + ")");
       });
       if (M.counts[M.ranges.length]) key(M.noData, "Sans donnée (" + number.format(M.counts[M.ranges.length]) + ")");
@@ -1834,6 +2143,7 @@
       }).length;
       if (unmatched) key(M.noData, "Sans donnée (" + number.format(unmatched) + ")");
     } else {
+      if (M.note) box.appendChild(el("div", M.note));
       box.appendChild(el("div", (M.exponent > 0.5 ? "Tailles compensées (Flannery)" : "Surface proportionnelle à la valeur") +
                          " (maximum : " + legendNumber(M.maxValue) + ")"));
       circleLegend(box, M.maxValue, M.maxRadius, M.exponent || 0.5, M.colors[0]);
@@ -1843,20 +2153,22 @@
   // ---- interactions ----
   function buildSourcesBox() {
     var list = document.getElementById("sources-list");
-    D.sources.forEach(function (s) {
-      list.appendChild(el("h3", s.name));
-      if ((s.notes || []).length) {
-        var ul = el("ul");
-        s.notes.forEach(function (n) { ul.appendChild(el("li", n)); });
-        list.appendChild(ul);
-      }
-      if ((s.citations || []).length) {
-        list.appendChild(el("div", "Sources citées dans les données :"));
-        var cul = el("ul");
-        s.citations.forEach(function (c) { cul.appendChild(el("li", c)); });
-        list.appendChild(cul);
-      }
-    });
+    var refs = D.references || [], cited = {};
+    if (refs.length) {
+      var ul = el("ul", null, "references");
+      refs.forEach(function (r) {
+        var li = el("li", r.text);
+        li.appendChild(el("small", (r.layers.length > 1 ? "Couches : " : "Couche : ") + r.layers.join(" ; "), "ref-layers"));
+        r.layers.forEach(function (name) { cited[name] = true; });
+        ul.appendChild(li);
+      });
+      list.appendChild(ul);
+    }
+    var others = D.sources.map(function (s) { return s.name; })
+      .filter(function (name, k, all) { return !cited[name] && all.indexOf(name) === k; });
+    if (others.length) {
+      list.appendChild(el("div", "Couches sans source renseignée : " + others.join(" ; "), "ref-none"));
+    }
     if (list.getAttribute("data-export")) list.appendChild(el("small", list.getAttribute("data-export"), "export-line"));
   }
 
@@ -1901,8 +2213,9 @@
       if (!view.fitted) { fitView(view); view.fitted = true; }
     });
     if (placed.length) followView(placed[0]);
+    if (levels) levels.offer(current.components.some(territorial));
     refresh();
-    try { history.replaceState(null, "", "#" + current.id); } catch (e) { /* file:// restreint */ }
+    try { history.replaceState(null, "", "#" + current.id + (levels ? levels.suffix() : "")); } catch (e) { /* file:// restreint */ }
   }
 
   function select(i) {
@@ -1914,6 +2227,7 @@
       if (i >= 0 && view.layers[i]) {
         restyle(view, i);
         if (!overlay(view.block)) view.layers[i].bringToFront();   // le fond passerait sur les symboles
+        (view.overlays || []).forEach(function (entry) { entry.layer.bringToFront(); });
       }
     });
     refresh();
@@ -1943,6 +2257,7 @@
     return pageOfComponent[cid] === f.page;
   }
   function passesFor(cid, i) {
+    if (levels && !levels.inside(i)) return false;
     for (var k = 0; k < filters.length; k++) {
       var f = filters[k];
       if (!appliesTo(f, cid)) continue;
@@ -1976,6 +2291,7 @@
   }
   // effectifs d'un filtre : selon les autres filtres de même portée (en-tête, ou même onglet)
   function passesExcept(skip, i) {
+    if (levels && !(skip && skip.dataset) && !levels.inside(i)) return false;
     for (var k = 0; k < filters.length; k++) {
       var f = filters[k];
       if (f === skip || (f.dataset || null) !== ((skip && skip.dataset) || null)) continue;
@@ -2018,7 +2334,13 @@
       var counts = {};
       var n = f.dataset ? T[f.dataset].count : N;
       for (var i = 0; i < n; i++) if (passesExcept(f, i)) { var k = keyOf(f.column[i]); counts[k] = (counts[k] || 0) + 1; }
-      f.items.forEach(function (item) { item.count.textContent = number.format(counts[item.key] || 0); });
+      f.items.forEach(function (item) {
+        item.count.textContent = number.format(counts[item.key] || 0);
+        // filtres en cascade : seules les valeurs présentes dans le territoire sont proposées
+        item.outside = !!levels && levels.active() && !counts[item.key];
+        if (levels) item.box.parentNode.classList.toggle("out-of-territory", item.outside);
+      });
+      f.show();
       var n = chosenCount(f);
       f.summary.textContent = f.label + (n ? " (" + n + ")" : "");
     });
@@ -2102,10 +2424,7 @@
         var search = document.createElement("input");
         search.type = "search"; search.placeholder = "Rechercher…";
         search.setAttribute("aria-label", "Rechercher : " + f.label);
-        search.addEventListener("input", function () {
-          var wanted = fold(search.value);
-          f.items.forEach(function (item) { item.box.parentNode.hidden = fold(item.key).indexOf(wanted) < 0; });
-        });
+        search.addEventListener("input", function () { f.typed = fold(search.value); f.show(); });
         panel.appendChild(search);
       }
       keys.forEach(function (key) {
@@ -2121,11 +2440,28 @@
         f.items.push({ key: key, box: box, count: count });
         panel.appendChild(label);
       });
+      var more = el("small", null, "filter-more");
+      panel.appendChild(more);
+      f.typed = "";
+      f.show = function () {                  // recherche, territoire, puis MAX_CHOICES au plus
+        var shown = 0, left = 0;
+        f.items.forEach(function (item) {
+          var on = !item.outside && (!f.typed || fold(item.key).indexOf(f.typed) >= 0);
+          if (on && shown >= MAX_CHOICES && !f.chosen[item.key]) { on = false; left++; } else if (on) shown++;
+          item.box.parentNode.hidden = !on;
+        });
+        more.hidden = !left;
+        more.textContent = number.format(shown) + " valeurs sur " + number.format(shown + left) +
+          " : cherchez" + (levels ? " ou choisissez un territoire" : "") + ".";
+      };
+      f.show();
       f.reset = function () {
         f.chosen = {};
-        f.items.forEach(function (item) { item.box.checked = false; item.box.parentNode.hidden = false; });
+        f.items.forEach(function (item) { item.box.checked = false; });
         var typed = panel.querySelector("input[type=search]");
         if (typed) typed.value = "";
+        f.typed = "";
+        f.show();
       };
     }
     (holder || filterBar).appendChild(f.box);
@@ -2234,9 +2570,8 @@
       }).join("L") + "Z");
       return out;
     }
-    Object.keys(view.layers).forEach(function (k) {
-      var layer = view.layers[k], o = layer.options;
-      if (!view.visible[k] || o.fillOpacity === 0 && o.stroke === false) return;
+    function draw(layer) {
+      var o = layer.options;
       if (layer.getRadius) {
         var p = map.latLngToContainerPoint(layer.getLatLng());
         parts.push('<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + layer.getRadius() + '"' +
@@ -2244,7 +2579,13 @@
       } else {
         parts.push('<path fill-rule="evenodd" d="' + rings(layer.getLatLngs(), []).join("") + '"' + attrs(o) + "/>");
       }
+    }
+    Object.keys(view.layers).forEach(function (k) {
+      var layer = view.layers[k], o = layer.options;
+      if (view.visible[k] && !(o.fillOpacity === 0 && o.stroke === false)) draw(layer);
     });
+    if (view.units) view.units.eachLayer(draw);             // unités d'un niveau géographique
+    var overlaid = (view.overlays || []).filter(function (entry) { return map.hasLayer(entry.layer); });
     Object.keys(view.symbols).forEach(function (k) {
       var symbol = view.symbols[k];
       if (!symbol || !view.visible[k]) return;
@@ -2263,6 +2604,7 @@
         parts.push(new XMLSerializer().serializeToString(shape));
       }
     });
+    overlaid.forEach(function (entry) { entry.layer.eachLayer(draw); });   // par-dessus tout le reste
     var B = view.block, y = 44, legend = [];
     function write(x, text) {                     // lignes d'environ 38 caractères
       var line = "";
@@ -2308,6 +2650,12 @@
                   (size.x + 16) + '" y="' + (y + 82) + '">' + xml(B.xLabel) + " →</text>");
       y += 90;
     }
+    overlaid.forEach(function (entry) {
+      legend.push('<rect x="' + (size.x + 16) + '" y="' + (y - 11) + '" width="14" height="14" rx="7" fill="' +
+                  xml(entry.overlay.color) + '"/>');
+      write(size.x + 36, entry.overlay.label);
+      y += 2;
+    });
     var width = size.x + (legend.length ? 260 : 0), height = Math.max(size.y + 34, y);
     return '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="' + SVG_NS + '" width="' + width +
       '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '" font-family="sans-serif" font-size="12">' +
@@ -2336,6 +2684,35 @@
       if (view.tile === tile) setTimeout(function () { view.map.invalidateSize(); }, 0);
     });
   }
+  // Légende repliable ; repliée d'emblée quand elle couvrirait plus du tiers de la carte.
+  function makeCollapsible(map, node) {
+    var button = el("button", null, "legend-toggle");
+    button.type = "button";
+    node.insertBefore(button, node.firstChild);
+    function set(collapsed) {
+      node.classList.toggle("collapsed", collapsed);
+      button.textContent = collapsed ? "Légende ▸" : "Légende ▾";
+      button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    }
+    var chosen = false;
+    function refit() { views.forEach(function (view) { if (view.map === map && !view.tile.hidden) fitView(view); }); }
+    button.addEventListener("click", function () {
+      chosen = true;
+      set(!node.classList.contains("collapsed"));
+      refit();
+    });
+    set(false);
+    function fit() {
+      if (chosen) return;
+      var size = map.getSize();
+      if (!size.x || !size.y || !node.offsetWidth) return;
+      set(false);
+      set(node.offsetWidth * node.offsetHeight > size.x * size.y / 3 || node.offsetHeight > 0.75 * size.y);
+      refit();
+    }
+    map.on("resize", fit);
+    map.whenReady(function () { setTimeout(fit, 0); });
+  }
   function addLegendControl(map, node) {
     var control = L.control({ position: "bottomleft" });
     control.onAdd = function () {
@@ -2344,6 +2721,7 @@
       return node;
     };
     control.addTo(map);
+    makeCollapsible(map, node);
   }
   buildExtraMaps();
   buildCharts();
@@ -2373,10 +2751,22 @@
     line.textContent = sourceLine;
   });
   if (M) document.getElementById("map-title").textContent = M.label || "Carte";
+  if (M) addOverlays(mainView, document.getElementById("legend-box"));
   addLegendControl(mainView.map, document.getElementById("legend-box"));
 
   document.title = D.title;
   document.getElementById("title").textContent = D.title;
+  if (D.header) {                                   // logo et marque, à côté du titre
+    var brand = el("div", null, "brand"), banner = document.querySelector(".banner");
+    if (D.header.src) {
+      var logo = el("img", null, "brand-logo");
+      logo.src = D.header.src;
+      logo.alt = D.header.alt || D.header.brand || "";
+      brand.appendChild(logo);
+    }
+    if (D.header.brand) brand.appendChild(el("span", D.header.brand, "brand-name"));
+    banner.insertBefore(brand, banner.firstChild);
+  }
   var exported = [];                                 // date et version : en pied de la page Sources
   if (D.environment && D.environment.generatedAt) exported.push("export du " + D.environment.generatedAt);
   if (D.environment && D.environment.qgis) exported.push("QGIS " + D.environment.qgis);
@@ -2384,10 +2774,41 @@
   buildSourcesBox();
   buildLegend();
   buildTabs();
-  var wanted = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1));
+  var wanted = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1).split("/")[0]);
+  var address = location.hash;
   showPage(wanted >= 0 ? wanted : 0);
+  if (levels) {
+    try { history.replaceState(null, "", address || location.hash); } catch (e) { /* file:// restreint */ }
+    var front = function (view) {
+      (view.overlays || []).forEach(function (entry) { if (view.map.hasLayer(entry.layer)) entry.layer.bringToFront(); });
+    };
+    levels.init({
+      views: views, format: format,
+      page: function () { return current.id; },
+      front: front,
+      fit: function (view) {                    // une carte d'un autre onglet sera cadrée à son affichage
+        view.fitted = !view.tile.hidden;
+        if (!view.fitted) return;
+        view.map.invalidateSize();
+        fitView(view);
+      },
+      restyle: function () {
+        views.forEach(function (view) {
+          for (var i = 0; i < N; i++) if (view.layers[i]) restyle(view, i);
+          front(view);
+        });
+      },
+      filtersChanged: applyFilters,
+      status: function (text) { document.getElementById("status").textContent = text; }
+    });
+  }
+  var resizing = null;                                     // graphiques redessinés à la nouvelle largeur
+  window.addEventListener("resize", function () {
+    clearTimeout(resizing);
+    resizing = setTimeout(refresh, 200);
+  });
   window.addEventListener("hashchange", function () {      // précédent / suivant du navigateur
-    var k = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1));
+    var k = pages.map(function (p) { return p.id; }).indexOf(location.hash.slice(1).split("/")[0]);
     if (k >= 0 && k !== pageIndex) showPage(k);
   });
 
@@ -2416,6 +2837,7 @@
         return { id: v.cid, shown: !v.tile.hidden, layers: v.layers.filter(Boolean).length,
                  visible: v.visible.filter(Boolean).length,
                  symbols: v.symbols.filter(function (s) { return s && v.map.hasLayer(s); }).length,
+                 units: v.units ? v.units.getLayers().length : 0,      // niveau géographique affiché
                  zoom: v.fitted ? v.map.getZoom() : null };
       });
     },

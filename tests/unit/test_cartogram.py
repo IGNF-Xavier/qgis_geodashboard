@@ -3,6 +3,7 @@ import math
 import pytest
 
 from qgis_geodashboard_builder.core import cartogram
+from qgis_geodashboard_builder.core.seq import zip_strict
 
 
 def square(i, j, side=1000.0):
@@ -21,7 +22,7 @@ def area(entity):
 def test_contiguous_areas_follow_values_and_neighbours_stay_joined():
     out, error = cartogram.contiguous(GRID, VALUES)
     assert error < 1.1
-    density = [area(e) / v for e, v in zip(out, VALUES, strict=True)]
+    density = [area(e) / v for e, v in zip_strict(out, VALUES)]
     assert max(density) / min(density) < 1.5
     # un sommet commun à deux voisins reste commun
     first, second = ({(round(x, 3), round(y, 3)) for x, y in out[k][0][0]} for k in (0, 1))
@@ -37,7 +38,7 @@ def test_dorling_circles_are_proportional_and_do_not_overlap():
         ring = entity[0][0][:-1]
         x, y = (sum(p[k] for p in ring) / len(ring) for k in (0, 1))
         circles.append((x, y, math.dist((x, y), ring[0])))
-    ratios = [r * r / v for (_, _, r), v in zip(circles, values, strict=False)]
+    ratios = [r * r / v for (_, _, r), v in zip(circles, values)]
     assert max(ratios) == pytest.approx(min(ratios))
     for k, a in enumerate(circles):
         for b in circles[k + 1:]:

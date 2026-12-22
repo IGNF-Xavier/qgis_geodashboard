@@ -217,17 +217,25 @@ def summary(gaps: list[Gap]) -> str:
 
 # ---- images d'un modèle : chemins relatifs au fichier du modèle, pour changer de poste
 
-def relative_images(components: list, folder: str) -> None:
+def relative_images(components: list, folder: str, metadata: dict | None = None) -> None:
     """À l'enregistrement : chemin de chaque image relatif au dossier du modèle quand c'est possible
     (même lecteur), pour que le modèle et ses images puissent être copiés ensemble ailleurs."""
     import os
+
+    def relative(file: str) -> str:
+        if not os.path.isabs(file):
+            return file
+        try:
+            return os.path.relpath(file, folder).replace("\\", "/")
+        except ValueError:                              # autre lecteur : chemin absolu gardé
+            return file
+
     for component in components:
-        file = component.options.get("file") if component.type == "image" else None
-        if file and os.path.isabs(file):
-            try:
-                component.options["file"] = os.path.relpath(file, folder).replace("\\", "/")
-            except ValueError:                          # autre lecteur : chemin absolu gardé
-                pass
+        if component.type == "image" and component.options.get("file"):
+            component.options["file"] = relative(component.options["file"])
+    header = metadata.get("header") if metadata else None
+    if header and header.get("logo"):
+        metadata["header"] = dict(header, logo=relative(header["logo"]))
 
 
 def locate_images(decor: list[dict], folder: str, exists) -> tuple[list[dict], list[Gap]]:
@@ -249,3 +257,15 @@ def locate_images(decor: list[dict], folder: str, exists) -> tuple[list[dict], l
                                 "modèle ou choisissez-la dans la section Mise en page", True))
         found.append(item)
     return found, gaps
+
+
+def locate_logo(header: dict, folder: str, exists) -> tuple[dict, list[Gap]]:
+    """Comme `locate_images`, pour le logo de l'en-tête ; introuvable, il est retiré et signalé."""
+    if not header.get("logo"):
+        return header, []
+    item = {"type": "image", "options": {"file": header["logo"]}}
+    found, gaps = locate_images([item], folder, exists)
+    if gaps:
+        return {k: v for k, v in header.items() if k != "logo"}, [
+            Gap("Logo de l'en-tête", "introuvable : choisissez-le à nouveau", True)]
+    return dict(header, logo=found[0]["options"]["file"]), []

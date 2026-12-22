@@ -9,6 +9,7 @@ from ..core import palettes
 from ..core.classification import ClassificationResult, assign_class, class_counts
 from ..core.indicators import row_values
 from ..core.model import Dashboard, Indicator
+from ..core.seq import zip_strict
 from ..core.thematic import (
     BAR_HEIGHT,
     BIVARIATE_COLORS,
@@ -87,7 +88,7 @@ def thematic_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
                                 else "au moins un champ est nécessaire")
         series = [measure(columns, n, None) for n in names]
         parts, totals = [], []
-        for row in zip(*series, strict=True):
+        for row in zip_strict(*series):
             values = [v if v is not None and v > 0 else 0.0 for v in row]
             parts.append(values if any(values) else None)
             totals.append(math.fsum(values))
@@ -140,7 +141,7 @@ def thematic_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
     if other is None:
         raise ThematicError(f"aucune valeur à classer pour {second_label}")
     members = []
-    for a, b in zip(values, second, strict=True):
+    for a, b in zip_strict(values, second):
         x, y = assign_class(first.ranges, a), assign_class(other.ranges, b)
         members.append(None if x is None or y is None else 3 * min(y, 2) + min(x, 2))
     block.update(label=f"{name} × {second_label}", values=members, colors=list(BIVARIATE_COLORS),

@@ -11,6 +11,7 @@ par les règles cartographiques.
 from __future__ import annotations
 
 from .model import PALETTES
+from .seq import zip_strict
 
 NO_DATA = "#BDBDBD"
 
@@ -37,7 +38,7 @@ def _interpolate(stops: list[str], count: int) -> list[str]:
         share = position - low
         a, b = _rgb(stops[low]), _rgb(stops[low + 1])
         result.append("#{:02X}{:02X}{:02X}".format(
-            *(round(x + (y - x) * share) for x, y in zip(a, b, strict=True))))
+            *(round(x + (y - x) * share) for x, y in zip_strict(a, b))))
     return result
 
 

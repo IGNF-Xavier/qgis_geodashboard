@@ -13,6 +13,8 @@ import math
 import random
 from collections.abc import Callable
 
+from .seq import zip_strict
+
 THEMATIC_TEMPLATES = ("colored_symbols", "pie", "bars", "stacked", "text", "dots", "bivariate",
                       "dorling", "cartogram")
 CARTOGRAM_TEMPLATES = ("dorling", "cartogram")    # géométries remplacées à l'export
@@ -109,7 +111,7 @@ def geometry_points(geometry: dict | None, count: int, seed: int) -> list[list[f
     points: list[list[float]] = []
     share = 0.0
     done = 0
-    for part, (rings, area) in enumerate(zip(parts, areas, strict=True)):
+    for part, (rings, area) in enumerate(zip_strict(parts, areas)):
         share += area
         wanted = round(count * share / total) - done
         done += wanted

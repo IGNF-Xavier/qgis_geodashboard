@@ -63,6 +63,7 @@ class FieldSpec:
     unit: str | None = None
     confirmed_by_user: bool = False
     label: str = ""                      # libellé affiché à la place du nom du champ (alias)
+    year: str = ""                       # année ou période des valeurs (« 2024 », « 2019-2023 »)
 
 
 @dataclass
@@ -79,6 +80,7 @@ class Indicator:
     subtitle: str = ""
     source: str = ""
     dataset: str | None = None          # source de calcul (None : couche principale)
+    year: str = ""                       # sinon celle du champ
 
 
 @dataclass
@@ -138,6 +140,18 @@ class Interaction:
 
 
 @dataclass
+class Overlay:
+    """Couche posée par-dessus la carte (camps sur des gouvernorats…) : repères nommés, sans classes."""
+
+    id: str
+    layer_name: str
+    color: str = "#d62728"
+    label: str = ""                                 # dans la légende ; sinon le nom de la couche
+    name_field: str = ""                            # nom montré au survol
+    fields: list[str] = field(default_factory=list)  # valeurs montrées au survol, et elles seules
+
+
+@dataclass
 class Dashboard:
     title: str
     sources: list[Source] = field(default_factory=list)
@@ -153,3 +167,5 @@ class Dashboard:
     pages: list[Page] = field(default_factory=list)       # vide : une page implicite + Sources
     numeric_text: list[str] = field(default_factory=list)
     format_version: int = CURRENT_VERSION
+    overlays: list[Overlay] = field(default_factory=list)
+    hierarchy: dict | None = None                        # niveaux géographiques (voir core/hierarchy.py)

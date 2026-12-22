@@ -82,7 +82,8 @@ def test_write_export_layout_and_manifest(tmp_path):
     target = tmp_path / "out"
     html_folder.write_export(target, payload, '[null,null,null,null]')
     files = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
-    assert files == {"index.html", "assets/app.js", "assets/style.css", "assets/vendor/leaflet.js",
+    assert files == {"index.html", "assets/app.js", "assets/hierarchy.js", "assets/style.css",
+                     "assets/vendor/leaflet.js",
                      "assets/vendor/leaflet.css", "assets/vendor/LICENSE-leaflet.txt",
                      "data/dashboard.js", "data/attributes.js", "data/geometry.js", "data/tables.js",
                      "geodashboard-export.json"}

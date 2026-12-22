@@ -161,4 +161,4 @@ def load_file(path: str | Path) -> list[Entry]:
 def save_file(path: str | Path, entries: Sequence[Entry]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dumps(entries), encoding="utf-8", newline="\n")
+    path.write_bytes(dumps(entries).encode("utf-8"))

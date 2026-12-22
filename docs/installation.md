@@ -4,6 +4,9 @@ title: Installation
 
 # Installation
 
+Python 3.9 ou plus récent est nécessaire (celui qu'embarque QGIS ; certaines versions de QGIS pour macOS
+ont Python 3.9, pris en charge à partir de la version 1.0.4).
+
 ## Prérequis
 
 - QGIS 3.44 LTR ou QGIS 4.4 (Windows en priorité ; Linux et macOS non essayés à la main).

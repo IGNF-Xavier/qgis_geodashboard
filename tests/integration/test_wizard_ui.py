@@ -517,11 +517,8 @@ def test_page_layout_and_titles_reach_the_dashboard(project):
     dialog.variable_box.setCurrentIndex(dialog.variable_box.findData("TAUX"))
     assert [p.id for p in dialog.build().pages] == ["main", "sources"]       # par défaut : une page
     dialog.go(5)                                          # panneau « Dashboard »
-    assert not dialog.page_title_rows["map"].isVisibleTo(dialog)
-    assert dialog.page_title_rows["main"].isVisibleTo(dialog)
+    assert not any(row.isVisibleTo(dialog) for row in dialog.page_title_rows.values())   # structure
     dialog.layout_box.setCurrentIndex(dialog.layout_box.findData("tabs"))
-    assert dialog.page_title_rows["map"].isVisibleTo(dialog)
-    assert not dialog.page_title_rows["main"].isVisibleTo(dialog)
     dialog.page_title_edits["sources"].setText("  Références ")
     pages = dialog.build().pages
     assert [p.id for p in pages][0] == "map" and pages[-1].title == "Références"
@@ -935,7 +932,7 @@ def test_the_layout_section_draws_native_tiles_and_moves_them_with_undo(project)
     canvas.undo_stack.redo()
     built = dialog.build()
     assert built.pages[0].frames["chart"] == Frame(0, 12, 6, 6)
-    assert "disposition personnalisée" in dialog.sidebar.item(5).text()
+    assert "disposition personnalisée" in dialog.sidebar.item(2).text()
 
 
 def test_consultation_mode_selects_an_entity_and_the_figures_follow(project):
@@ -1090,7 +1087,7 @@ def test_title_text_and_image_tiles_are_placed_saved_and_exported(project, tmp_p
     canvas = dialog.layout_canvas
     title = canvas.add_decor("text", {"style": "title"})
     assert title == "text-1" and canvas.tiles[title].frame.w == 12
-    assert canvas.props.isVisibleTo(canvas) and canvas.prop_text.toPlainText() == "Titre"
+    assert canvas.props.isVisibleTo(dialog) and canvas.prop_text.toPlainText() == "Titre"
     canvas.prop_text.setPlainText("Bilan <b>2026</b>")
     canvas.prop_align.setCurrentIndex(canvas.prop_align.findData("center"))
     canvas.prop_align.activated.emit(canvas.prop_align.currentIndex())
@@ -1175,7 +1172,7 @@ def test_free_tabs_with_their_own_elements_and_filters(project, tmp_path):
     canvas.page_box.setCurrentIndex(canvas.page_box.findData(tab))
     assert "chart" in canvas.tiles
     flt = canvas.add_decor("filter", {"fields": ["ZONE"]})      # filtre posé dans l'onglet
-    assert flt == "filter-1" and canvas.tiles[flt].frame.h == 1 and canvas.props.isVisibleTo(canvas)
+    assert flt == "filter-1" and canvas.tiles[flt].frame.h == 1 and canvas.props.isVisibleTo(dialog)
     canvas.set_filter_fields(["ZONE", "INCONNU"])
     canvas.set_filter_targets(["chart", "absent"])               # lié au graphique seulement
     assert canvas.component(flt).options == {"fields": ["ZONE"], "targets": ["chart"]}
@@ -1426,6 +1423,10 @@ def test_a_map_to_compare_is_added_drawn_saved_and_exported(project, tmp_path):
     cid = canvas.add_decor("map", {"field": "SUPERFICIE", "denominator": "", "title": "Surface"})
     assert cid == "map-1"
     assert canvas.content.block(cid)["label"] == "Surface"
+    # une superficie ne se compare pas à un taux : la carte ajoutée a d'abord sa propre échelle
+    assert not canvas.prop_shared.isChecked()
+    assert canvas.content.block(cid)["ranges"] != canvas.content.map_block["ranges"]
+    canvas.prop_shared.setChecked(True)
     assert canvas.content.block(cid)["ranges"] == canvas.content.map_block["ranges"]
     assert not canvas.view.grab().isNull()                # les deux cartes se dessinent
     canvas.prop_shared.setChecked(False)
@@ -1704,3 +1705,53 @@ def test_field_labels_are_typed_in_the_fields_step_and_reach_export_and_resume(p
     assert again.fields_table.item(label_row(again, "TAUX"), 2).text() == "Taux de chômage"
     again.fields_table.item(label_row(again, "TAUX"), 2).setText("TAUX")      # retour au nom : libellé retiré
     assert "TAUX" not in again.user_labels
+
+
+def test_a_chart_line_is_unticked_and_charts_are_proposed_from_the_data(project, make_layer):
+    flows = make_layer("None", "field=origine:string&field=destination:string&field=n:integer",
+                       [["A", "B", 3], ["B", "C", 4]], name="flux")
+    years = make_layer("None", "field=annee:integer&field=pib:double",
+                       [[2015 + k, 12.5 + 3.1 * k] for k in range(5)], name="annees")
+    project.addMapLayer(flows)
+    project.addMapLayer(years)
+    dialog = WizardDialog(project=project)
+    dialog.layer_combo.setCurrentIndex(dialog.layer_combo.findText("communes"))
+    read(dialog)
+    dialog.go(4)
+    dialog.add_chart()
+    dialog.chart_kind.setCurrentIndex(dialog.chart_kind.findData("grouped"))
+    dialog.chart_kind.activated.emit(dialog.chart_kind.currentIndex())
+    dialog.chart_category.setCurrentIndex(dialog.chart_category.findData("ZONE"))
+    dialog.chart_edited()
+    lines = [dialog.chart_lines.item(i) for i in range(dialog.chart_lines.count())]
+    assert [item.text() for item in lines] == ["A", "B", "C", "D"]
+    lines[1].setCheckState(Qt.CheckState.Unchecked)
+    assert dialog.charts[-1]["exclude"] == ["B"] and "3 catégorie" in dialog.chart_status.text()
+    dialog.load_chart(dialog.chart_list.currentRow())
+    assert dialog.chart_lines.item(1).checkState() == Qt.CheckState.Unchecked
+
+    # des années en lignes : une courbe
+    series = WizardDialog(project=project)
+    series.layer_combo.setCurrentIndex(series.layer_combo.findText("annees"))
+    read(series)
+    chart = series.default_chart()
+    assert (chart.get("display"), chart.get("category")) == ("line", "annee"), chart
+    # une table de flux ajoutée : un Sankey, une seule fois
+    dialog.go(0)
+    dialog.add_extra(layer=flows, join_field=None)
+    wait_extra(dialog)
+    dataset = dialog.extra[-1]["id"]
+    chart = dialog.default_chart()
+    assert chart == {"kind": "sankey", "origin": "origine", "destination": "destination", "value": "n",
+                     "dataset": dataset}
+    dialog.charts.append(chart)
+    assert dialog.default_chart()["kind"] != "sankey"
+    # des années dans une table complémentaire : une courbe sur cette table
+    dialog.add_extra(layer=years, join_field=None)
+    dialog.extra_tasks[-1].waitForFinished(20000)        # la première lecture est déjà libérée
+    QgsApplication.processEvents()
+    chart = dialog.default_chart()
+    assert (chart.get("display"), chart.get("category"), chart.get("dataset")) == (
+        "line", "annee", dialog.extra[-1]["id"]), chart
+    dialog.charts.append(chart)
+    assert dialog.default_chart().get("display") != "line"

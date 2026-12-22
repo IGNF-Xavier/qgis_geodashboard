@@ -10,6 +10,7 @@
     - { title: Guide utilisateur, url: /guide.html }
     - { title: "Référence de l'éditeur", url: /reference-editeur.html }
     - { title: Utiliser le dashboard exporté, url: /dashboard-exporte.html }
+    - { title: Niveaux géographiques, url: /hierarchie-territoriale.html }
     - { title: "Profils, curation, traductions", url: /profils.html }
     - { title: Jeu d'exemple, url: /exemple.html }
     - { title: Questions fréquentes, url: /faq.html }

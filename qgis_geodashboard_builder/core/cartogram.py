@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from .seq import zip_strict
 from .thematic import CARTOGRAM_TEMPLATES  # noqa: F401 - réexporté
 
 MAX_CARTOGRAM_ENTITIES = 1500
@@ -80,7 +81,7 @@ def _anchor(entity) -> tuple[float, float]:
 def dorling(entities: Sequence, values: Sequence) -> list:
     """Un cercle par entité, de surface proportionnelle à sa valeur, écarté des autres ; None quand
     l'entité n'a pas de géométrie ou pas de valeur positive."""
-    keep = [i for i, (e, v) in enumerate(zip(entities, values, strict=True)) if e and _positive(v)]
+    keep = [i for i, (e, v) in enumerate(zip_strict(entities, values)) if e and _positive(v)]
     if len(keep) > MAX_CARTOGRAM_ENTITIES:
         raise CartogramError(f"{len(keep)} entités : au plus {MAX_CARTOGRAM_ENTITIES} en anamorphose")
     out: list = [None] * len(values)
@@ -124,7 +125,7 @@ def dorling(entities: Sequence, values: Sequence) -> list:
 
 def _densify(ring, step: float) -> list:
     out = []
-    for a, b in zip(ring, ring[1:], strict=False):
+    for a, b in zip(ring, ring[1:]):
         n = max(1, math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / step))
         out.extend((a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n))
     return out
@@ -238,7 +239,7 @@ def _geojson(entity: list | None, decimals: int) -> dict | None:
 def distort(kind: str, entities: Sequence, values: Sequence) -> tuple[list, list[str]]:
     """Anamorphose d'entités déjà en plan : (entités déformées, remarques)."""
     notes = []
-    missing = sum(1 for e, v in zip(entities, values, strict=True) if e and not _positive(v))
+    missing = sum(1 for e, v in zip_strict(entities, values) if e and not _positive(v))
     if kind == "dorling":
         out = dorling(entities, values)
         if missing:

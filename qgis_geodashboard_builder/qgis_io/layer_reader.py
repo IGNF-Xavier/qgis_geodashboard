@@ -29,6 +29,7 @@ from qgis.PyQt.QtCore import QDate, QDateTime, QTime
 from ..core.issues import ERROR, WARNING, Issue
 from ..core.model import Geometry
 from ..core.rules import DEFAULT_RULES
+from ..core.seq import zip_strict
 from ..exporters.manifest import ExportCancelled
 
 # Codes de QMetaType / QVariant, identiques en Qt 5 et Qt 6.
@@ -144,7 +145,7 @@ def to_python(value: object) -> object:
 
 def _indexes(fields: QgsFields, names: Sequence[str]) -> list[int]:
     indexes = [fields.indexOf(name) for name in names]
-    missing = [n for n, i in zip(names, indexes, strict=True) if i < 0]
+    missing = [n for n, i in zip_strict(names, indexes) if i < 0]
     if missing:
         raise LayerError(f"champ(s) inconnu(s) : {', '.join(missing)}")
     return indexes
@@ -163,7 +164,7 @@ def _collect(source: QgsVectorLayerFeatureSource, indexes: list[int], names: Seq
         attributes = feature.attributes()
         if geometries is not None:
             geometries.append(feature.geometry() if feature.hasGeometry() else None)
-        for name, index in zip(names, indexes, strict=True):
+        for name, index in zip_strict(names, indexes):
             columns[name].append(to_python(attributes[index]))
         if done % _PROGRESS_STEP == 0:
             if is_canceled():

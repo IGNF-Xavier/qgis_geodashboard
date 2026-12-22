@@ -27,6 +27,7 @@ from qgis.PyQt.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QPolygonF,
     QTextOption,
 )
@@ -39,16 +40,14 @@ from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
-    QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFrame,
     QGraphicsItem,
     QGraphicsObject,
     QGraphicsScene,
     QGraphicsView,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -72,6 +71,7 @@ from ..core.config import MAX_PAGES
 from ..core.decor import IMAGE_TYPES, MAX_ALT, MAX_TEXT, TEXT_STYLES
 from ..core.filters import Filter, build_filters, counts, key_of, label_of
 from ..core.filters import visible as visible_rows
+from ..core.header import header_of
 from ..core.indicators import compute
 from ..core.layout import (
     ALIGNMENTS,
@@ -88,11 +88,13 @@ from ..core.layout import (
     page_rows,
     shift,
 )
-from ..core.maps import MAIN_MAP, MAX_EXTRA_MAPS, is_category
+from ..core.maps import MAIN_MAP, MAX_EXTRA_MAPS, comparable, is_category
 from ..core.model import Component, Dashboard, Frame, Page
 from ..core.present import color_of, format_number, radius_of, rows_for
+from ..core.seq import zip_strict
 from ..core.templates import MAX_FILTERS
 from ..core.thematic import BAR_WIDTH, STACK_WIDTH, TEXT_LINE, TEXT_WIDTH, scatter_points
+from ..core.units import chart_annotation, field_meta, indicator_meta, titled
 from ..core.wizard import DECOR_TYPES
 from ..exporters.manifest import field_labels
 
@@ -132,7 +134,7 @@ def circle_radius(block: dict, i: int) -> float:
 
 def class_color(block: dict, value) -> str:
     if value is not None:
-        for color, (low, high) in zip(block["colors"], block["ranges"], strict=False):
+        for color, (low, high) in zip(block["colors"], block["ranges"]):
             if low <= value <= high:
                 return color
     return block["noData"]
@@ -206,6 +208,8 @@ class Content:
     shapes: list | None = None                       # QPainterPath ou QPointF par entité (Web Mercator)
     extra_blocks: dict = field(default_factory=dict)  # cartes supplémentaires, par identifiant
     remap: Callable | None = None                    # recalcule les cartes après une modification
+    suggestions: dict = field(default_factory=dict)  # champs utiles par source (None : principale)
+    overlays: list = field(default_factory=list)     # (couleur, nom, formes) posées sur les cartes
 
     def names(self, dataset: str | None = None) -> dict[str, str]:
         """Libellés saisis pour les champs d'une source (la couche principale par défaut)."""
@@ -357,11 +361,12 @@ class Tile(QGraphicsObject):
         body = self.body()
         painter.setPen(MUTED)
         painter.setFont(_font(9, True))
-        _text(painter, QRectF(body.x(), body.y(), body.width(), 18), indicator.label)
+        unit, year = indicator_meta(content.dashboard, indicator)
+        _text(painter, QRectF(body.x(), body.y(), body.width(), 18), titled(indicator.label, "", year))
         painter.setPen(TEXT)
         painter.setFont(_font(17, True))
         _text(painter, QRectF(body.x(), body.y() + 18, body.width(), 30),
-              format_number(value, indicator.unit, indicator.decimals))
+              format_number(value, unit or None, indicator.decimals))
         if indicator.subtitle:
             painter.setPen(MUTED)
             painter.setFont(_font(8))
@@ -370,8 +375,9 @@ class Tile(QGraphicsObject):
     def _paint_chart(self, painter: QPainter, content: Content) -> None:
         options = self.canvas.component(self.cid).options
         labels = {i.id: i.label for i in content.dashboard.indicators}
-        self._title(painter, default_title(options, labels.get(options.get("indicator")),
-                                           content.names(options.get("dataset"))))
+        title = default_title(options, labels.get(options.get("indicator")),
+                              content.names(options.get("dataset")))
+        self._title(painter, titled(title, chart_annotation(content.dashboard, options, title)))
         data = self.canvas.chart_data(options)
         body = self.body()
         if not data.categories:
@@ -431,7 +437,7 @@ class Tile(QGraphicsObject):
         if pyramid:
             peak = max([abs(v) for row in values for v in row] or [1]) or 1
             half = (body.width() - label_w) / 2
-            for k, (name, row) in enumerate(zip(data.categories, values, strict=False)):
+            for k, (name, row) in enumerate(zip(data.categories, values)):
                 y = top + k * line
                 painter.setPen(TEXT)
                 _text(painter, QRectF(body.x() + half, y, label_w, line), name, Qt.AlignmentFlag.AlignHCenter)
@@ -451,7 +457,7 @@ class Tile(QGraphicsObject):
         totals = [sum(row) for row in values] if stacked else [max(row) for row in values]
         peak = max(totals or [1]) or 1
         track = body.width() - label_w - 60
-        for k, (name, row) in enumerate(zip(data.categories, values, strict=False)):
+        for k, (name, row) in enumerate(zip(data.categories, values)):
             y = top + k * line
             painter.setPen(TEXT)
             _text(painter, QRectF(body.x(), y, label_w - 4, line), name)
@@ -471,7 +477,7 @@ class Tile(QGraphicsObject):
                 _text(painter, QRectF(end + 4, y, 60, line), format_number(total, unit, decimals))
 
     def _paint_pie(self, painter: QPainter, area: QRectF, data, unit, decimals) -> None:
-        items = [(c, row[0]) for c, row in zip(data.categories, data.values, strict=False)
+        items = [(c, row[0]) for c, row in zip(data.categories, data.values)
                  if row and row[0] is not None and row[0] > 0]
         total = sum(v for _c, v in items)
         if not total:
@@ -488,13 +494,16 @@ class Tile(QGraphicsObject):
             start += span
         painter.setFont(_font(8))
         y = area.y()
+        whole = abs(total - 100) < 1
         for k, (name, value) in enumerate(items):
             if y + 14 > area.bottom():
                 break
             painter.fillRect(QRectF(circle.right() + 10, y + 3, 9, 9), QColor(PALETTE[k % len(PALETTE)]))
             painter.setPen(TEXT)
+            share = value / total * 100                  # déjà une part : elle n'est pas répétée
+            again = "" if whole and abs(value - share) < 0.5 else f" ({share:.0f} %)"
             _text(painter, QRectF(circle.right() + 24, y, area.right() - circle.right() - 24, 15),
-                  f"{name} : {format_number(value, unit, decimals)} ({value / total * 100:.0f} %)")
+                  f"{name} : {format_number(value, unit, decimals)}{again}")
             y += 15
 
     def _paint_line(self, painter: QPainter, area: QRectF, data) -> None:
@@ -517,7 +526,7 @@ class Tile(QGraphicsObject):
             color = QColor(PALETTE[s % len(PALETTE)])
             points = [point(k, row[s]) for k, row in enumerate(data.values) if row[s] is not None]
             painter.setPen(QPen(color, 2))
-            for a, b in zip(points, points[1:], strict=False):
+            for a, b in zip(points, points[1:]):
                 painter.drawLine(a, b)
             painter.setBrush(QBrush(color))
             for p in points:
@@ -542,7 +551,7 @@ class Tile(QGraphicsObject):
         color.setAlpha(150)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(color))
-        for x, y in zip(xs, ys, strict=True):
+        for x, y in zip_strict(xs, ys):
             painter.drawEllipse(QPointF(plot.x() + plot.width() * (x - x0) / (x1 - x0),
                                         plot.y() + plot.height() * (1 - (y - y0) / (y1 - y0))), 2.5, 2.5)
         painter.setPen(TEXT)
@@ -550,7 +559,9 @@ class Tile(QGraphicsObject):
         left, right = Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignRight
         _text(painter, QRectF(plot.x(), plot.bottom() + 2, plot.width(), 13), format_number(x0), left)
         _text(painter, QRectF(plot.x(), plot.bottom() + 2, plot.width(), 13), format_number(x1), right)
-        _text(painter, QRectF(plot.x(), plot.bottom() + 14, plot.width(), 13), str(options.get("x")),
+        names = self.canvas.content.names(options.get("dataset"))
+        x_name = str(options.get("x"))
+        _text(painter, QRectF(plot.x(), plot.bottom() + 14, plot.width(), 13), names.get(x_name, x_name),
               Qt.AlignmentFlag.AlignHCenter)
         _text(painter, QRectF(area.x(), plot.y(), 32, 13), format_number(y1), right)
         _text(painter, QRectF(area.x(), plot.bottom() - 13, 32, 13), format_number(y0), right)
@@ -589,7 +600,7 @@ class Tile(QGraphicsObject):
         painter.setFont(_font(8))
         fill = QColor(PALETTE[0])
         fill.setAlpha(115)
-        for k, (name, row) in enumerate(zip(data.categories, data.values, strict=True)):
+        for k, (name, row) in enumerate(zip_strict(data.categories, data.values)):
             y = area.y() + (k + 0.5) * line
             half = line * 0.34
             painter.setPen(TEXT)
@@ -653,7 +664,7 @@ class Tile(QGraphicsObject):
                 used[k] += h
         for names, totals, at, x, left in ((data.categories, out, left_at, x0 - bar, True),
                                            (data.series, into, right_at, x1, False)):
-            for k, (name, value) in enumerate(zip(names, totals, strict=True)):
+            for k, (name, value) in enumerate(zip_strict(names, totals)):
                 h = max(1.0, value * scale)
                 painter.fillRect(QRectF(x, at[k], bar, h),
                                  QColor(PALETTE[k % len(PALETTE)] if left else "#6b7480"))
@@ -678,7 +689,7 @@ class Tile(QGraphicsObject):
         painter.setPen(TEXT)
         for k, name in enumerate(data.series):
             _text(painter, QRectF(area.x() + label_w + k * width, area.y(), width - 2, 13), name)
-        for i, (name, row) in enumerate(zip(data.categories, data.values, strict=True)):
+        for i, (name, row) in enumerate(zip_strict(data.categories, data.values)):
             y = area.y() + 15 + i * line
             painter.setPen(TEXT)
             _text(painter, QRectF(area.x(), y, label_w - 4, line), name)
@@ -724,7 +735,7 @@ class Tile(QGraphicsObject):
               Qt.AlignmentFlag.AlignRight)
         groups = list(dict.fromkeys(data.groups))
         painter.setPen(Qt.PenStyle.NoPen)
-        for values, group in zip(data.values, data.groups, strict=True):
+        for values, group in zip_strict(data.values, data.groups):
             color = QColor(PALETTE[groups.index(group) % len(PALETTE)])
             color.setAlpha(190)
             painter.setBrush(QBrush(color))
@@ -754,7 +765,7 @@ class Tile(QGraphicsObject):
             painter.setPen(QPen(MUTED, 1, Qt.PenStyle.DashLine))
             painter.drawLine(plot.bottomLeft(), plot.topRight())
             painter.setPen(QPen(QColor(PALETTE[0]), 2.5))
-            for a, b in zip(dots, dots[1:], strict=False):
+            for a, b in zip(dots, dots[1:]):
                 painter.drawLine(a, b)
         else:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -781,8 +792,10 @@ class Tile(QGraphicsObject):
         painter.setFont(_font(8, True))
         painter.setPen(TEXT)
         names = content.names(dataset)
+        meta = field_meta(content.dashboard, dataset)
         for k, name in enumerate(fields):
-            _text(painter, QRectF(body.x() + k * width, body.y(), width - 4, line), names.get(name, name))
+            _text(painter, QRectF(body.x() + k * width, body.y(), width - 4, line),
+                  titled(names.get(name, name), *meta.get(name, ("", ""))))
         painter.setPen(BORDER)
         painter.drawLine(QPointF(body.x(), body.y() + line), QPointF(body.right(), body.y() + line))
         painter.setFont(_font(8))
@@ -959,6 +972,23 @@ class Tile(QGraphicsObject):
             painter.restore()
         if block["template"] in OVERLAYS:
             self._paint_symbols(painter, content, block, order, shown, transform)
+        for color, _label, shapes in content.overlays:       # repères par-dessus la carte
+            fill = QColor(color)
+            fill.setAlphaF(0.25)
+            pen = QPen(QColor(color), 1.5)
+            pen.setCosmetic(True)
+            for shape in shapes:
+                painter.setPen(pen)
+                painter.setBrush(QBrush(fill))
+                if isinstance(shape, QPointF):
+                    painter.setBrush(QBrush(QColor(color)))
+                    painter.drawEllipse(QPointF(shape.x() * scale + dx, -shape.y() * scale + dy), 4, 4)
+                    continue
+                painter.save()
+                painter.translate(dx, dy)
+                painter.scale(scale, -scale)
+                painter.drawPath(shape)
+                painter.restore()
         painter.end()
         return image
 
@@ -1062,19 +1092,18 @@ class Tile(QGraphicsObject):
             _text(painter, QRectF(box.right() + 4, box.y() + 34, 160, 14), "→ " + block["xLabel"])
             return
         if block["template"] in ("pie", "bars", "stacked", "text"):
-            items = list(zip(block["colors"], block["series"], strict=True))
+            items = list(zip_strict(block["colors"], block["series"]))
         elif block["template"] == "dots":
             items = [(block["color"], f"1 point = {format_number(block['dotValue'])}")]
         elif block["template"] == "categorical":
-            items = list(zip(block["colors"], block["categories"], strict=False))
+            items = list(zip(block["colors"], block["categories"]))
         elif block["template"] == "qgis":
             items = [(fill if opacity else stroke or fill, label)
-                     for fill, opacity, stroke, label in zip(
-                         block["colors"], block["opacities"], block["strokes"], block["categories"],
-                         strict=True)]
+                     for fill, opacity, stroke, label in zip_strict(
+                         block["colors"], block["opacities"], block["strokes"], block["categories"])]
         elif block["template"] in ("choropleth", "colored_symbols", "dorling", "cartogram"):
             items = [(c, f"{format_number(lo)} – {format_number(hi)}")
-                     for c, (lo, hi) in zip(block["colors"], block["ranges"], strict=False)]
+                     for c, (lo, hi) in zip(block["colors"], block["ranges"])]
         else:
             return
         painter.setFont(_font(8))
@@ -1239,6 +1268,8 @@ class LayoutCanvas(QWidget):
 
     changed = pyqtSignal()
     selection_changed = pyqtSignal()
+    page_changed = pyqtSignal()               # onglet affiché
+    delete_requested = pyqtSignal()           # touche Suppr. sur la page
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1263,7 +1294,8 @@ class LayoutCanvas(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
-        self.page_box = QComboBox()
+        self.page_box = QComboBox(self)         # onglet courant, choisi dans la structure : non affiché
+        self.page_box.hide()
         self.mode_button = QPushButton("Mode consultation")
         self.mode_button.setCheckable(True)
         self.mode_button.setToolTip("Édition : déplacer et redimensionner les tuiles. Consultation : "
@@ -1278,20 +1310,7 @@ class LayoutCanvas(QWidget):
             button.setFixedWidth(28)
         self.zoom_in.setToolTip("Zoom avant")
         self.zoom_out.setToolTip("Zoom arrière")
-        bar.addWidget(QLabel("Onglet"))
-        bar.addWidget(self.page_box, 1)
-        self.tabs_button = QToolButton()
-        self.tabs_button.setText("Onglets")
-        self.tabs_button.setToolTip("Ajouter, renommer, déplacer ou supprimer un onglet ; choisir ses "
-                                    "filtres ; y placer un élément ou y envoyer les tuiles choisies")
-        self.tabs_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.tabs_menu = QMenu(self.tabs_button)
-        self.tabs_menu.aboutToShow.connect(self.fill_tabs_menu)
-        self.tabs_button.setMenu(self.tabs_menu)
-        bar.addWidget(self.tabs_button)
-        for widget in (self.mode_button, self.undo_button, self.redo_button, self.reset_button,
-                       self.zoom_out, self.zoom_in, self.zoom_fit):
-            bar.addWidget(widget)
+        self.zoom_fit.setToolTip("La page sur toute la largeur")
         self.align_button = QToolButton()
         self.align_button.setText("Aligner")
         self.align_button.setToolTip("Aligner ou répartir les tuiles choisies (Ctrl + clic pour en choisir "
@@ -1304,60 +1323,28 @@ class LayoutCanvas(QWidget):
             action.triggered.connect(lambda _checked=False, h=how: self.align_selected(h))
             self.align_actions[how] = action
         self.align_button.setMenu(menu)
-        bar.insertWidget(bar.indexOf(self.reset_button), self.align_button)
         self.lock_button = QPushButton("Verrouiller")
         self.lock_button.setToolTip("Une tuile verrouillée ne se déplace plus et ne se redimensionne plus, "
                                     "même avec « Aligner » ou « Disposition par défaut »")
-        bar.insertWidget(bar.indexOf(self.reset_button), self.lock_button)
-        self.add_button = QToolButton()
-        self.add_button.setText("Ajouter")
-        self.add_button.setToolTip("Ajouter un titre, un texte, une image ou un logo sur la page")
-        self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        add_menu = QMenu(self.add_button)
-        add_menu.addAction("Titre").triggered.connect(lambda: self.add_decor("text", {"style": "title"}))
-        add_menu.addAction("Texte").triggered.connect(lambda: self.add_decor("text", {"style": "text"}))
-        add_menu.addAction("Image ou logo…").triggered.connect(lambda: self.add_decor("image"))
-        add_menu.addAction("Carte à comparer…").triggered.connect(lambda: self.add_decor("map"))
-        add_menu.addAction("Filtre…").triggered.connect(lambda: self.add_decor("filter"))
-        add_menu.addAction("Tableau…").triggered.connect(lambda: self.add_decor("table"))
-        add_menu.addAction("Groupe (cadre titré)…").triggered.connect(lambda: self.add_decor("group"))
-        self.add_button.setMenu(add_menu)
-        bar.insertWidget(bar.indexOf(self.align_button), self.add_button)
-        second = QHBoxLayout()                 # deux rangées : l'aperçu reste étroit à côté des réglages
         for widget in (self.mode_button, self.undo_button, self.redo_button, self.zoom_out,
                        self.zoom_in, self.zoom_fit):
-            bar.removeWidget(widget)
-            second.addWidget(widget)
-        second.addStretch(1)
+            bar.addWidget(widget)
+        bar.addStretch(1)
+        for widget in (self.align_button, self.lock_button, self.reset_button):
+            bar.addWidget(widget)
         layout.addLayout(bar)
-        layout.addLayout(second)
-        self.props = QWidget()                 # propriétés de la tuile titre / texte / image choisie
-        props = QHBoxLayout(self.props)
-        props.setContentsMargins(0, 0, 0, 0)
-        self.prop_style, self.prop_align = QComboBox(), QComboBox()
-        for key, label in TEXT_STYLES.items():
-            self.prop_style.addItem(label, key)
-        for key, label in (("left", "À gauche"), ("center", "Centré"), ("right", "À droite")):
-            self.prop_align.addItem(label, key)
-        self.prop_text = QPlainTextEdit()
-        self.prop_text.setMaximumHeight(56)
-        self.prop_text.setPlaceholderText("Texte affiché tel quel")
-        self.prop_file = QLabel()
-        self.prop_browse = QPushButton("Changer l'image…")
-        self.prop_alt = QLineEdit()
-        self.prop_alt.setPlaceholderText("Description de l'image (lue par les lecteurs d'écran)")
-        self.prop_delete = QPushButton("Supprimer la tuile")
-        self.prop_fields = QPushButton("Champs filtrés…")
-        self.prop_targets = QPushButton("Ce que filtre ce filtre…")
-        self.prop_shared = QCheckBox("Même échelle que la carte principale")
-        self.prop_targets.setToolTip("Tout l'onglet, ou seulement des graphiques, cartes, chiffres ou "
-                                     "tableau choisis dans cet onglet")
-        for widget in (self.prop_style, self.prop_align, self.prop_text, self.prop_file, self.prop_browse,
-                       self.prop_alt, self.prop_shared, self.prop_fields, self.prop_targets,
-                       self.prop_delete):
-            props.addWidget(widget, 3 if widget in (self.prop_text, self.prop_alt) else 0)
-        self.props.setVisible(False)
-        layout.addWidget(self.props)
+        self.header = QFrame()                  # en-tête du dashboard exporté : logo, marque, titre
+        self.header.setObjectName("dashboardHeader")
+        head = QHBoxLayout(self.header)
+        head.setContentsMargins(10, 4, 10, 4)
+        self.header_logo, self.header_brand, self.header_title = QLabel(), QLabel(), QLabel()
+        self.header_title.setMinimumWidth(40)
+        head.addWidget(self.header_logo)
+        head.addWidget(self.header_brand)
+        head.addWidget(self.header_title, 1)
+        self.header.setVisible(False)
+        layout.addWidget(self.header)
+        self.props = self._build_props()        # réglages de la tuile choisie, placés dans le panneau
         self.filter_bar = QWidget()
         self.filter_row = QHBoxLayout(self.filter_bar)
         self.filter_row.setContentsMargins(0, 0, 0, 0)
@@ -1393,14 +1380,91 @@ class LayoutCanvas(QWidget):
         self.prop_text.textChanged.connect(self._props_edited)
         self.prop_alt.textEdited.connect(self._props_edited)
         self.prop_browse.clicked.connect(lambda: self.change_image())
-        self.prop_delete.clicked.connect(self.remove_decor)
         self.prop_shared.toggled.connect(self._props_edited)
-        self.prop_fields.clicked.connect(lambda: self.set_filter_fields())
-        self.prop_targets.clicked.connect(lambda: self.set_filter_targets())
+        self.prop_field.activated.connect(self._map_edited)
+        self.prop_denominator.activated.connect(self._map_edited)
+        self.prop_dataset.activated.connect(self._dataset_edited)
+        self.prop_fields.itemChanged.connect(
+            lambda _item: self.set_filter_fields(self._checked(self.prop_fields)))
+        self.prop_targets.itemChanged.connect(
+            lambda _item: self.set_filter_targets(self._checked(self.prop_targets)))
         self._pictures: dict[str, QImage] = {}
         self.select_all = QShortcut(QKeySequence(QKeySequence.StandardKey.SelectAll), self.view)
         self.select_all.activated.connect(self.select_all_tiles)
+        self.delete_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.view)
+        self.delete_key.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.delete_key.activated.connect(self.delete_requested.emit)
         self.update_align_actions()
+
+    def _build_props(self) -> QWidget:
+        """Réglages d'une tuile titre, texte, image, groupe, filtre, tableau ou carte à comparer."""
+        props = QWidget()
+        form = QVBoxLayout(props)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.prop_rows: dict[str, QWidget] = {}
+
+        def row(key: str, label: str, *widgets) -> None:
+            holder = QWidget()
+            box = QVBoxLayout(holder)
+            box.setContentsMargins(0, 0, 0, 0)
+            if label:
+                box.addWidget(QLabel(label))
+            for widget in widgets:
+                box.addWidget(widget)
+            form.addWidget(holder)
+            self.prop_rows[key] = holder
+
+        self.prop_style, self.prop_align = QComboBox(), QComboBox()
+        for key, label in TEXT_STYLES.items():
+            self.prop_style.addItem(label, key)
+        for key, label in (("left", "À gauche"), ("center", "Centré"), ("right", "À droite")):
+            self.prop_align.addItem(label, key)
+        self.prop_text = QPlainTextEdit()
+        self.prop_text.setMaximumHeight(160)
+        self.prop_text.setPlaceholderText("Texte affiché tel quel")
+        self.prop_file = QLabel()
+        self.prop_file.setWordWrap(True)
+        self.prop_browse = QPushButton("Changer l'image…")
+        self.prop_alt = QLineEdit()
+        self.prop_alt_label = QLabel()
+        self.prop_shared = QCheckBox("Même échelle que la carte principale")
+        self.prop_field, self.prop_denominator, self.prop_dataset = QComboBox(), QComboBox(), QComboBox()
+        for box in (self.prop_field, self.prop_denominator, self.prop_dataset):
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(12)
+        self.prop_fields, self.prop_targets = QListWidget(), QListWidget()
+        self.prop_fields.setMaximumHeight(170)
+        self.prop_targets.setMaximumHeight(140)
+        row("style", "Présentation", self.prop_style)
+        row("align", "Alignement", self.prop_align)
+        row("text", "Texte", self.prop_text)
+        row("file", "Image", self.prop_file, self.prop_browse)
+        row("alt", "", self.prop_alt_label, self.prop_alt)
+        row("map", "Variable", self.prop_field)
+        row("denominator", "Rapporter à", self.prop_denominator)
+        row("shared", "", self.prop_shared)
+        row("dataset", "Données lues", self.prop_dataset)
+        row("fields", "Champs (cochez)", self.prop_fields)
+        row("targets", "Éléments filtrés (aucun coché : tout l'onglet)", self.prop_targets)
+        form.addStretch(1)
+        return props
+
+    @staticmethod
+    def _checked(items: QListWidget) -> list[str]:
+        return [items.item(i).data(Qt.ItemDataRole.UserRole) for i in range(items.count())
+                if items.item(i).checkState() == Qt.CheckState.Checked]
+
+    @staticmethod
+    def _fill_checks(box: QListWidget, items: list[tuple[str, str]], checked: list[str]) -> None:
+        box.blockSignals(True)
+        box.clear()
+        for key, text in items:
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if key in checked else Qt.CheckState.Unchecked)
+            box.addItem(item)
+        box.blockSignals(False)
 
     # ---- contenu
     def resizeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
@@ -1415,6 +1479,7 @@ class LayoutCanvas(QWidget):
         self._chart_cache = {}
         self.world = self._world_extent()
         self.undo_stack.clear()
+        self.show_header()
         if content is None:
             self.frames = {}
             self._fill_pages([])
@@ -1428,6 +1493,22 @@ class LayoutCanvas(QWidget):
             self.frames[page.id] = frames_of(dashboard, effective)
         self._fill_pages([(p.id, p.title) for p in dashboard.pages])
         self.build_filter_bar()
+
+    def show_header(self) -> None:
+        """Logo et marque comme dans le dashboard exporté ; sans eux, la bande reste masquée."""
+        dashboard = self.content.dashboard if self.content else None
+        header = header_of(dashboard.metadata) if dashboard else {}
+        self.header.setVisible(bool(header.get("logo") or header.get("brand")))
+        if not dashboard:
+            return
+        picture = QPixmap(header.get("logo", "")) if header.get("logo") else QPixmap()
+        self.header_logo.setVisible(not picture.isNull())
+        if not picture.isNull():
+            self.header_logo.setPixmap(picture.scaled(160, 32, Qt.AspectRatioMode.KeepAspectRatio,
+                                                      Qt.TransformationMode.SmoothTransformation))
+        self.header_brand.setText(header.get("brand", ""))
+        self.header_brand.setVisible(bool(header.get("brand")))
+        self.header_title.setText(dashboard.title)
 
     def set_shapes(self, shapes: list | None) -> None:
         if self.content is not None:
@@ -1508,11 +1589,7 @@ class LayoutCanvas(QWidget):
     def add_tab(self, title: str | None = None) -> str | None:
         if self.content is None:
             return None
-        if title is None:
-            title, ok = QInputDialog.getText(self, "Nouvel onglet", "Titre de l'onglet :")
-            if not ok:
-                return None
-        title = title.strip()[:60] or "Onglet"
+        title = (title or "").strip()[:60] or "Nouvel onglet"
         pages = self.content.dashboard.pages
         if len(pages) >= MAX_PAGES:
             return None
@@ -1523,17 +1600,39 @@ class LayoutCanvas(QWidget):
         self._structure_changed(pid)
         return pid
 
-    def rename_tab(self, title: str | None = None) -> None:
-        page = self.page()
+    def rename_tab(self, title: str, page_id: str | None = None) -> None:
+        page = self.page(page_id)
         if page is None:
             return
-        if title is None:
-            title, ok = QInputDialog.getText(self, "Renommer l'onglet", "Titre de l'onglet :",
-                                             text=page.title)
-            if not ok:
-                return
         page.title = title.strip()[:60] or page.title
         self._structure_changed()
+
+    def duplicate_tab(self) -> str | None:
+        """Copie de l'onglet courant : ses tuiles de présentation et ses filtres sont copiés ; les autres
+        éléments (carte, chiffres, graphiques) ne sont placés qu'une fois et sont copiés par l'éditeur."""
+        page = self.page()
+        if page is None or page.id == "sources" or len(self.content.dashboard.pages) >= MAX_PAGES:
+            return None
+        frames = dict(self.frames.get(page.id, {}))
+        pid = self.add_tab(f"{page.title} (copie)")
+        if pid is None:
+            return None
+        dashboard = self.content.dashboard
+        used = {c.id for c in dashboard.components}
+        for cid in list(page.components):
+            component = self.component(cid)
+            if component.type not in DECOR_TYPES or cid in ("filter", "table", MAIN_MAP):
+                continue
+            new = next(f"{component.type}-{n}" for n in range(1, 1000) if f"{component.type}-{n}" not in used)
+            used.add(new)
+            options = {k: (list(v) if isinstance(v, list) else v) for k, v in component.options.items()}
+            options.pop("targets", None)
+            dashboard.components.append(Component(new, component.type, options))
+            self.page(pid).components.append(new)
+            if cid in frames:
+                self.frames[pid][new] = frames[cid]
+        self._structure_changed(pid)
+        return pid
 
     def move_tab(self, step: int) -> None:
         pages = self.content.dashboard.pages
@@ -1552,67 +1651,58 @@ class LayoutCanvas(QWidget):
         pages.remove(page)                         # ses éléments restent, non placés, réutilisables
         self._structure_changed(pages[max(0, k - 1)].id)
 
-    def ask_choice(self, title: str, label: str, items: list[tuple[str, str]], checked: list[str]):
-        """Liste à cocher ; renvoie les clés cochées (None si annulé)."""
-        dialog = QDialog(self)
-        dialog.setWindowTitle(title)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel(label))
-        names = QListWidget()
-        for key, text in items:
-            item = QListWidgetItem(text)
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if key in checked else Qt.CheckState.Unchecked)
-            names.addItem(item)
-        layout.addWidget(names)
-        choice = QDialogButtonBox.StandardButton
-        buttons = QDialogButtonBox(choice.Ok | choice.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        if not dialog.exec():
-            return None
-        return [names.item(i).data(Qt.ItemDataRole.UserRole) for i in range(names.count())
-                if names.item(i).checkState() == Qt.CheckState.Checked]
-
-    def set_filter_fields(self, fields: list[str] | None = None) -> None:
+    def set_filter_fields(self, fields: list[str]) -> None:
         tile = self.decor_tile()
         if tile is None or tile.kind not in ("filter", "table"):
             return
         options = self.component(tile.cid).options
         columns = self.columns_of(options.get("dataset"))
         limit = MAX_FILTERS if tile.kind == "filter" else 12
-        if fields is None:
-            fields = self.ask_choice("Champs", f"Champs ({limit} au plus) :",
-                                     [(n, n) for n in columns], options.get("fields", []))
-        fields = [f for f in (fields or []) if f in columns][:limit]
+        fields = [f for f in fields if f in columns][:limit]
         if fields:
             options["fields"] = fields
             options.pop("field", None)
             self._filters_edited(tile)
+        self.show_props()
 
-    def set_filter_targets(self, targets: list[str] | None = None) -> None:
+    def target_choices(self) -> list[tuple[str, str]]:
+        """Éléments de l'onglet qu'un filtre peut viser."""
+        kinds = {"map": "Carte", "indicator": "Chiffre", "chart": "Graphique", "table": "Tableau"}
+        page = self.page()
+        return [(c.id, f"{kinds[c.type]} : {self.element_name(c)}") for c in self.content.dashboard.components
+                if c.id in page.components and c.type in kinds]
+
+    def element_name(self, component: Component) -> str:
+        """Nom lisible d'un élément, pour la structure et les listes à cocher."""
+        options = component.options
+        if component.type == "indicator":
+            labels = {i.id: i.label for i in self.content.dashboard.indicators}
+            return labels.get(options.get("indicator")) or component.id
+        if component.type == "chart":
+            labels = {i.id: i.label for i in self.content.dashboard.indicators}
+            title = default_title(options, labels.get(options.get("indicator")),
+                                  {} if options.get("dataset") else self.content.names())
+            return titled(title, chart_annotation(self.content.dashboard, options, title))
+        if component.type == "map":
+            block = self.content.block(component.id)
+            return options.get("title") or (block or {}).get("label") or "Carte principale"
+        if component.type == "text":
+            return (options.get("text", "").strip().splitlines() or ["(vide)"])[0][:30]
+        if component.type == "image":
+            return options.get("alt") or Path(options.get("file", "")).name
+        if component.type in ("filter", "table"):
+            names = self.content.names(options.get("dataset"))
+            fields = options.get("fields") or ([options["field"]] if options.get("field") else [])
+            return ", ".join(names.get(f, f) for f in fields[:3]) + ("…" if len(fields) > 3 else "")
+        return options.get("title", "")
+
+    def set_filter_targets(self, targets: list[str]) -> None:
         """Ce que filtre le filtre : rien de coché, tout l'onglet ; sinon les éléments cochés."""
         tile = self.decor_tile()
         if tile is None or tile.kind != "filter":
             return
         options = self.component(tile.cid).options
-        page = self.page()
-        kinds = {"map": "Carte", "indicator": "Chiffre", "chart": "Graphique", "table": "Tableau"}
-        candidates = [c for c in self.content.dashboard.components
-                      if c.id in page.components and c.type in kinds]
-        if targets is None:
-            labels = {i.id: i.label for i in self.content.dashboard.indicators}
-            items = [(c.id, f"{kinds[c.type]} : " + (labels.get(c.options.get("indicator"))
-                                                       if c.type == "indicator" else
-                                                       c.options.get("title") or c.id)) for c in candidates]
-            targets = self.ask_choice("Ce que filtre ce filtre",
-                                      "Éléments filtrés (aucun coché : tout l'onglet) :", items,
-                                      options.get("targets", []))
-            if targets is None:
-                return
-        known = {c.id for c in candidates}
+        known = {cid for cid, _text in self.target_choices()}
         targets = [x for x in targets if x in known]
         if targets:
             options["targets"] = targets
@@ -1627,9 +1717,12 @@ class LayoutCanvas(QWidget):
 
     def send_tiles(self, target: str | None) -> None:
         """Envoie les tuiles choisies vers un autre onglet (None : les retire de tout onglet)."""
-        moving = [t.cid for t in self.selected_tiles()]
+        self.move_elements([t.cid for t in self.selected_tiles()], target)
+
+    def move_elements(self, moving: list[str], target: str | None) -> None:
         if not moving or self.content is None:
             return
+        moving = list(moving)
         if "map" in moving:
             moving.append("legend")                     # la légende accompagne la carte
         for page in self.content.dashboard.pages:
@@ -1659,39 +1752,6 @@ class LayoutCanvas(QWidget):
     def _component_ids(self) -> set[str]:
         return {c.id for c in self.content.dashboard.components}
 
-    def fill_tabs_menu(self) -> None:
-        menu = self.tabs_menu
-        menu.clear()
-        ready = self.content is not None and self.page() is not None
-        pages = self.content.dashboard.pages if self.content else []
-        menu.addAction("Ajouter un onglet…", lambda: self.add_tab()).setEnabled(
-            self.content is not None and len(pages) < MAX_PAGES)
-        menu.addAction("Renommer l'onglet…", lambda: self.rename_tab()).setEnabled(ready)
-        menu.addAction("Déplacer vers la gauche", lambda: self.move_tab(-1)).setEnabled(
-            ready and pages.index(self.page()) > 0)
-        menu.addAction("Déplacer vers la droite", lambda: self.move_tab(1)).setEnabled(
-            ready and pages.index(self.page()) < len(pages) - 1)
-        menu.addAction("Supprimer l'onglet", self.remove_tab).setEnabled(ready and len(pages) > 1)
-        menu.addSeparator()
-        chosen = bool(self.selected_tiles()) and self.editing
-        send = menu.addMenu("Envoyer les tuiles choisies vers")
-        send.setEnabled(chosen)
-        for page in pages:
-            if page.id != self.page_id:
-                send.addAction(page.title, lambda pid=page.id: self.send_tiles(pid))
-        menu.addAction("Retirer les tuiles choisies de l'onglet",
-                       lambda: self.send_tiles(None)).setEnabled(chosen)
-        place = menu.addMenu("Placer ici un élément non placé")
-        unplaced = self.unplaced()
-        place.setEnabled(ready and bool(unplaced))
-        labels = {"map": "Carte", "indicator": "Carte de chiffres", "chart": "Graphique", "table": "Tableau",
-                  "text": "Texte", "image": "Image", "sources": "Sources", "group": "Groupe",
-                  "filter": "Filtre"}
-        for component in unplaced:
-            title = component.options.get("title") or component.options.get("text", "")[:30] or component.id
-            place.addAction(f"{labels.get(component.type, component.type)} : {title}",
-                            lambda cid=component.id: self.place_here(cid))
-
     def component(self, cid: str):
         return next(c for c in self.content.dashboard.components if c.id == cid)
 
@@ -1700,6 +1760,11 @@ class LayoutCanvas(QWidget):
             self.selected = None
             self._chart_cache = {}
         self.page_id = page_id
+        index = self.page_box.findData(page_id)
+        if index >= 0 and index != self.page_box.currentIndex():
+            self.page_box.blockSignals(True)
+            self.page_box.setCurrentIndex(index)
+            self.page_box.blockSignals(False)
         self.tiles = {}                       # d'abord : vider la scène émet selectionChanged
         self.scene.blockSignals(True)
         self.scene.clear()
@@ -1715,15 +1780,21 @@ class LayoutCanvas(QWidget):
         self.show_status()
         if hasattr(self, "lock_button"):
             self.update_align_actions()
+        self.page_changed.emit()
 
     def _resize_page(self) -> None:
         rows = page_rows(self.frames.get(self.page_id, {})) + 4
         self.scene.setSceneRect(QRectF(-GAP, -GAP, PAGE_WIDTH + 2 * GAP, rows * (ROW + GAP) + GAP))
 
     def fit(self) -> None:
-        rows = max(page_rows(self.frames.get(self.page_id, {})), 8)
-        self.view.fitInView(QRectF(-GAP, -GAP, PAGE_WIDTH + 2 * GAP, rows * (ROW + GAP)),
-                            Qt.AspectRatioMode.KeepAspectRatio)
+        """La page sur toute la largeur ; une page plus haute que la fenêtre se fait défiler."""
+        width = self.view.viewport().width()
+        if width <= 40:
+            return
+        scale = min(2.5, (width - 4) / (PAGE_WIDTH + 2 * GAP))
+        self.view.resetTransform()
+        self.view.scale(scale, scale)
+        self.view.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
 
     def show_status(self) -> None:
         frames = self.frames.get(self.page_id, {})
@@ -1781,7 +1852,6 @@ class LayoutCanvas(QWidget):
         self.filter_bar.setVisible(consulting and bool(self.filters))
         self.align_button.setVisible(not consulting)
         self.lock_button.setVisible(not consulting)
-        self.add_button.setVisible(not consulting)
         self.update_align_actions()
         for tile in self.tiles.values():
             tile.set_editing(self.editing)
@@ -1826,7 +1896,6 @@ class LayoutCanvas(QWidget):
         self.lock_button.setEnabled(bool(tiles))
         self.lock_button.setText("Déverrouiller" if tiles and all(t.frame.locked for t in tiles)
                                  else "Verrouiller")
-        self.add_button.setEnabled(self.editing and self.content is not None and self.page_id is not None)
         self.show_props()
 
     # ---- verrou
@@ -1862,41 +1931,31 @@ class LayoutCanvas(QWidget):
             return None
         options = dict(options or {})
         if kind == "map":
-            options = self.ask_map(options)
+            options = self.default_map(options)
             if options is None:
                 return None
-        if kind == "image" and not options.get("file"):
+        if kind == "image" and not options.get("file"):     # seul choix sans valeur par défaut possible
             file, _ = QFileDialog.getOpenFileName(self, "Image ou logo", "",
                                                   "Images (" + " ".join(f"*{e}" for e in IMAGE_TYPES) + ")")
             if not file:
                 return None
             options["file"] = file
-        if kind in ("filter", "table") and "dataset" not in options and len(self.datasets()) > 1:
-            names = [name for _id, name in self.datasets()]
-            name, ok = QInputDialog.getItem(self, "Données", "Données lues :", names, 0, False)
-            if not ok:
-                return None
-            options["dataset"] = dict((n, i) for i, n in self.datasets())[name]
         if not options.get("dataset"):
             options.pop("dataset", None)
         if kind in ("filter", "table") and not options.get("fields"):
-            columns = self.columns_of(options.get("dataset"))
-            limit = MAX_FILTERS if kind == "filter" else 12
-            fields = self.ask_choice("Champs", f"Champs ({limit} au plus) :", [(n, n) for n in columns], [])
+            fields = self.default_fields(kind, options.get("dataset"))
             if not fields:
+                self.status.setText("Aucun champ utilisable pour cet élément.")
                 return None
-            options["fields"] = fields[:limit]
-        if kind == "group" and "title" not in options:
-            title, ok = QInputDialog.getText(self, "Groupe", "Titre du groupe :")
-            if not ok:
-                return None
-            options["title"] = title.strip()[:120]
+            options["fields"] = fields
+        if kind == "group":
+            options.setdefault("title", "Groupe")
         if kind == "image":
             options.setdefault("alt", "")
         elif kind in ("filter", "table", "group", "map"):
             pass
         else:
-            options.setdefault("text", "Titre" if options.get("style") == "title" else "")
+            options.setdefault("text", "Titre" if options.get("style") == "title" else "Votre texte")
             options.setdefault("align", "left")
         dashboard = self.content.dashboard
         used = {c.id for c in dashboard.components}
@@ -1908,33 +1967,48 @@ class LayoutCanvas(QWidget):
         self.undo_stack.push(DecorCommand(self, self.page_id, Component(cid, kind, options), frame, True))
         return cid
 
-    def ask_map(self, options: dict) -> dict | None:
-        """Variable d'une carte à comparer ; `options` déjà complètes : rien n'est demandé."""
+    def suggestions(self, dataset: str | None) -> dict[str, list[str]]:
+        """Champs qui ont un sens (jamais un identifiant) : nombres, catégories, nom des entités."""
+        given = self.content.suggestions.get(dataset) if self.content else None
+        if given:
+            return given
+        columns = [n for n in self.columns_of(dataset) if n.lower() not in ("fid", "id", "gid", "ogc_fid")]
+        numbers = [n for n in columns if not is_category(self.columns_of(dataset)[n])]
+        others = [n for n in columns if n not in numbers]
+        return {"numbers": numbers, "categories": others, "names": others}
+
+    def default_fields(self, kind: str, dataset: str | None) -> list[str]:
+        found = self.suggestions(dataset)
+        if kind == "filter":
+            return (found["categories"] or found["names"] or found["numbers"])[:1]
+        picked = [*found["names"][:1], *found["numbers"][:5], *found["categories"][:1]]
+        return list(dict.fromkeys(picked))[:12]
+
+    def default_map(self, options: dict) -> dict | None:
+        """Carte à comparer : une variable numérique pas encore cartographiée, réglable ensuite."""
         content = self.content
         if content.dashboard.map is None:
-            self.status.setText("Choisissez d'abord une carte principale (section Carte et dashboard).")
+            self.status.setText("Choisissez d'abord une carte principale.")
             return None
         if sum(c.type == "map" for c in content.dashboard.components) > MAX_EXTRA_MAPS:
             self.status.setText(f"Au plus {MAX_EXTRA_MAPS} cartes à comparer.")
             return None
         if not options.get("field"):
-            names = list(content.columns)
-            name, ok = QInputDialog.getItem(self, "Carte à comparer", "Variable :", names, 0, False)
-            if not ok:
+            found = self.suggestions(None)
+            spec = content.dashboard.map
+            shown = {spec.field, spec.color} | {c.options.get("field") for c in content.dashboard.components
+                                                if c.type == "map"}
+            shown |= {i.numerator for i in content.dashboard.indicators if i.id == spec.indicator}
+            candidates = [n for n in found["numbers"] if n not in shown] or found["numbers"] \
+                or found["categories"]
+            if not candidates:
+                self.status.setText("Aucune variable à comparer.")
                 return None
-            options["field"] = name
-        if "denominator" not in options:
-            numbers = [n for n, values in content.columns.items()
-                       if n != options["field"] and not is_category(values)]
-            name, ok = QInputDialog.getItem(self, "Carte à comparer", "Rapporter à :",
-                                            ["(aucun)", *numbers], 0, False)
-            if not ok:
-                return None
-            options["denominator"] = name if name != "(aucun)" else ""
-        if not options["denominator"]:
-            del options["denominator"]
-        options.setdefault("shared", True)
-        options.setdefault("title", options["field"])
+            options["field"] = candidates[0]
+        if not options.get("denominator"):
+            options.pop("denominator", None)
+        options.setdefault("shared", comparable(content.dashboard, options, content.names()))
+        options.setdefault("title", content.names().get(options["field"], options["field"]))
         return options
 
     def refresh_maps(self) -> None:
@@ -1994,25 +2068,27 @@ class LayoutCanvas(QWidget):
 
     def show_props(self) -> None:
         tile = self.decor_tile()
-        self.props.setVisible(tile is not None)
+        self.props.setEnabled(tile is not None)
+        visible = set()
+        if tile is not None:
+            visible = {"text": {"style", "align", "text"}, "image": {"file", "alt"}, "group": {"alt"},
+                       "map": {"alt", "map", "denominator", "shared"},
+                       "filter": {"fields", "targets"}, "table": {"fields"}}.get(tile.kind, set())
+            if tile.kind in ("filter", "table") and len(self.datasets()) > 1:
+                visible.add("dataset")
+        for key, holder in self.prop_rows.items():
+            holder.setVisible(key in visible)
         if tile is None:
             return
         options = self.component(tile.cid).options
-        text = tile.kind == "text"
-        for widget in (self.prop_style, self.prop_align, self.prop_text):
-            widget.setVisible(text)
-        for widget in (self.prop_file, self.prop_browse):
-            widget.setVisible(tile.kind == "image")
-        self.prop_alt.setVisible(tile.kind in ("image", "group", "map"))
-        self.prop_shared.setVisible(tile.kind == "map")
-        self.prop_alt.setPlaceholderText("Titre du groupe" if tile.kind == "group"
-                                         else "Titre de la carte" if tile.kind == "map"
-                                         else "Description de l'image (lue par les lecteurs d'écran)")
-        self.prop_fields.setVisible(tile.kind in ("filter", "table"))
-        self.prop_targets.setVisible(tile.kind == "filter")
-        for widget in (self.prop_style, self.prop_align, self.prop_text, self.prop_alt):
+        widgets = (self.prop_style, self.prop_align, self.prop_text, self.prop_alt, self.prop_shared,
+                   self.prop_field, self.prop_denominator, self.prop_dataset)
+        for widget in widgets:
             widget.blockSignals(True)
-        if text:
+        self.prop_alt_label.setText("Titre du groupe" if tile.kind == "group" else
+                                    "Titre de la carte" if tile.kind == "map" else
+                                    "Description de l'image (lue par les lecteurs d'écran)")
+        if tile.kind == "text":
             self.prop_style.setCurrentIndex(max(0, self.prop_style.findData(options.get("style", "text"))))
             self.prop_align.setCurrentIndex(max(0, self.prop_align.findData(options.get("align", "left"))))
             if self.prop_text.toPlainText() != options.get("text", ""):
@@ -2020,13 +2096,37 @@ class LayoutCanvas(QWidget):
         elif tile.kind == "image":
             self.prop_file.setText(Path(options.get("file", "")).name)
             self.prop_file.setToolTip(options.get("file", ""))
-            self.prop_alt.setText(options.get("alt", ""))
-        elif tile.kind in ("group", "map"):
-            self.prop_alt.setText(options.get("title", ""))
-            self.prop_shared.blockSignals(True)
+        if tile.kind in ("group", "map", "image"):
+            text = options.get("alt" if tile.kind == "image" else "title", "")
+            if self.prop_alt.text() != text:
+                self.prop_alt.setText(text)
+        if tile.kind == "map":
             self.prop_shared.setChecked(options.get("shared", True))
-            self.prop_shared.blockSignals(False)
-        for widget in (self.prop_style, self.prop_align, self.prop_text, self.prop_alt):
+            found, names = self.suggestions(None), self.content.names()
+            for box, key, empty, pool in (
+                    (self.prop_field, "field", False, [*found["numbers"], *found["categories"]]),
+                    (self.prop_denominator, "denominator", True, found["numbers"])):
+                box.clear()
+                if empty:
+                    box.addItem("(aucun)", "")
+                current = options.get(key, "")
+                for name in dict.fromkeys([*pool, *([current] if current else [])]):
+                    box.addItem(names.get(name, name), name)
+                box.setCurrentIndex(max(0, box.findData(current)))
+        if tile.kind in ("filter", "table"):
+            self.prop_dataset.clear()
+            for key, name in self.datasets():
+                self.prop_dataset.addItem(name, key or "")
+            current = self.prop_dataset.findData(options.get("dataset") or "")
+            self.prop_dataset.setCurrentIndex(max(0, current))
+            names = self.content.names(options.get("dataset"))
+            fields = options.get("fields") or ([options["field"]] if options.get("field") else [])
+            columns = list(self.columns_of(options.get("dataset")))
+            ordered = [*[f for f in fields if f in columns], *[c for c in columns if c not in fields]]
+            self._fill_checks(self.prop_fields, [(c, names.get(c, c)) for c in ordered], fields)
+        if tile.kind == "filter":
+            self._fill_checks(self.prop_targets, self.target_choices(), options.get("targets", []))
+        for widget in widgets:
             widget.blockSignals(False)
 
     def _props_edited(self, *_args) -> None:
@@ -2044,10 +2144,47 @@ class LayoutCanvas(QWidget):
             if options.get("shared", True) != self.prop_shared.isChecked():
                 options["shared"] = self.prop_shared.isChecked()
                 self.refresh_maps()
-        else:
+        elif tile.kind == "image":
             options["alt"] = self.prop_alt.text()[:MAX_ALT]
         tile.update()
         self.changed.emit()
+
+    def _map_edited(self, *_args) -> None:
+        tile = self.decor_tile()
+        if tile is None or tile.kind != "map":
+            return
+        options = self.component(tile.cid).options
+        previous = self.content.names().get(options.get("field"), options.get("field"))
+        options["field"] = self.prop_field.currentData()
+        if options.get("title") in (previous, ""):          # le titre automatique suit la variable
+            options["title"] = self.content.names().get(options["field"], options["field"])
+        if self.prop_denominator.currentData():
+            options["denominator"] = self.prop_denominator.currentData()
+        else:
+            options.pop("denominator", None)
+        # échelle commune quand la nouvelle variable est comparable ; la case reste à la main ensuite
+        options["shared"] = comparable(self.content.dashboard, options, self.content.names())
+        self.refresh_maps()
+        self.show_props()
+        self.changed.emit()
+
+    def _dataset_edited(self, *_args) -> None:
+        tile = self.decor_tile()
+        if tile is None or tile.kind not in ("filter", "table"):
+            return
+        options = self.component(tile.cid).options
+        dataset = self.prop_dataset.currentData() or None
+        fields = self.default_fields(tile.kind, dataset)
+        if not fields:
+            return
+        options.pop("field", None)
+        options.pop("targets", None)
+        options.pop("dataset", None)
+        if dataset:
+            options["dataset"] = dataset
+        options["fields"] = fields
+        self._filters_edited(tile)
+        self.show_props()
 
     def change_image(self, file: str | None = None) -> None:
         tile = self.decor_tile()
@@ -2088,7 +2225,7 @@ class LayoutCanvas(QWidget):
             owner = (tile.id, page.id, tile.options.get("targets") or [], dataset)
             self.filter_owners += [owner] * len(built)
         self.filter_row.addWidget(QLabel("Filtres :"))
-        for f, owner in zip(self.filters, self.filter_owners, strict=True):
+        for f, owner in zip_strict(self.filters, self.filter_owners):
             button = QToolButton()
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
             menu = QMenu(button)
@@ -2171,7 +2308,7 @@ class LayoutCanvas(QWidget):
     def set_range(self, name: str, low: float, high: float) -> None:
         _f, _button, widget = self.filter_widgets[name]
         boxes = widget.findChildren(QDoubleSpinBox)
-        for box, value in zip(boxes, (low, high), strict=False):
+        for box, value in zip(boxes, (low, high)):
             box.blockSignals(True)
             box.setValue(value)
             box.blockSignals(False)
@@ -2197,13 +2334,13 @@ class LayoutCanvas(QWidget):
                 for k in range(widget.count()):
                     widget.item(k).setCheckState(Qt.CheckState.Unchecked)
             elif f.kind == "dates":
-                for box, value in zip(widget.findChildren(QDateEdit), (f.first, f.last), strict=False):
+                for box, value in zip(widget.findChildren(QDateEdit), (f.first, f.last)):
                     box.blockSignals(True)
                     box.setDate(QDate.fromString(value, "yyyy-MM-dd"))
                     box.blockSignals(False)
             else:
                 boxes = widget.findChildren(QDoubleSpinBox)
-                for box, value in zip(boxes, (f.minimum, f.maximum), strict=False):
+                for box, value in zip(boxes, (f.minimum, f.maximum)):
                     box.blockSignals(True)
                     box.setValue(value)
                     box.blockSignals(False)
@@ -2231,7 +2368,7 @@ class LayoutCanvas(QWidget):
             button.setText(f.name + (f" ({len(f.chosen)})" if f.chosen else ""))
             owner = self.filter_owners[next(k for k, g in enumerate(self.filters) if g is f)]
             dataset = owner[3] if owner else None
-            same = [g for g, o in zip(self.filters, self.filter_owners, strict=True)   # même portée
+            same = [g for g, o in zip_strict(self.filters, self.filter_owners)   # même portée
                     if (o[3] if o else None) == dataset
                     and (o is None or (owner is not None and o[1] == owner[1]))]
             numbers = counts(f, same, len(f.column) if dataset else count)
@@ -2281,7 +2418,7 @@ class LayoutCanvas(QWidget):
     def visible_for(self, cid: str | None) -> list[bool] | None:
         if not self.content:
             return None
-        pairs = [(f, o) for f, o in zip(self.filters, self.filter_owners, strict=True)
+        pairs = [(f, o) for f, o in zip_strict(self.filters, self.filter_owners)
                  if self.applies(o, cid)]
         main = [f for f, o in pairs if o is None or not o[3]]
         joined = [(f, o[3]) for f, o in pairs if o is not None and o[3] and f.active]
@@ -2320,7 +2457,7 @@ class LayoutCanvas(QWidget):
         c = self.content
         rows = rows_for(c.dashboard, dataset, self.rows(), c.count, c.columns, self.columns_of(dataset),
                         selected=self.selected is not None)
-        own = [f for f, o in zip(self.filters, self.filter_owners, strict=True)
+        own = [f for f, o in zip_strict(self.filters, self.filter_owners)
                if o is not None and o[3] == dataset and dataset and f.active and self.applies(o, self.scope)]
         return [r for r in rows if all(f.passes(r) for f in own)] if own else rows
 

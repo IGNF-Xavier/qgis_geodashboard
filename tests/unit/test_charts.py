@@ -10,6 +10,7 @@ from qgis_geodashboard_builder.core.charts import (
 )
 from qgis_geodashboard_builder.core.model import Role
 from qgis_geodashboard_builder.core.profiler import profile_table
+from qgis_geodashboard_builder.core.seq import zip_strict
 from qgis_geodashboard_builder.core.templates import required_fields
 
 COLUMNS = {
@@ -57,7 +58,7 @@ def test_pyramid_long_and_wide_formats():
 def test_bar_uses_the_indicator_on_each_group():
     data = compute_chart({"kind": "bar", "category": "ZONE", "indicator": "x"}, COLUMNS,
                          indicator_value=lambda rows: float(sum(COLUMNS["AGRI"][i] for i in rows)))
-    assert dict(zip(data.categories, [v[0] for v in data.values], strict=True)) == {
+    assert dict(zip_strict(data.categories, [v[0] for v in data.values])) == {
         "A": 3.0, "B": 3.0, "(vide)": 4.0}
 
 

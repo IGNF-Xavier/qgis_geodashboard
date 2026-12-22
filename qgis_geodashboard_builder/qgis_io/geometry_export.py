@@ -14,6 +14,7 @@ from qgis.core import (
     QgsGeometry,
 )
 
+from ..core.seq import zip_strict
 from ..exporters.manifest import ExportCancelled
 
 DEFAULT_TOLERANCE_RATIO = 1 / 5000       # de la diagonale de l'emprise (P1 : ~200 m pour la France)
@@ -117,7 +118,7 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
             if len(parts) != sum(len(group) for group in pieces):
                 raise RuntimeError("nombre de parties inattendu")
             start = 0
-            for i, group in zip(present, pieces, strict=True):
+            for i, group in zip_strict(present, pieces):
                 part = parts[start:start + len(group)]
                 items[i] = part[0] if len(part) == 1 else QgsGeometry.collectGeometry(part)
                 start += len(group)
