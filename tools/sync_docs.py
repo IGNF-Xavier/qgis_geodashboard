@@ -10,6 +10,8 @@ guide = (ROOT / "qgis_geodashboard_builder" / "help" / "guide.md").read_text(enc
 
 # titre exact -> (image, légende) ; l'image est insérée juste après le titre
 PICTURES = {
+    "#### Décrire ses données (facultatif)": ("description-donnees.png",
+                                              "Le bloc « Description des données » de la page « Données »"),
     "### Accueil": ("accueil.png", "L'accueil"),
     "### Profils": ("profils.png", "Gestion des profils"),
     "### 1. Données": ("t1-02-donnees-lues.png", "Étape Données, après la lecture de la couche"),

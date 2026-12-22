@@ -147,7 +147,7 @@ def restore(dashboard: Dashboard) -> Saved:
         _filter_fields(options.get("filter", {})), options.get("chart", {}).get("category"),
         layout, titles, list(source.notes) if source else [], source.citation_field if source else None,
         Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
-                 tuple(dashboard.missing_texts), tuple(dashboard.humanize)),
+                 tuple(dashboard.missing_texts), tuple(dashboard.humanize), dict(dashboard.value_labels)),
         {f.name: f.role for f in dashboard.fields},
         {f.name for f in dashboard.fields if f.confirmed_by_user}, shown_cards(dashboard),
         [dict(c.options, kind=c.options.get("kind") or "bar") for c in dashboard.components
@@ -353,6 +353,7 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
         dashboard.numeric_text = list(cleaning.numeric_text)
         dashboard.missing_texts = list(cleaning.missing_texts)
         dashboard.humanize = list(cleaning.humanize)
+        dashboard.value_labels = {k: dict(v) for k, v in cleaning.value_labels.items()}
     labels = labels or {}
     units, years = units or {}, years or {}
     dashboard.fields = [FieldSpec("s1", name, role, units.get(name) or None, name in confirmed,

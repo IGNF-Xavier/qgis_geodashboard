@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from .hierarchy import normal_code
+
 MISSING_MARKERS = {"-", "–", "—", "n/a", "na", "..", "...", "…", "x", "nd", "n.d."}
 _NUMBER = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
 _AMBIGUOUS = re.compile(r"^[+-]?\d{1,3},\d{3}$")          # 1,234 : millier ou décimale ?
@@ -31,9 +33,11 @@ class Cleaning:
     numeric_text: tuple[str, ...] = ()
     missing_texts: tuple[str, ...] = ()
     humanize: tuple[str, ...] = ()
+    value_labels: Mapping[str, Mapping[str, str]] = field(default_factory=dict)   # champ -> code -> libellé
 
     def is_empty(self) -> bool:
-        return not (self.missing_values or self.numeric_text or self.missing_texts or self.humanize)
+        return not (self.missing_values or self.numeric_text or self.missing_texts or self.humanize
+                    or self.value_labels)
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,7 @@ class CleaningReport:
     converted: tuple[str, ...]
     replaced_texts: Mapping[str, int] = field(default_factory=dict)
     humanized: tuple[str, ...] = ()
+    translated: tuple[str, ...] = ()
 
     def messages(self) -> list[str]:
         notes = [f"{n} valeur(s) {code:g} traitée(s) comme manquante(s)" for code, n in self.replaced.items()]
@@ -106,6 +111,8 @@ class CleaningReport:
             notes.append(f"{len(self.converted)} champ(s) texte converti(s) en nombres")
         if self.humanized:
             notes.append(f"{len(self.humanized)} champ(s) : libellés camelCase rendus lisibles")
+        if self.translated:
+            notes.append(f"{len(self.translated)} champ(s) : codes remplacés par leur libellé")
         return notes
 
 
@@ -297,6 +304,14 @@ def analyze(columns: Mapping[str, Sequence[object]], official: Sequence[float] =
                     tuple(examples[:3]))
 
 
+def translate_codes(values: Sequence[object], labels: Mapping[str, str]) -> list | None:
+    """Codes remplacés par leur libellé ; None si aucune valeur n'est un code connu."""
+    keys = [None if v is None else normal_code(v) for v in values]
+    if not any(k in labels for k in keys if k is not None):
+        return None
+    return [None if k is None else labels.get(k, k) for k in keys]
+
+
 def apply_cleaning(columns: Mapping[str, Sequence[object]],
                    cleaning: Cleaning) -> tuple[dict[str, list], CleaningReport]:
     """Colonnes nettoyées (copies) et ce qui a été fait. Sans effet si `cleaning` est vide."""
@@ -304,6 +319,7 @@ def apply_cleaning(columns: Mapping[str, Sequence[object]],
     replaced: dict[float, int] = {}
     converted: list[str] = []
     humanized: list[str] = []
+    translated: list[str] = []
     replaced_texts: dict[str, int] = {}
     codes = set(cleaning.missing_values)
     shown = {text_key(t): t for t in cleaning.missing_texts}
@@ -325,5 +341,10 @@ def apply_cleaning(columns: Mapping[str, Sequence[object]],
                 if _is_number(v) and float(v) in codes:
                     replaced[float(v)] = replaced.get(float(v), 0) + 1
                     column[i] = None
+        labels = cleaning.value_labels.get(name)
+        if labels and (renamed := translate_codes(column, labels)) is not None:
+            column = renamed
+            translated.append(name)
         out[name] = column
-    return out, CleaningReport(replaced, tuple(converted), replaced_texts, tuple(humanized))
+    return out, CleaningReport(replaced, tuple(converted), replaced_texts, tuple(humanized),
+                              tuple(translated))

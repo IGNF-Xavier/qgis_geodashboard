@@ -1,6 +1,6 @@
 # Décisions
 
-> **État au 22 décembre 2026 (version 1.0.5).** Les décisions proposées au départ sont indiquées telles qu'elles
+> **État au 22 décembre 2026 (version 1.0.6).** Les décisions proposées au départ sont indiquées telles qu'elles
 > ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
@@ -32,3 +32,4 @@
 | D20 | Navigation dans le dashboard | La molette fait défiler la page (zoom avec Ctrl) ; les exports d'une tuile sont réunis dans un menu |
 | D21 | Accessibilité | Les points mesurables du RGAA sont traités et testés ; aucune conformité n'est revendiquée |
 | D22 | Versions | Versions expérimentales, publiées en pré-version |
+| D23 | Descriptions de données | Facultatives : SDMX, ISO 19110, projet QGIS, Data Package, dans cet ordre de priorité ; elles proposent, les réglages à la main l'emportent |

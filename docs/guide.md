@@ -4,7 +4,7 @@ title: Guide utilisateur
 
 # Guide utilisateur
 
-Version 1.0.5, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.6, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -111,6 +111,37 @@ Choisissez la couche. L'extension indique le nombre d'entités, de champs, le sy
 coordonnées et les problèmes bloquants (couche invalide, sans géométrie, de lignes, vide).
 « Lire les données » charge les valeurs en arrière-plan (60 champs au plus). Votre couche
 n'est jamais modifiée.
+
+#### Décrire ses données (facultatif)
+
+![Le bloc « Description des données » de la page « Données »](assets/img/description-donnees.png)
+
+Si vos données sont déjà décrites, le plugin reprend la description au lieu de deviner. Trois sources sont
+possibles, ensemble ou séparément :
+
+- **le projet QGIS**, sans rien faire : alias et commentaires des champs, listes de valeurs, domaines de la
+  base, relations et jointures du projet, relations écrites dans un GeoPackage, une géodatabase ou PostgreSQL ;
+- **un fichier**, par « Ajouter une description… » : structure **SDMX** (ISO 17369, SDMX-ML 2.1 ou 3.0),
+  catalogue d'entités **ISO 19110** (XML), ou **Data Package** (`datapackage.json` ou Table Schema).
+
+Ce qui en est repris : libellés des champs, unités, libellés à la place des codes (case à décocher pour garder
+les codes), valeurs « sans information », champs à ne pas additionner, texte d'accueil, **tables liées**
+(« Ajouter les tables liées ») et rattachements proposés par l'assistant des niveaux. Ce que vous réglez à la
+main l'emporte toujours. Si deux sources se contredisent, l'ordre de priorité est : SDMX, ISO 19110, projet
+QGIS, Data Package.
+
+Une table est reconnue par son nom (celui de la couche ou du fichier), sinon par ses champs.
+
+Ce que ces formats ne disent pas :
+
+- **ISO 19110** déclare des associations et leurs cardinalités, mais pas les champs qui les portent : le plugin
+  retient le seul champ de même nom des deux côtés, à vérifier.
+- **SDMX** ne décrit que la structure : les données (CSV dont les colonnes sont les identifiants SDMX) se
+  chargent dans QGIS. Un code de total (`_T`) est signalé, pour ne pas compter deux fois.
+- Seul le **Data Package** a une place pour les unités et le caractère additif, par deux propriétés propres au
+  plugin : `"unit": "%"` et `"additive": false`.
+- Aucun ne sait dire qu'un libellé de colonne est rangé dans une autre colonne (`categorie_1`, `valeur_1`,
+  `categorie_2`…) : ce cas relève des « Couches statistiques décrites par un profil », plus bas.
 
 #### Niveaux géographiques (filtre imbriqué)
 

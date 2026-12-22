@@ -3,19 +3,18 @@
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navigateur, sans QGIS ni connexion.
 
-> 🧪 **Version 1.0.5, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.6, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.0.5
+## 🆕 Nouveau dans la 1.0.6
 
-- **Exports réunis** : un bouton « ⋯ » par carte, graphique ou tableau (CSV, SVG, PNG).
-- **Navigation** : la molette fait défiler la page ; Ctrl + molette zoome la carte.
-- **Accessibilité** : clavier et lecture dans l'ordre de l'écran, choix d'une entité sans la souris, graphiques
-  et tableaux nommés ([ce qui est couvert et ce qui manque](https://ignf-xavier.github.io/qgis_geodashboard/dashboard-exporte#accessibilité-rgaa)).
-- **Cartes à comparer** : un seul dégradé pour des nombres ou des parts, avec un réglage « Couleurs ».
+- **Description des données** : si vos données sont déjà décrites (projet QGIS, SDMX, ISO 19110,
+  Data Package), le plugin en reprend les libellés, les unités, les listes de codes et les jointures
+  ([mode d'emploi](https://ignf-xavier.github.io/qgis_geodashboard/guide#décrire-ses-données-facultatif)).
+- **Correction** : retirer la couche pendant que l'assistant est ouvert ne provoque plus d'erreur.
 
 Détail dans le [journal des modifications](CHANGELOG.md).
 
@@ -28,6 +27,7 @@ Détail dans le [journal des modifications](CHANGELOG.md).
 - **Quatorze types de graphiques**, du diagramme en barres au diagramme de Sankey.
 - **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre, un territoire ou une sélection
   sur la carte met tout à jour.
+- **Descriptions de données** facultatives : projet QGIS, SDMX, ISO 19110, Data Package.
 - **Tables complémentaires** jointes à la couche, **modèles réutilisables** et **rapport de qualité** des données.
 - **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).
 - **Couches statistiques décrites par des fichiers** : un *profil* JSON dit comment lire vos tables, une

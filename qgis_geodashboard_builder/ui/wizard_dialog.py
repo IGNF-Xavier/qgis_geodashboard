@@ -70,14 +70,20 @@ from ..core.charts import (
     row_label,
 )
 from ..core.classification import ClassificationError
-from ..core.cleaning import Cleaning, analyze, apply_cleaning, carry_over, parse_codes, parse_texts
+from ..core.cleaning import (
+    Cleaning,
+    analyze,
+    apply_cleaning,
+    carry_over,
+    parse_codes,
+    parse_texts,
+)
 from ..core.config import MAX_NOTES, PRINT_ORIENTATIONS, PRINT_SIZES, ConfigError
-from ..core.forms import is_year_column
 from ..core.header import LOGO_TYPES, MAX_ALT, MAX_BRAND, logo_problem
 from ..core.indicators import compute
 from ..core.maps import MAIN_MAP
 from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
-from ..core.profiler import Kind, profile_table
+from ..core.profiler import profile_table
 from ..core.quality import Table as QualityTable
 from ..core.quality import report as quality_report
 from ..core.templates import DEFAULT_PAGE_TITLES, MAX_CARDS, MAX_FILTERS, required_fields
@@ -114,6 +120,7 @@ from ..qgis_io.layer_reader import (
 )
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
 from .catalogue_dialog import CatalogueDialog, user_catalogue_path
+from .descriptions import DescriptionActions, gone
 from .editor_actions import ELEMENT_PANEL, EditorActions
 from .help_panel import HelpPanel, handle_text, toggle_text
 from .home_page import HomePage, StatisticsPage
@@ -186,7 +193,7 @@ def _combo(parent: QWidget | None = None) -> QComboBox:
     return QComboBox(parent)
 
 
-class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
+class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActions, QDialog):
     canvas_sections = CANVAS_SECTIONS
 
     def __init__(self, parent: QWidget | None = None, project: QgsProject | None = None) -> None:
@@ -703,7 +710,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             self.sync_structure()
 
     def refresh_if_changed(self) -> None:
-        if (self.table is not None and self.screens.currentIndex() == EDITOR
+        if (self.table is not None and not gone(self.layer) and self.screens.currentIndex() == EDITOR
                 and self.pages.currentIndex() in CANVAS_SECTIONS and self.current_state() != self.rendered):
             self.refresh_layout()
 
@@ -791,6 +798,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
         self.layer_info = QLabel()
         self.layer_info.setWordWrap(True)
         layout.addWidget(self.layer_info)
+        layout.addWidget(self._description_box())
         self.read_button = QPushButton("Lire les données")
         layout.addWidget(self.read_button)
         self.read_status = QLabel()
@@ -902,7 +910,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
         used = {e["id"] for e in self.extra}
         sid = source_id or next(f"s{n}" for n in range(2, 100) if f"s{n}" not in used)
         entry = {"id": sid, "layer": layer, "name": layer.name(), "columns": None, "table": None,
-                 "roles": {}, "join_field": join_field, "join_to": join_to, "notes": list(notes or [])}
+                 "raw": None, "roles": {}, "join_field": join_field, "join_to": join_to,
+                 "notes": list(notes or [])}
         self.extra.append(entry)
         names = field_names(layer)[:MAX_FIELDS]
         task = ReadColumnsTask(layer, names, on_done=lambda c, e=entry: self.extra_read(e, c),
@@ -917,19 +926,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
     def extra_read(self, entry: dict, columns: dict) -> None:
         if entry not in self.extra:
             return
-        cleaned, _report = apply_cleaning(columns, self.cleaning) if self.cleaning else (columns, None)
-        entry["columns"] = cleaned
-        entry["table"] = profile_table(cleaned)
-        roles = {name: proposal.role for name, proposal in entry["table"].roles.items()}
-        for column in entry["table"].columns:        # pas de confirmation ici : tout nombre est une mesure
-            if column.kind is Kind.NUMERIC and is_year_column(column.name, cleaned.get(column.name, [])):
-                roles[column.name] = Role.NOMINAL    # sauf des années : elles servent d'axe
-            elif column.kind is Kind.NUMERIC and roles.get(column.name) not in wizard.NUMERIC_ROLES:
-                roles[column.name] = Role.MEASURE
-        entry["roles"] = roles
+        entry["raw"] = columns
+        self.refresh_description_values()
+        self.profile_extra(entry)
+        cleaned = entry["columns"]
         rows = len(next(iter(cleaned.values()))) if cleaned else 0
         self.extra_note.setText(f"« {entry['name']} » lue : {rows} ligne(s), {len(cleaned)} champ(s). "
                                 "Choisissez-la comme « Données » d'une carte de chiffres ou d'un graphique.")
+        self.refresh_description()
         self.fill_extra_list()
         self.refresh_extra_users()
 
@@ -950,6 +954,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
                                     "l'utilisaient sont à corriger.")
         self.fill_extra_list()
         self.fill_extra_choices()
+        self.refresh_description()
         self.refresh_extra_users()
 
     def show_extra_notes(self, row: int) -> None:
@@ -1111,9 +1116,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
         self.schema = LayerSchema(info.name, info.geometry,
                                   tuple(FieldSchema(f.name, f.kind) for f in info.fields))
         spec = default_registry.cleaning_spec(self.schema)
+        found = self.read_descriptions(layer, columns)
+        codes, texts = self.split_missing(found.missing)
+        maybe_codes, maybe_texts = self.split_missing(found.suggested)
         self.proposal = analyze(
-            columns, spec.official if spec else (), spec.suggested if spec else (),
-            spec.official_texts if spec else (), spec.suggested_texts if spec else ())
+            columns, (*(spec.official if spec else ()), *codes),
+            (*(spec.suggested if spec else ()), *maybe_codes),
+            (*(spec.official_texts if spec else ()), *texts),
+            (*(spec.suggested_texts if spec else ()), *maybe_texts))
         if before is not None:       # relecture de la même couche : on garde les choix déjà faits
             old_proposal, old_cleaning, confirmed, roles = before
             cleaning = carry_over(old_proposal, old_cleaning, self.proposal)
@@ -1139,6 +1149,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             self.user_labels = {}
             self.user_units, self.user_years = {}, {}
             self.overlays = []
+            self.saved_value_labels = {}
             self.clear_levels()
         self.recompute()
         self.fill_overlays()
@@ -1193,6 +1204,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             self.status_label.setText("Choisissez d'abord une couche.")
             return
         abstract, facts = layer_metadata.parts(self.layer)
+        abstract = abstract or self.data_plan.description
         if not abstract and not facts:
             self.status_label.setText("Cette couche n'a pas de métadonnées à reprendre.")
             return
@@ -1318,7 +1330,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
         self.manual_edit.setText(", ".join(f"{c:g}" for c in self.manual_codes))
         self.manual_texts_edit.setText("; ".join(self.manual_texts))
         self.manual_note.setText("")
-        self.cleaning = saved.cleaning
+        self.saved_value_labels = dict(saved.cleaning.value_labels)
+        self.cleaning = replace(saved.cleaning, value_labels={})
         self.roles = {n: r for n, r in saved.roles.items() if n in self.raw_columns}
         self.confirmed = {n for n in saved.confirmed if n in self.raw_columns}
         self.user_labels = {n: t for n, t in saved.labels.items() if n in self.raw_columns}
@@ -1397,9 +1410,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
 
     def recompute(self) -> None:
         """Nettoie les colonnes selon les choix en cours, puis refait le profil et les rôles."""
-        self.columns, self.cleaning_report = apply_cleaning(self.raw_columns, self.cleaning)
+        self.refresh_description_values()
+        self.columns, self.cleaning_report = apply_cleaning(self.raw_columns, self.effective_cleaning())
+        for entry in self.extra:
+            if entry["raw"] is not None:
+                self.profile_extra(entry)
         kept = {n: self.roles[n] for n in self.confirmed if n in self.roles}
         self.table = profile_table(self.columns, kept)
+        self.apply_description_roles(self.table, self.data_plan, kept)
         self.adapter_note = ""
         suggestion = default_registry.suggest(self.schema, columns=self.columns)
         self.labels = {}
@@ -1410,6 +1428,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             self.adapter_note = f" Rôles suggérés par l'adaptateur « {suggestion.adapter_id} », à confirmer."
         self.roles = {name: proposal.role for name, proposal in self.table.roles.items()}
         self.totals_cache: dict = {}
+        self.refresh_description()
 
     def display(self, name: str) -> str:
         """Nom du champ, précédé de son libellé quand un adaptateur en fournit un."""
@@ -1426,6 +1445,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
     def effective_labels(self) -> dict[str, str]:
         """Libellé d'un champ : celui saisi ici, sinon celui de l'adaptateur, sinon l'alias de la couche."""
         labels = {n: self.layer_alias(n) for n in getattr(self, "raw_columns", {}) if self.layer_alias(n)}
+        labels.update(getattr(self, "cached_labels", {}))
         labels.update(getattr(self, "labels", {}))
         labels.update({n: v for n, v in self.user_labels.items() if v})
         if ENTITY_FIELD in getattr(self, "raw_columns", {}):
@@ -1617,8 +1637,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             alias_item = QTableWidgetItem(self.layer_alias(column.name))
             alias_item.setFlags(alias_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.fields_table.setItem(row, 1, alias_item)
-            shown = self.user_labels.get(column.name) or self.labels.get(column.name, "") or self.layer_alias(
-                column.name)
+            shown = self.effective_labels().get(column.name, "")
             self.fields_table.setItem(row, 2, QTableWidgetItem(shown))
             box = _combo()
             for role, label in ROLE_LABELS.items():
@@ -1638,7 +1657,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             self.fields_table.setItem(row, 5, QTableWidgetItem(reason))
             flagged = issues.get(column.name, []) + self.total_note(column.name)
             self.fields_table.setItem(row, 6, QTableWidgetItem(" ; ".join(flagged)))
-            self.fields_table.setItem(row, 7, QTableWidgetItem(self.user_units.get(column.name, "")))
+            self.fields_table.setItem(row, 7, QTableWidgetItem(self.effective_units().get(column.name, "")))
             self.fields_table.setItem(row, 8, QTableWidgetItem(self.user_years.get(column.name, "")))
         self.fields_table.blockSignals(False)
 
@@ -1651,14 +1670,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
             values, limit = ((self.user_units, MAX_UNIT) if item.column() == 7
                              else (self.user_years, MAX_YEAR))
             text = item.text().strip()[:limit]
-            if text:
+            if text and not (item.column() == 7 and text == self.cached_units.get(name)):
                 values[name] = text
             else:
                 values.pop(name, None)
             self.update_buttons()
             return
         text = item.text().strip()
-        base = self.labels.get(name, "") or self.layer_alias(name)
+        base = self.labels.get(name, "") or self.cached_labels.get(name, "") or self.layer_alias(name)
         if text and text != base and not (text == name and not base):
             self.user_labels[name] = text
         else:
@@ -3274,9 +3293,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, QDialog):
         dashboard = wizard.build_dashboard(
             self.title_edit.text() or self.layer.name(), self.layer.name(), self.table, self.roles,
             self.confirmed, self.current_choice(), filter_fields=self.checked_filters(),
-            charts=[dict(c) for c in self.charts], cleaning=self.cleaning,
+            charts=[dict(c) for c in self.charts], cleaning=self.effective_cleaning(),
             layout=self.layout_box.currentData(), page_titles=self.page_titles(),
-            cards=self.current_cards(), labels=self.effective_labels(), units=self.user_units,
+            cards=self.current_cards(), labels=self.effective_labels(), units=self.effective_units(),
             years=self.user_years)
         if self.table_columns:                  # colonnes reprises, plus les champs de la carte choisie
             for component in dashboard.components:

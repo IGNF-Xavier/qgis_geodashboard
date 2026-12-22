@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 1.0.6 — version expérimentale
+
+- Description des données, facultative : projet QGIS (alias, listes de valeurs, domaines, relations et
+  jointures), structure SDMX, catalogue ISO 19110, Data Package. Libellés, unités, codes traduits, valeurs
+  manquantes, rôles, tables liées et rattachements de niveaux sont proposés d'après elle.
+- Correction : retirer la couche pendant que l'assistant est ouvert ne provoque plus d'erreur dans l'aperçu.
+
 ## 1.0.5 — version expérimentale
 
 - Cartes à comparer : une carte classée seule ne reprend plus les deux couleurs opposées de la carte principale

@@ -218,7 +218,7 @@ def validate(raw: object) -> list[Issue]:
         root,
         {"format", "formatVersion", "title", "sources", "fields", "indicators", "map",
          "components", "interactions", "metadata", "missingValues", "numericText", "missingTexts",
-         "humanizeLabels", "pages", "overlays", "hierarchy"},
+         "humanizeLabels", "valueLabels", "pages", "overlays", "hierarchy"},
         "$",
     )
     if root.get("format") != FORMAT_NAME:
@@ -445,6 +445,11 @@ def validate(raw: object) -> list[Issue]:
     if texts is not None and not (isinstance(texts, list)
                                   and all(isinstance(v, str) and v.strip() for v in texts)):
         check.error("bad_value", "$.missingTexts", "liste de textes non vides attendue")
+    labels = root.get("valueLabels")
+    if labels is not None and not (isinstance(labels, dict) and all(
+            isinstance(pairs, dict) and all(isinstance(v, str) for v in pairs.values())
+            for pairs in labels.values())):
+        check.error("bad_value", "$.valueLabels", "objet « champ : {code : libellé} » attendu")
     _check_overlays(check, root.get("overlays"))
     if root.get("hierarchy") is not None:
         for where, message in check_hierarchy(root["hierarchy"]):
@@ -530,6 +535,7 @@ def from_dict(raw: dict) -> Dashboard:
         numeric_text=list(raw.get("numericText", [])),
         missing_texts=list(raw.get("missingTexts", [])),
         humanize=list(raw.get("humanizeLabels", [])),
+        value_labels={k: dict(v) for k, v in raw.get("valueLabels", {}).items()},
         pages=[Page(p["id"], p["title"], list(p.get("components", [])),
                     {k: Frame(**v) for k, v in p.get("frames", {}).items()}) for p in raw.get("pages", [])],
         format_version=raw["formatVersion"],
@@ -595,6 +601,8 @@ def to_dict(dashboard: Dashboard) -> dict:
         out["missingTexts"] = list(dashboard.missing_texts)
     if dashboard.humanize:
         out["humanizeLabels"] = list(dashboard.humanize)
+    if dashboard.value_labels:
+        out["valueLabels"] = {k: dict(v) for k, v in dashboard.value_labels.items()}
     if dashboard.pages:
         out["pages"] = [{"id": p.id, "title": p.title, "components": list(p.components),
                          **({"frames": {k: {"x": f.x, "y": f.y, "w": f.w, "h": f.h,

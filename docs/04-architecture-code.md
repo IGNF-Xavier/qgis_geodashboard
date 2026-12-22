@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 22 décembre 2026 (version 1.0.5).**
+> **État au 22 décembre 2026 (version 1.0.6).**
 
 ## Règle de dépendance
 
@@ -21,15 +21,16 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
   plugin.py                     # actions, chargement, déchargement
   compat.py
   core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes, anamorphoses,
-               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles
+               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles ;
+               # describe/ : lecture des descriptions (SDMX, ISO 19110, Data Package) et fusion
   qgis_io/     # lecture des couches, classification, style, géométries, rattachement géométrique,
-               # export, projet, dossier de travail
+               # export, projet, dossier de travail, description tirée du projet QGIS
   exporters/   # dossier HTML, manifeste, niveaux, vérification, ZIP
   adapters/    # interface publique et registre
   profiles/    # moteur des modèles de données : profil, lecture, normalisation, proposition, curation ;
                # builtin/ (profil fictif) et example/ (jeu d'exemple)
   ui/          # accueil, éditeur, canevas de mise en page, assistant des niveaux, profils, catalogue,
-               # qualité, aide
+               # qualité, description des données, aide
   web/         # moteur JavaScript (app.js, hierarchy.js, style.css) et Leaflet
   help/        # guide lu par le volet d'aide
   examples/    # communes fictives du tutoriel
@@ -96,6 +97,7 @@ L'exemple est volontairement réduit : la référence est `core/config.py` (mod�
   comme des nombres. Ils sont rejoués à chaque export.
 - Chemins relatifs au fichier de configuration ; couche introuvable → l'utilisateur en désigne une autre.
 - Les identifiants de connexion à une base ne sont **jamais** enregistrés.
+- `valueLabels` (facultatif) : pour un champ, les libellés à afficher à la place des codes.
 - `formatVersion` augmente à chaque rupture, avec une fonction de migration testée.
 
 ## Mise en page et calculs

@@ -264,6 +264,13 @@ class LevelWizard(QWizard):
     # ---- écran 2 : les rattachements
     def propose(self) -> None:
         """Complète les champs non encore choisis ; ce que la personne a réglé n'est pas revu."""
+        for path in (0, 1):                  # une relation déclarée donne le code du niveau parent
+            chain = self.chain(path)
+            children = [*chain[1:], {"id": self.main.id()}]
+            for above, choice in zip(chain, children):
+                link = self.dialog.relation_field(choice["id"], above["id"])
+                if link and link[1] in self.columns(above["id"]):
+                    self.links.setdefault(above["id"], {}).setdefault("code", link[1])
         for choice in self.used():
             columns = self.columns(choice["id"])
             entry = self.links.setdefault(choice["id"], {})
@@ -293,6 +300,9 @@ class LevelWizard(QWizard):
         parents = self.columns(above["id"]).get(self.links[above["id"]]["code"], [])
         own = self.links.get(child, {}) if child != self.main.id() else {}
         hints = (above["label"], self.layer(above["id"]).name())
+        link = self.dialog.relation_field(child, above["id"])
+        if link and link[0] in columns and link[1] == self.links[above["id"]]["code"]:
+            return link[0]
         found = guess_parent(columns, parents, exclude=(own.get("code", ""), own.get("name", "")),
                              hints=hints)
         if found != GEOMETRY or child == self.main.id():

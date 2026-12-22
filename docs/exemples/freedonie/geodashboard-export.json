@@ -3,7 +3,7 @@
   "engine": 1,
   "generator": {
     "name": "QGIS GeoDashboard Builder",
-    "version": "1.0.5"
+    "version": "1.0.6"
   },
   "count": 6,
   "fields": [

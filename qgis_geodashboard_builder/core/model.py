@@ -164,6 +164,7 @@ class Dashboard:
     missing_values: list[float] = field(default_factory=list)
     missing_texts: list[str] = field(default_factory=list)
     humanize: list[str] = field(default_factory=list)
+    value_labels: dict[str, dict[str, str]] = field(default_factory=dict)  # codes affichés par leur libellé
     pages: list[Page] = field(default_factory=list)       # vide : une page implicite + Sources
     numeric_text: list[str] = field(default_factory=list)
     format_version: int = CURRENT_VERSION

@@ -222,16 +222,14 @@ class ExportJob:
                 dashboard.hierarchy and any(a is None for a, _b in geometry_links(dashboard.hierarchy))))
         citations = distinct_citations(columns[self.citation_field]) if self.citation_field else []
         cleaning = Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
-                            tuple(dashboard.missing_texts), tuple(dashboard.humanize))
+                            tuple(dashboard.missing_texts), tuple(dashboard.humanize), dashboard.value_labels)
         tables = {}
         for sid, _name, source, fields, wanted, total in self.tables:
             read, _ = read_features_from(source, fields, wanted, total, is_canceled, with_geometry=False)
             tables[sid], _report = apply_cleaning(read, cleaning)
         links = {k: columns[k] for k in main_fields(dashboard.hierarchy)} if dashboard.hierarchy else {}
         columns = {k: v for k, v in columns.items() if k not in self.extra + self.hierarchy_extra}
-        columns, cleaning_report = apply_cleaning(
-            columns, Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
-                              tuple(dashboard.missing_texts), tuple(dashboard.humanize)))
+        columns, cleaning_report = apply_cleaning(columns, cleaning)
         report(32)
         if is_canceled():
             raise ExportCancelled()
