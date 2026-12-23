@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 23 décembre 2026 (version 1.0.7).**
+> **État au 23 décembre 2026 (version 1.0.8).**
 
 ## Règle de dépendance
 
@@ -21,16 +21,16 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
   plugin.py                     # actions, chargement, déchargement
   compat.py
   core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes, anamorphoses,
-               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, langue (i18n.py) ;
+               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, texte mis en forme, langue (i18n.py) ;
                # describe/ : lecture des descriptions (SDMX, ISO 19110, Data Package) et fusion
   qgis_io/     # lecture des couches, classification, style, géométries, rattachement géométrique,
-               # export, projet, dossier de travail, description tirée du projet QGIS
+               # export, génération en série, projet, dossier de travail, description tirée du projet QGIS
   exporters/   # dossier HTML, manifeste, niveaux, vérification, ZIP
   adapters/    # interface publique et registre
   profiles/    # moteur des modèles de données : profil, lecture, normalisation, proposition, curation ;
                # builtin/ (profil fictif) et example/ (jeu d'exemple)
   ui/          # accueil, éditeur, canevas de mise en page, assistant des niveaux, profils, catalogue,
-               # qualité, description des données, aide
+               # qualité, description des données, liste des champs, aide
   web/         # moteur JavaScript (app.js, hierarchy.js, a11y.js, style.css) et Leaflet
   help/        # guide lu par le volet d'aide, en français (guide.md) et en anglais (guide.en.md)
   i18n/        # textes anglais de l'interface (en.json) et du dashboard exporté (web_en.json)

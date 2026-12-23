@@ -53,13 +53,18 @@
   // ---- valeurs des chiffres : fournies par le niveau, calculées, ou non agrégeables ----
   var NOT_SUMMED = ["median", "min", "max"];
   function value(indicator, computed, rows, filtered) {
+    var step = trail.length && trail.length <= depthMax() ? trail.length - 1 : null;
+    return valueOf(indicator, computed, rows, step, trail[trail.length - 1],
+                   !filtered && rows.length === countInside());
+  }
+  // step, unit : l'unité d'un niveau dont `rows` sont les lignes (step nul : ensemble ou unité la plus fine)
+  function valueOf(indicator, computed, rows, step, unit, whole) {
     if (indicator.dataset) return { value: computed };
     var fields = indicator.type === "ratio" ? [indicator.numerator, indicator.denominator] : [indicator.field];
-    var level = trail.length && trail.length <= depthMax() ? levelAt(trail.length - 1) : null;
-    var whole = !filtered && rows.length === countInside();
+    var level = step === null || step === undefined ? null : levelAt(step);
     if (level && whole && indicator.type !== "ratio" && indicator.field) {
       var given = level.provided[indicator.field];
-      var found = given ? given[trail[trail.length - 1]] : null;
+      var found = given ? given[unit] : null;
       if (typeof found === "number") return { value: found, note: txt("valeur fournie pour ce territoire") };
     }
     var fixed = NOT_SUMMED.indexOf(indicator.type) >= 0 ||
@@ -76,6 +81,18 @@
     var n = 0;
     for (var i = 0; i < N; i++) if (inside(i)) n++;
     return n;
+  }
+
+  // le territoire choisi, pour sa fiche : ses lignes, et toutes les unités du même niveau pour le classer
+  function territory() {
+    if (!trail.length) return null;
+    var step = trail.length - 1, own = trail[step];
+    if (step === depthMax()) return { row: own };                // unité la plus fine : une seule ligne
+    var groups = {};
+    for (var i = 0; i < N; i++) (groups[unitAt(step, i)] = groups[unitAt(step, i)] || []).push(i);
+    return { step: step, unit: own, name: nameOf(step, own), rows: groups[own],
+             label: labelAt(step) + " · " + groups[own].length + " × " + H.finest.label.toLowerCase(),
+             peers: Object.keys(groups).map(function (u) { return { unit: Number(u), rows: groups[u] }; }) };
   }
 
   // ---- carte ----
@@ -288,6 +305,8 @@
   window.GDLevels = {
     inside: inside,
     value: value,
+    valueOf: valueOf,
+    territory: territory,
     column: column,
     suffix: suffix,
     offer: function (on) {

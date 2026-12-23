@@ -143,7 +143,8 @@ def required_fields(dashboard: Dashboard, dataset: str | None = None) -> list[st
 
     for indicator in dashboard.indicators:
         if dataset_of(dashboard, indicator.dataset) == target:
-            add([indicator.field, indicator.numerator, indicator.denominator])
+            add([indicator.field, indicator.numerator, indicator.denominator, indicator.previous,
+                 indicator.previous_denominator])
     for source in dashboard.sources[1:]:
         if source.join_field:
             add([source.join_to] if main else [source.join_field] if source.id == target else [])

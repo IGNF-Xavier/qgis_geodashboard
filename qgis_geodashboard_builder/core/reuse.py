@@ -87,7 +87,8 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
             if columns is None:
                 gaps.append(Gap(name, tr("sa table complémentaire n'est pas disponible")))
                 continue
-            lost = _missing([card.field, card.numerator, card.denominator], columns)
+            lost = _missing([card.field, card.numerator, card.denominator, card.previous,
+                             card.previous_denominator], columns)
             if lost:
                 gaps.append(Gap(name, _absent(lost)))
                 continue

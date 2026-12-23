@@ -27,7 +27,16 @@ from ..core.style import LayerStyle
 from ..core.templates import build_pages, required_fields
 from ..core.territory import ENTITY_FIELD, ENTITY_LABEL, territory_label
 from ..core.thematic import FLANNERY_EXPONENT, THEMATIC_TEMPLATES
-from ..core.units import annotation, chart_annotation, common, field_meta, indicator_meta, titled
+from ..core.units import (
+    annotation,
+    chart_annotation,
+    common,
+    field_meta,
+    in_points,
+    indicator_meta,
+    previous_period,
+    titled,
+)
 from . import thematic
 
 ENGINE_VERSION = 1
@@ -349,9 +358,14 @@ def overlay_block(overlay, columns: Mapping[str, Sequence], geometry_json: str) 
 
 def _public_indicator(dashboard: Dashboard, i: Indicator) -> dict:
     unit, year = indicator_meta(dashboard, i)
-    return {"id": i.id, "label": titled(i.label, "", year), "type": i.type, "field": i.field,
-            "numerator": i.numerator, "denominator": i.denominator, "unit": unit or None,
-            "decimals": i.decimals, "subtitle": i.subtitle, "source": i.source, "dataset": i.dataset}
+    block = {"id": i.id, "label": titled(i.label, "", year), "type": i.type, "field": i.field,
+             "numerator": i.numerator, "denominator": i.denominator, "unit": unit or None,
+             "decimals": i.decimals, "subtitle": i.subtitle, "source": i.source, "dataset": i.dataset}
+    if i.previous and i.type != "count":                  # évolution depuis la période antérieure
+        since, name = previous_period(dashboard, i)
+        block.update(previous=i.previous, previousDenominator=i.previous_denominator,
+                     points=in_points(dashboard, i), since=since, previousLabel=name)
+    return block
 
 
 def _annotated(dashboard: Dashboard, component, images: Mapping[str, str]) -> dict:

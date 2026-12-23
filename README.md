@@ -7,20 +7,22 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.0.7, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.8, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.0.7
+## 🆕 Nouveau dans la 1.0.8
 
-- **Anglais** : l'interface, l'aide intégrée et les dashboards exportés sont en anglais quand QGIS n'est pas
-  en français ; la liste « Langue » de l'accueil permet de choisir.
-- **Accessibilité** : bouton « Motifs » pour lire sans la couleur, listes « Lire l'infobulle » pour lire les
-  cartes sans la souris.
-- **Corrections** : l'exemple de statistiques fictives et la reprise d'un dashboard à plusieurs tables
-  affichent de nouveau la structure et l'aperçu.
+- **Chiffres avec évolution** : un chiffre peut se comparer à une période antérieure (« ▲ +4,7 % depuis 2014 »).
+- **Fiche d'une entité ou d'un territoire** dans le dashboard exporté : ses chiffres à côté de ceux de
+  l'ensemble, avec son rang, à imprimer.
+- **Recherche par nom** sur la carte au-delà de 30 entités.
+- **Champs à glisser sur l'aperçu** pour créer un chiffre, un graphique ou un filtre.
+- **Génération en série** : un dashboard par département, région… et une page qui les liste.
+- **Lisibilité** : carte mieux cadrée et visible pendant le défilement, texte d'accueil mis en forme dans
+  l'éditeur, attente signalée.
 
 Détail dans le [journal des modifications](CHANGELOG.md).
 

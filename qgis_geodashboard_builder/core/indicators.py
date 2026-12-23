@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import statistics
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .i18n import tr
 from .model import Indicator
@@ -58,6 +58,35 @@ def _ratio(indicator: Indicator, columns: Mapping[str, Sequence[object]],
     if not used or total == 0:
         return IndicatorResult(None, len(used), skipped, (tr("dénominateur nul ou absent"),))
     return IndicatorResult(math.fsum(numerator[i] for i in used) / total, len(used), skipped)
+
+
+def previous_of(indicator: Indicator) -> Indicator | None:
+    """Le même calcul sur la période antérieure ; None quand la carte ne compare rien."""
+    if not indicator.previous or indicator.type == "count":
+        return None
+    if indicator.type == "ratio":
+        return replace(indicator, numerator=indicator.previous, previous=None,
+                       denominator=indicator.previous_denominator or indicator.denominator)
+    return replace(indicator, field=indicator.previous, previous=None)
+
+
+def evolution(indicator: Indicator, columns: Mapping[str, Sequence[object]],
+              mask: Sequence[bool] | None = None, points: bool = False) -> float | None:
+    """Écart avec la période antérieure, en % ou en points (taux). Calculé sur les seules lignes renseignées
+    aux deux périodes, pour ne pas comparer des ensembles différents."""
+    before = previous_of(indicator)
+    if before is None:
+        return None
+    names = [n for i in (indicator, before)
+             for n in ((i.numerator, i.denominator) if i.type == "ratio" else (i.field,))]
+    size = len(next(iter(columns.values()))) if columns else 0
+    both = [(mask is None or mask[k]) and all(_valid(columns[n][k]) for n in names) for k in range(size)]
+    now, then = compute(indicator, columns, both).value, compute(before, columns, both).value
+    if now is None or then is None:
+        return None
+    if points:
+        return now - then
+    return (now - then) / abs(then) * 100 if then else None
 
 
 def row_values(indicator: Indicator, columns: Mapping[str, Sequence[object]]) -> list[float | None]:

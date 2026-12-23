@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.0.7, experimental. This guide describes what the extension does today, including its
+Version 1.0.8, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on
@@ -323,6 +323,12 @@ decimals, subtitle and source shown. The current value is displayed for checking
 out; cards follow the filter and the selection. A card whose field is no longer numeric is marked ⚠ and
 blocks preview and export until corrected.
 
+**Change over time.** “Compare with (before)” names the same quantity at an earlier date: the card then writes
+“▲ +4.7 % since 2014” under the value. A rate changes in points (“pt”). Only the features known at both dates
+are used; the year is the one entered for the field, otherwise the one read in its name. When two fields differ
+only by the year (`POP_2014`, `POP_2024`), the comparison is proposed by default; “(no change shown)” removes
+it.
+
 ### 5. Charts
 
 A chart needs no map. “＋ Add” > “Chart” proposes a form according to your data, to be set on the right:
@@ -403,6 +409,11 @@ left of the title, in the preview, the exported page and in print. Its content i
 (`assets/img/`, under a number): the dashboard remains usable offline and the file path is not released. It
 is kept with the saved dashboard, profiles and models. The extension provides no logo: only use images you
 have the right to use.
+
+**Dragging a field.** Under the structure, “Fields to drag onto the preview” lists the useful fields. Dropped
+on the preview (or confirmed with Enter on the keyboard), a field opens a menu: figure, chart (one bar per
+feature, total per category, distribution of values) or filter. The element is placed where you drop it, or
+just below if the place is taken. A field whose role is still to be confirmed leads to the Fields section.
 
 **The structure (on the left).**
 
@@ -493,6 +504,13 @@ After the export, the extension reads the folder back and compares it with the m
 difference, it removes what it has just written and reports it. The dashboard is also saved in the QGIS
 project (`.qgz`).
 
+**Generating a series.** “Generate a series: one dashboard per” writes a complete folder for each value of a
+field (per county, per region…) and an `index.html` page listing them; 200 values at most. Each folder holds
+only its features and the rows of joined tables attached to them. Map classes are computed folder by folder: to
+compare colours from one folder to another, set manual thresholds (choropleth map). An earlier series is
+regenerated in place with “Replace the previous export”; folders of values that have gone are left and
+reported. Series are not available with geographic levels.
+
 **Display**: bars (default), pie chart (shares of a whole: bars by category, breakdown across fields or
 grouped bars with a single series; beyond 15 slices, the smallest are gathered into “Others”; values that are
 already shares are not repeated) or line (categories in their order, years being put back in time order; one
@@ -510,12 +528,25 @@ instead of a list; dates are compared to the day.
 
 ## Using the exported folder
 
+**Searching and comparing a feature.** Beyond 30 features, the list at the top of the map becomes a search by
+name; the map moves to the feature found. A chosen feature (click, list or search) brings up the **Profile**
+button: its figures next to those of the whole, with its rank and share of the total, printed with “Print the
+profile”.
+
+With geographic levels, the **Profile** button sits beside the territory lists: it is about the territory
+chosen (region, department…), ranked among those of its level, or about the feature clicked on the map. The
+profile of a territory holding several features shows the dashboard figures only: the other table columns
+(shares, rates) do not add up.
+
 Open `index.html` by double-clicking. The **tabs** (left and right arrows on the keyboard) change page; the
 address `index.html#analysis` opens a tab directly. Without a mouse, the “All features” list at the top of
 the map chooses a feature as a click would (with geographic levels, the territory lists do the same). The
 wheel scrolls the page, even over a map: **Ctrl** (⌘ on Mac) **+ wheel** zooms, as the wheel alone does on an
 enlarged map. A **click on a feature** selects it: indicators and table follow. The **filter** restricts
 everything. “Reset” restores the view. The table shows 100 rows at most.
+
+When all the tiles of a tab cite the same source, it is written once at the bottom of the tab. On a wide
+screen, a map with nothing below it stays in view while the neighbouring column scrolls.
 
 Each block is a **tile** with its title, source line and actions: “Recentre” and “Enlarge” for the map
 (Escape to reduce), “Table” to read a chart as a table. The **⋯** button opens the export menu of the tile:

@@ -89,7 +89,7 @@
     var own = filters.filter(function (f) { return f.dataset === ds && appliesTo(f, cid) && isActive(f); });
     return own.length ? all.filter(function (r) { return own.every(function (f) { return passes(f, r); }); }) : all;
   }
-  function sourceName(ds) { return (sourceById[ds || MAIN] || {}).name || ""; }
+  function sourceName(ds) { return plainName((sourceById[ds || MAIN] || {}).name || ""); }
 
   // Le territoire choisi n'agit que sur la couche principale et les tables qui s'y joignent : un onglet qui
   // n'en montre rien ne propose pas ses listes.
@@ -154,6 +154,29 @@
         return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
       default: return null;
     }
+  }
+
+  // ---- évolution : le même calcul sur la période antérieure, sur les lignes renseignées aux deux ----
+  function evolution(indicator, rows) {
+    if (!indicator.previous || indicator.type === "count") return null;
+    var A = columnsOf(indicator.dataset), ratio = indicator.type === "ratio";
+    var before = Object.assign({}, indicator, ratio ? { numerator: indicator.previous,
+      denominator: indicator.previousDenominator || indicator.denominator } : { field: indicator.previous });
+    var names = ratio ? [indicator.numerator, indicator.denominator, before.numerator, before.denominator] :
+      [indicator.field, before.field];
+    var both = rows.filter(function (i) { return names.every(function (n) { return valid(A[n][i]); }); });
+    var now = compute(indicator, both), then = compute(before, both);
+    if (now === null || then === null) return null;
+    if (indicator.points) return now - then;
+    return then ? (now - then) / Math.abs(then) * 100 : null;
+  }
+  // « ▲ +4,7 % depuis 2014 » : sans couleur de jugement, une hausse n'est pas toujours une bonne nouvelle
+  function evolutionText(indicator, delta) {
+    var since = indicator.since ? txt("depuis ") + indicator.since :
+      txt("par rapport à ") + indicator.previousLabel;
+    if (Math.round(delta * 10) === 0) return txt("stable ") + since;
+    return (delta > 0 ? "▲ +" : "▼ −") + formatter(1).format(Math.abs(delta)) +
+      (indicator.points ? " pt " : " % ") + since;
   }
 
   // ---- cartes : la principale (« map ») et, à côté, celles qui la comparent ----
@@ -357,8 +380,9 @@
   }
 
   function createMap(view, holder) {
+    // zoom par dixièmes : le territoire remplit sa tuile au lieu de s'arrêter au palier entier inférieur
     view.map = L.map(holder, { renderer: L.canvas(), zoomAnimation: false, fadeAnimation: false,
-                               zoomControl: false });
+                               zoomControl: false, zoomSnap: 0.1, zoomDelta: 0.5 });
     L.control.zoom({ zoomInTitle: txt("Zoom avant"), zoomOutTitle: txt("Zoom arrière") }).addTo(view.map);
     guardWheel(view);
     if (!view.block) return;
@@ -562,13 +586,18 @@
   function fitView(view) {
     // avec des niveaux, le territoire choisi (ses contours peuvent encore être en cours de chargement)
     var bounds = view.bounds || (view.group ? view.group.getBounds() : null);
-    if (bounds && bounds.isValid()) {                 // le territoire à côté de la légende, pas dessous
-      var legend = view.map.getContainer().querySelector(".legend"), width = view.map.getSize().x;
-      var side = legend && !legend.classList.contains("collapsed") && legend.offsetWidth < 0.45 * width ?
-        legend.offsetWidth + 10 : 0;
-      view.map.fitBounds(bounds, { paddingTopLeft: [side, 0] });
+    if (bounds && bounds.isValid()) {                 // le territoire à côté ou au-dessus de la légende
+      var legend = view.map.getContainer().querySelector(".legend"), size = view.map.getSize();
+      var open = legend && !legend.classList.contains("collapsed");
+      var side = open && legend.offsetWidth < 0.45 * size.x ? legend.offsetWidth + 10 : 0;
+      var foot = open && legend.offsetHeight < 0.45 * size.y ? legend.offsetHeight + 10 : 0;
+      // la place réservée à la légende est celle qui laisse le plus grand dessin
+      var below = foot && (!side || view.map.getBoundsZoom(bounds, false, L.point(0, foot)) >
+                                    view.map.getBoundsZoom(bounds, false, L.point(side, 0)));
+      view.map.fitBounds(bounds, below ? { paddingBottomRight: [0, foot] } : { paddingTopLeft: [side, 0] });
     }
     else view.map.setView([0, 0], 2);
+    view.framed = { zoom: view.map.getZoom(), center: view.map.getCenter() };
   }
   function fitMap() { views.forEach(function (view) { if (!view.tile.hidden) fitView(view); }); }
   function mapVisible() { return views.some(function (view) { return !view.tile.hidden; }); }
@@ -594,13 +623,15 @@
       var card = el("div", null, "tile card");
       card.id = "tile-" + component.id;
       var used = rowsFor(indicator.dataset, rowsOf(component.id, rows), component.id);
-      var shownValue = compute(indicator, used), note = "";
+      var shownValue = compute(indicator, used), note = "", delta = evolution(indicator, used);
       if (levels) {
         var at = levels.value(indicator, shownValue, used, filters.some(isActive) || selected >= 0);
+        if (at.value !== shownValue) delta = null;      // valeur fournie par un niveau : rien à comparer
         shownValue = at.value;
         note = at.note || "";
       }
       card.append(el("span", indicator.label), el("b", format(shownValue, indicator.unit, indicator.decimals)));
+      if (delta !== null) card.appendChild(el("small", evolutionText(indicator, delta), "trend"));
       if (note) card.appendChild(el("small", note, "level-note"));
       if (indicator.subtitle) card.appendChild(el("small", indicator.subtitle));
       if (indicator.source) card.appendChild(el("small", txt("Source : ") + indicator.source, "src"));
@@ -755,10 +786,79 @@
     if (focused && focused !== document.body && document.activeElement !== focused) focused.focus({ preventScroll: true });
   }
 
+  // Sources : quand toutes les tuiles d'un onglet citent la même, elle est écrite une fois en bas de l'onglet.
+  // Les mentions restent dans les tuiles (agrandissement, images exportées) et reviennent si elles diffèrent.
+  var pageSource = el("p", null, "page-src");
+  function pageSources(items) {
+    var mentions = [], seen = {}, count = 0;
+    items.forEach(function (t) {
+      Array.prototype.forEach.call(t.tile.querySelectorAll(".tile-src, .card .src, :scope > .src"), function (line) {
+        if (!line.textContent) return;
+        mentions.push(line);
+        if (!seen[line.textContent]) { seen[line.textContent] = true; count += 1; }
+      });
+    });
+    var once = count === 1 && mentions.length > 1;
+    mentions.forEach(function (line) { line.classList.toggle("shared", once); });
+    pageSource.textContent = once ? mentions[0].textContent : "";
+    pageSource.hidden = !once;
+  }
+
+  // Une couche nommée comme un fichier (« communes_exemple ») se lit mieux en clair.
+  function plainName(name) {
+    if (name.indexOf("_") < 0 || name.indexOf(" ") >= 0) return name;
+    var text = name.replace(/_+/g, " ").trim();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  // La carte ne laisse pas de trou sous elle quand la colonne voisine est plus longue : elle grandit jusqu'à la
+  // hauteur de l'écran, puis reste visible pendant le défilement. Seulement si rien n'est posé sous elle.
+  function stickMap(items) {
+    var map = items.filter(function (t) { return t.tile === mainView.tile; })[0];
+    mainView.tile.classList.remove("sticky");
+    if (!map || map.tile.classList.contains("expanded")) return;
+    var under = items.some(function (o) {
+      return o !== map && o.newY >= map.newY + map.newH && o.x < map.x + map.w && map.x < o.x + o.w;
+    });
+    var bottom = Math.max.apply(null, items.map(function (o) { return o.newY + o.newH; }));
+    var span = bottom - map.newY;
+    var screen = Math.floor((mainBox.clientHeight - 2 * grid.gap + grid.gap) / (grid.row + grid.gap));
+    if (under || span <= map.newH || map.newH > screen) return;
+    var high = Math.max(map.newH, Math.min(span, screen - map.newY));
+    map.tile.style.gridRow = (map.newY + 1) + " / span " + span;
+    map.tile.style.setProperty("--h", high);
+    map.tile.classList.add("sticky");
+  }
+
+  // une carte dont la tuile a changé de taille est recadrée, sauf si le lecteur l'a déjà déplacée
+  function resizeMaps() {
+    views.forEach(function (view) {
+      if (view.tile.hidden || !view.map) return;
+      var before = view.map.getSize(), still = view.framed && view.map.getZoom() === view.framed.zoom &&
+        view.map.getCenter().equals(view.framed.center);
+      view.map.invalidateSize();
+      if (still && !view.map.getSize().equals(before)) fitView(view);
+    });
+  }
+
   // Barres, camembert, matrice, tableau : leur contenu a sa propre hauteur. La tuile la prend (plus courte
   // que prévu plutôt qu'un grand blanc ; un graphique peut aussi grandir, de GROW_ROWS rangées au plus,
   // plutôt que de défiler) et ce qui est dessous suit. Les tuiles côte à côte de même hauteur le restent.
   var MIN_FIT_ROWS = 2, GROW_ROWS = 16, MAX_FIT_ROWS = 40;
+  function cardRows(tile) {                // un chiffre avec évolution et sous-titre demande plus de place
+    var first = tile.firstElementChild, last = tile.lastElementChild;
+    if (!first) return null;
+    var style = window.getComputedStyle(tile);
+    var high = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top +
+      parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(window.getComputedStyle(last).marginBottom);
+    return Math.ceil((high + grid.gap) / (grid.row + grid.gap));
+  }
+  function textRows(tile) {
+    var body = tile.firstElementChild, style = window.getComputedStyle(tile);
+    if (!body) return null;
+    var high = body.scrollHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    return Math.max(1, Math.ceil((high + grid.gap) / (grid.row + grid.gap)));
+  }
   function contentRows(tile) {
     var body = tile.querySelector(".tile-body");
     if (!body || !body.lastElementChild) return null;
@@ -778,8 +878,15 @@
       return tile && !tile.hidden ? { id: id, tile: tile, x: f[0], y: f[1], w: f[2], h: f[3] } : null;
     }).filter(Boolean);
     placeTiles();
+    pageSources(items);
     var grouped = items.some(function (t) { return t.tile.classList.contains("group-tile"); });
-    if (grouped) { sortTiles(); return; }       // un cadre titré garde la disposition dessinée
+    if (grouped) {                              // un cadre titré garde la disposition dessinée
+      mainView.tile.classList.remove("sticky");
+      sortTiles();
+      placeSource(items.map(function (t) { return t.y + t.h; }));
+      resizeMaps();
+      return;
+    }
     var graphs = {}, tables = tableTiles.map(function (s) { return s.tile; });
     chartTiles.forEach(function (s) { graphs[s.tile.id] = !s.asTable; });
     var main = document.getElementById("table-box");
@@ -788,11 +895,19 @@
       var graph = graphs[t.tile.id], fits = graph !== undefined || tables.indexOf(t.tile) >= 0;
       var need = fits && !t.tile.classList.contains("expanded") ? contentRows(t.tile) : null;
       var most = graph ? Math.min(MAX_FIT_ROWS, t.h + GROW_ROWS) : t.h;
+      if (t.tile.classList.contains("text-tile") && !t.tile.classList.contains("title-tile")) {
+        need = textRows(t.tile);
+        most = Math.min(MAX_FIT_ROWS, t.h + GROW_ROWS);
+      }
       t.fit = need === null ? t.h : Math.min(most, need);
+      if (t.tile.classList.contains("card")) t.fit = Math.max(t.h, cardRows(t.tile) || t.h);
     });
     if (window.matchMedia("(max-width: 760px)").matches) {      // une colonne : seule la hauteur compte
+      mainView.tile.classList.remove("sticky");
       items.forEach(function (t) { t.tile.style.setProperty("--h", t.fit); });
       sortTiles();
+      placeSource([]);
+      resizeMaps();
       return;
     }
     items.forEach(function (t) {              // côte à côte et de même hauteur : ils le restent
@@ -812,7 +927,14 @@
       t.tile.style.gridRow = (t.newY + 1) + " / span " + t.newH;
       t.tile.style.setProperty("--h", t.newH);
     });
+    stickMap(items);
     sortTiles();
+    placeSource(items.map(function (t) { return t.newY + t.newH; }));
+    resizeMaps();
+  }
+  function placeSource(bottoms) {                  // sous la dernière tuile, à la fin dans l'ordre de lecture
+    mainBox.appendChild(pageSource);
+    pageSource.style.gridRow = bottoms.length ? String(Math.max.apply(null, bottoms) + 1) : "auto";
   }
 
   // Lecteurs d'écran : chaque tableau porte le titre de sa tuile et la portée de ses en-têtes, chaque dessin
@@ -1099,6 +1221,8 @@
     var size = room(target), W = size.W, H = size.H, L = 4 * FONT, B = 3 * FONT, T = FONT, R = FONT;
     var n = data.values.length, max = data.values.reduce(function (a, r) { return Math.max(a, r[0] || 0); }, 0) || 1;
     var levels = ticks(0, max, Math.max(2, Math.floor((H - T - B) / (4 * FONT))));
+    if (data.values.every(function (r) { return Number.isInteger(r[0] || 0); }))       // des effectifs : entiers
+      levels = levels.filter(Number.isInteger);
     var top = Math.max(max, levels[levels.length - 1]);
     function x(v) { return L + (W - L - R) * (data.high > data.low ? (v - data.low) / (data.high - data.low) : v - data.low); }
     function y(v) { return H - B - (H - T - B) * v / top; }
@@ -2146,6 +2270,7 @@
     fitTiles();
     refreshLegends();
     syncPicker();
+    syncSheet();
     var status = number.format(rows.length) + " / " + number.format(N) + txt(" entités");
     document.getElementById("status").textContent =
       selected >= 0 && current && current.id === selectedPage ? txt("1 entité sélectionnée sur ") + number.format(N) : status;
@@ -2344,6 +2469,7 @@
   }
 
   function showPage(index) {
+    closeSheet();
     index = Math.max(0, Math.min(index, pages.length - 1));
     current = pages[index];
     pageIndex = index;
@@ -2386,18 +2512,70 @@
     }
     return null;
   }
+  function nameOf(i) {
+    if (!pickerNames) {
+      var names = entityNames(), seen = {};
+      pickerNames = [];
+      for (var k = 0; k < N; k++) {
+        var name = names && names[k] !== null && names[k] !== "" ? String(names[k]) : txt("Entité ") + (k + 1);
+        seen[name] = (seen[name] || 0) + 1;                       // homonymes : numérotés
+        pickerNames.push(seen[name] > 1 ? name + " (" + seen[name] + ")" : name);
+      }
+    }
+    return pickerNames[i];
+  }
+  // au-delà de quelques dizaines d'entités, on tape le nom au lieu de dérouler une longue liste
+  var SEARCH_FROM = 30, byName = [];
+  function plain(text) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
+  function found(typed) {                    // nom exact, sinon le seul qui commence par, ou contient, la saisie
+    var wanted = plain(typed);
+    var exact = byName.filter(function (r) { return plain(nameOf(r)) === wanted; });
+    if (exact.length) return exact[0];
+    var start = byName.filter(function (r) { return plain(nameOf(r)).indexOf(wanted) === 0; });
+    if (start.length === 1) return start[0];
+    var inside = byName.filter(function (r) { return plain(nameOf(r)).indexOf(wanted) >= 0; });
+    return inside.length === 1 ? inside[0] : null;
+  }
+  function showEntity(i) {                            // la carte va à l'entité trouvée
+    views.forEach(function (view) {
+      var layer = view.layers[i];
+      if (view.tile.hidden || !layer) return;
+      var bounds = layer.getBounds ? layer.getBounds() : L.latLngBounds([layer.getLatLng()]);
+      if (!bounds.isValid()) return;
+      var near = Math.min(view.map.getBoundsZoom(bounds) - 1, view.map.getZoom() + 3);
+      view.map.setView(bounds.getCenter(), Math.max(near, view.map.getZoom()), { animate: false });
+    });
+  }
   function buildPicker() {
     if (!canSelect || levels || !M) return;
-    var names = entityNames(), seen = {};
-    pickerNames = [];
-    for (var i = 0; i < N; i++) {
-      var name = names && names[i] !== null && names[i] !== "" ? String(names[i]) : txt("Entité ") + (i + 1);
-      seen[name] = (seen[name] || 0) + 1;                       // homonymes : numérotés
-      pickerNames.push(seen[name] > 1 ? name + " (" + seen[name] + ")" : name);
+    if (N > SEARCH_FROM) {
+      picker = el("input", null, "entity-picker");
+      picker.type = "search";
+      picker.placeholder = txt("Chercher un nom…");
+      picker.setAttribute("aria-label", txt("Chercher une entité de la carte par son nom"));
+      picker.setAttribute("list", "entity-names");
+      document.body.appendChild(el("datalist")).id = "entity-names";
+      picker.addEventListener("input", function () { picker.setCustomValidity(""); });
+      picker.addEventListener("change", function () {
+        if (!picker.value.trim()) { select(-1); return; }
+        var r = found(picker.value);
+        if (r === null) {
+          picker.setCustomValidity(txt("Aucune entité de ce nom, ou plusieurs : précisez."));
+          picker.reportValidity();
+          return;
+        }
+        select(r);
+        showEntity(r);
+      });
+      return;
     }
     picker = el("select", null, "entity-picker");
     picker.setAttribute("aria-label", txt("Choisir une entité de la carte"));
-    picker.addEventListener("change", function () { select(picker.value === "" ? -1 : Number(picker.value)); });
+    picker.addEventListener("change", function () {
+      var r = picker.value === "" ? -1 : Number(picker.value);
+      select(r);
+      if (r >= 0) showEntity(r);
+    });
   }
   // posée sur la première carte de l'onglet ; elle propose les entités que cette carte montre
   function syncPicker() {
@@ -2412,15 +2590,21 @@
     if (key !== pickerKey) {
       pickerKey = key;
       var collator = new Intl.Collator(D.locale || "fr-FR", { numeric: true });
-      rows.sort(function (a, b) { return collator.compare(pickerNames[a], pickerNames[b]); });
-      picker.textContent = "";
-      [["", txt("Toutes les entités")]].concat(rows.map(function (r) { return [r, pickerNames[r]]; })).forEach(function (o) {
-        var option = el("option", o[1]);
-        option.value = o[0];
-        picker.appendChild(option);
-      });
+      rows.sort(function (a, b) { return collator.compare(nameOf(a), nameOf(b)); });
+      byName = rows;
+      var search = picker.tagName === "INPUT";
+      var list = search ? document.getElementById("entity-names") : picker;
+      list.textContent = "";
+      (search ? [] : [["", txt("Toutes les entités")]])
+        .concat(rows.map(function (r) { return [r, nameOf(r)]; })).forEach(function (o) {
+          var option = el("option", search ? "" : o[1]);
+          option.value = search ? o[1] : o[0];
+          list.appendChild(option);
+        });
     }
-    picker.value = selected >= 0 && current && current.id === selectedPage ? String(selected) : "";
+    var chosen = selected >= 0 && current && current.id === selectedPage;
+    if (picker.tagName === "INPUT") picker.value = chosen ? nameOf(selected) : "";
+    else picker.value = chosen ? String(selected) : "";
   }
 
   function select(i) {
@@ -2436,6 +2620,142 @@
       }
     });
     refresh();
+  }
+
+  // ---- fiche d'une entité ou d'un territoire : ses chiffres à côté de ceux de l'ensemble, imprimable ----
+  var sheet = null, sheetButton = null;
+  // l'entité sélectionnée, sinon le territoire choisi dans les niveaux géographiques
+  function sheetSubject() {
+    if (selected >= 0 && current && current.id === selectedPage) return { row: selected };
+    return levels ? levels.territory() : null;
+  }
+  function subjectName(subject) { return subject.row === undefined ? subject.name : nameOf(subject.row); }
+  function syncSheet() {
+    if (!M || (!canSelect && !levels)) return;
+    var subject = sheetSubject();
+    // avec des niveaux, le bouton est dans la barre du territoire ; sinon dans les actions de la carte
+    var view = views.filter(function (v) { return v.block && !v.tile.hidden; })[0];
+    var bar = levels ? document.getElementById("territory") : view && view.tile.querySelector(".actions");
+    if (!sheetButton) {
+      sheetButton = el("button", txt("Fiche"), "sheet-button");
+      sheetButton.type = "button";
+      sheetButton.addEventListener("click", function () { openSheet(sheetSubject()); });
+    }
+    sheetButton.hidden = !subject || !bar;
+    if (!bar) return;
+    if (sheetButton.parentNode !== bar) {
+      if (levels) bar.appendChild(sheetButton);
+      else bar.insertBefore(sheetButton, bar.firstChild);
+    }
+    if (subject) sheetButton.setAttribute("aria-label", txt("Ouvrir la fiche : ") + subjectName(subject));
+  }
+
+  function rankOf(values, own) {
+    var known = values.filter(function (v) { return v !== null; });
+    return txt("rang ") + (1 + known.filter(function (v) { return v > own; }).length) + txt(" sur ") + known.length;
+  }
+
+  function sheetRows(subject) {
+    var all = [], lines = [], seen = {}, covered = {}, single = subject.row !== undefined;
+    for (var k = 0; k < N; k++) all.push(k);
+    var own = single ? [subject.row] : subject.rows, step = single ? null : subject.step;
+    var peers = single ? all.map(function (r) { return { rows: [r] }; }) : subject.peers;
+    // la même valeur que sur les cartes : celle fournie pour le territoire, ou rien si elle ne s'agrège pas
+    function valueOn(ind, rows, at, unit) {
+      var computed = compute(ind, rows);
+      return levels ? levels.valueOf(ind, computed, rows, at, unit, true) : { value: computed };
+    }
+    function change(ind, rows, shown) {
+      if (shown.value !== compute(ind, rows)) return "";          // valeur d'une autre source : rien à comparer
+      var delta = evolution(ind, rows);
+      return delta === null ? "" : evolutionText(ind, delta);
+    }
+    (byType.indicator || []).forEach(function (component) {
+      var ind = indicators[component.options.indicator];
+      if (!ind || seen[ind.id] || ind.dataset || ind.type === "count") return;
+      seen[ind.id] = true;
+      if (ind.field) covered[ind.field] = true;
+      var here = valueOn(ind, own, step, subject.unit), whole = valueOn(ind, all, null), position = [];
+      if (here.value !== null) {
+        if (ind.type === "sum" && whole.value > 0 && here.value >= 0)
+          position.push(formatter(1).format(here.value / whole.value * 100) + txt(" % du total"));
+        position.push(rankOf(peers.map(function (p) { return valueOn(ind, p.rows, step, p.unit).value; }),
+                             here.value));
+      }
+      lines.push([ind.label, format(here.value, ind.unit, ind.decimals),
+                  [change(ind, own, here), here.note].filter(Boolean).join(" · "),
+                  format(whole.value, ind.unit, ind.decimals), change(ind, all, whole), position.join(" · ")]);
+    });
+    // les autres champs numériques du tableau principal, comparés à la médiane
+    // (une entité seulement : des parts ou des taux ne se cumulent pas sur un territoire)
+    var table = (byType.table || []).filter(function (c) { return !c.options.dataset; })[0];
+    ((single && table && table.options.fields) || []).forEach(function (name) {
+      var column = A[name], i = subject.row;
+      if (!column || covered[name] || !valid(column[i])) return;
+      var known = column.filter(valid);
+      known.sort(function (a, b) { return a - b; });
+      var mid = known.length >> 1, median = known.length % 2 ? known[mid] : (known[mid - 1] + known[mid]) / 2;
+      lines.push([labelOf(undefined, name), format(column[i]), "", txt("médiane : ") + format(median), "",
+                  rankOf(column.map(function (v) { return valid(v) ? v : null; }), column[i])]);
+    });
+    return lines;
+  }
+
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.node.remove();
+    sheet.others.forEach(function (n) { n.inert = false; });
+    document.body.classList.remove("printing-sheet");
+    if (sheet.opener && sheet.opener.focus) sheet.opener.focus();
+    sheet = null;
+  }
+
+  function openSheet(subject) {
+    if (!subject) return;
+    closeSheet();
+    var node = el("div", null, "sheet"), box = el("div", null, "sheet-box"), head = el("div", null, "sheet-head");
+    node.id = "sheet";
+    node.setAttribute("role", "dialog");
+    node.setAttribute("aria-modal", "true");
+    node.setAttribute("aria-labelledby", "sheet-title");
+    var name = subjectName(subject);
+    var title = el("h2", name);
+    title.id = "sheet-title";
+    var print = el("button", txt("Imprimer la fiche")), close = el("button", txt("Fermer"));
+    print.type = close.type = "button";
+    print.addEventListener("click", function () {
+      document.body.classList.add("printing-sheet");
+      window.print();
+      document.body.classList.remove("printing-sheet");
+    });
+    close.addEventListener("click", closeSheet);
+    head.append(title, print, close);
+    var table = el("table"), header = table.createTHead().insertRow(), body = table.createTBody();
+    [txt("Chiffre"), name, txt("Ensemble (") + number.format(N) + ")", txt("Position")].forEach(function (label) {
+      var th = el("th", label);
+      th.scope = "col";
+      header.appendChild(th);
+    });
+    sheetRows(subject).forEach(function (line) {
+      var row = body.insertRow(), th = el("th", line[0]);
+      th.scope = "row";
+      row.appendChild(th);
+      [[line[1], line[2]], [line[3], line[4]], [line[5], ""]].forEach(function (cell) {
+        var td = row.insertCell();
+        td.appendChild(el("span", cell[0]));
+        if (cell[1]) td.appendChild(el("small", cell[1]));
+      });
+    });
+    var about = [subject.label, D.title, txt("Source : ") + sourceName(MAIN)].filter(Boolean).join(" — ");
+    box.append(head, el("p", about, "sheet-source"), table);
+    node.appendChild(box);
+    var others = Array.prototype.filter.call(document.body.children, function (n) { return !n.inert; });
+    others.forEach(function (n) { n.inert = true; });
+    sheet = { node: node, others: others, opener: document.activeElement };
+    node.addEventListener("click", function (e) { if (e.target === node) closeSheet(); });
+    node.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheet(); });
+    document.body.appendChild(node);
+    close.focus();
   }
 
   // ---- filtres : listes à cocher (avec effectifs) et curseurs pour les champs numériques ----

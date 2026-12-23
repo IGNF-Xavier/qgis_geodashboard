@@ -7,7 +7,7 @@ title: Accueil
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau, à ouvrir par double-clic, sans QGIS ni connexion.
 
-> 🧪 Version 1.0.7, expérimentale. Compatible avec QGIS 3.44 LTR et 4.4.
+> 🧪 Version 1.0.8, expérimentale. Compatible avec QGIS 3.44 LTR et 4.4.
 
 ## 🚀 Pour commencer
 

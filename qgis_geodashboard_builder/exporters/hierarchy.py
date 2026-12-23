@@ -21,7 +21,7 @@ def shared_fields(dashboard: Dashboard) -> list[str]:
     names: list[str] = []
     for i in dashboard.indicators:
         if not i.dataset:
-            names += [i.field, i.numerator, i.denominator]
+            names += [i.field, i.numerator, i.denominator, i.previous, i.previous_denominator]
     if dashboard.map is not None:
         names.append(dashboard.map.field)
     for component in extra_maps(dashboard):

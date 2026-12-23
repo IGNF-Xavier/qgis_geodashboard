@@ -9,10 +9,10 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 
-from qgis.PyQt.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
+from qgis.PyQt.QtWidgets import QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
 from ..core import wizard
-from ..core.charts import FLOWS, row_label
+from ..core.charts import FLOWS, MAX_CHARTS, row_label
 from ..core.forms import PIE_MAX, display_for, flow_fields, is_year_column, is_years
 from ..core.i18n import colon, tr
 from ..core.layout import PLACEABLE
@@ -20,6 +20,7 @@ from ..core.model import Indicator, Role
 from ..core.seq import zip_strict
 from ..core.templates import MAX_CARDS
 from ..core.totals import chart_mix, is_total_label, total_fields, total_rows
+from ..core.units import earlier_field
 from .layout_canvas import DecorCommand
 from .structure_panel import ROOT
 
@@ -246,6 +247,7 @@ class EditorActions:
                 selected = [ROOT]
         self.structure.fill(tabs, loose, selected)
         self.structure.add_actions["map"].setEnabled(True)
+        self.fill_field_list()
 
     def structure_chosen(self, key: tuple) -> None:
         keys = self.structure.keys()
@@ -347,6 +349,97 @@ class EditorActions:
         self.select_tiles([cids[-1]])
         self.tile_selected()
         return cids[-1]
+
+    # ---- un champ posé sur l'aperçu
+    def fill_field_list(self) -> None:
+        found = self.field_suggestions(None) if self.table is not None else {}
+        labels = self.effective_labels()
+        names = [*found.get("numbers", []), *found.get("categories", [])]
+        self.field_list.fill([(n, labels.get(n, n)) for n in dict.fromkeys(names)])
+
+    def field_choices(self, name: str) -> list[tuple[str, str, object]]:
+        """(libellé, sorte, contenu) de ce qu'on peut faire d'un champ."""
+        found = self.field_suggestions(None)
+        labels = self.effective_labels()
+        label = labels.get(name, name)
+        series = [{"label": label, "field": name}]
+        choices: list[tuple[str, str, object]] = []
+        if name in found.get("numbers", []):
+            rate = self.roles.get(name) is Role.RATE
+            title = tr("Chiffre : moyenne") if rate else tr("Chiffre : total")
+            choices.append((title, "card", "mean" if rate else "sum"))
+            entity = next((n for n in found["names"] if n in found["categories"]), None)
+            if entity:
+                title = tr("Graphique : une barre par {0}").format(labels.get(entity, entity))
+                choices.append((title, "chart", {"kind": "grouped", "category": entity, "series": series}))
+            group = next((c for c in found["categories"] if c != entity and c not in found["years"]), None)
+            if group and not rate:                          # additionner des taux n'aurait pas de sens
+                choices.append((tr("Graphique : total par {0}").format(labels.get(group, group)), "chart",
+                                {"kind": "grouped", "category": group, "series": series}))
+            choices.append((tr("Graphique : répartition des valeurs"), "chart",
+                            {"kind": "histogram", "x": name}))
+        elif self.roles.get(name) is Role.UNKNOWN:           # un comptage sur un rôle douteux trompe
+            choices.append((tr("Confirmer le rôle de « {0} » (section Champs)…").format(label), "role", None))
+        elif name in found.get("categories", []):
+            count = next((c for c in self.current_cards() if c.type == "count" and not c.dataset), None)
+            if count and name not in found["names"]:         # « nombre par nom » vaudrait toujours 1
+                choices.append((tr("Graphique : nombre par {0}").format(label), "chart",
+                                {"kind": "bar", "category": name, "indicator": count.id}))
+            choices.append((tr("Filtre : {0}").format(label), "filter", None))
+        return choices
+
+    def field_menu(self, name: str, where, cell: tuple[int, int] | None = None) -> None:
+        menu = QMenu(self)
+        for title, kind, content in self.field_choices(name):
+            action = menu.addAction(title)
+            action.triggered.connect(lambda _checked=False, k=kind, c=content: self.add_from_field(
+                name, k, c, cell))
+        if not menu.isEmpty():
+            menu.exec(where)
+
+    def field_dropped(self, name: str, column: int, row: int, where) -> None:
+        self.field_menu(name, where, (column, row))
+
+    def add_from_field(self, name: str, kind: str, content,
+                       cell: tuple[int, int] | None = None) -> str | None:
+        """Crée l'élément, le met dans l'onglet affiché, à l'endroit du dépôt s'il y en a un."""
+        canvas = self.layout_canvas
+        if canvas.content is None or self.table is None:
+            return None
+        page = canvas.page_id
+        if kind == "role":
+            self.go(1)
+            return None
+        if kind == "card":
+            cards = list(self.current_cards())
+            if len(cards) >= MAX_CARDS:
+                self.status_label.setText(tr("Au plus {0} cartes.").format(MAX_CARDS))
+                return None
+            number = next(n for n in range(1, 100) if f"card-{n}" not in {c.id for c in cards})
+            label = self.effective_labels().get(name, name)
+            title = tr("{0} (moyenne)") if content == "mean" else tr("{0} (total)")
+            cards.append(Indicator(f"card-{number}", title.format(label), content, field=name,
+                                   previous=earlier_field(name, self.field_suggestions(None)["numbers"])))
+            self.cards = cards
+            self.fill_cards(len(cards) - 1)
+            self.update_buttons()
+            cid = self._place_new(card_ids(len(cards))[len(cards) - 1:], page)
+        elif kind == "chart":
+            count = len(self.charts)
+            if count >= MAX_CHARTS:
+                return None
+            self.charts.append(copy.deepcopy(content))
+            self.fill_charts(count)
+            self.update_buttons()
+            cid = self._place_new(chart_ids(len(self.charts))[count:], page)
+        else:
+            cid = canvas.add_decor("filter", {"fields": [name]})
+            if cid:
+                self.select_tiles([cid])
+                self.tile_selected()
+        if cid and cell:
+            canvas.place_at(cid, *cell)
+        return cid
 
     # ---- dupliquer, supprimer, déplacer
     def structure_action(self, action: str) -> None:

@@ -11,6 +11,7 @@ from .profiler import TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
 from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
 from .thematic import CIRCLE_TEMPLATES, SERIES_TEMPLATES, SIZE_COLOR, THEMATIC_TEMPLATES
+from .units import YEAR, earlier_field
 
 NUMERIC_ROLES = (Role.COUNT, Role.MEASURE, Role.RATE)
 MAX_CARD_FIELDS = 2
@@ -94,12 +95,17 @@ def default_cards(table: TableProfile, roles: dict[str, Role], variable: str | N
     labels = labels or {}
     cards = [Indicator("n", tr("Entités"), "count")]
     names = [c.name for c in table.columns if roles.get(c.name) in (Role.COUNT, Role.MEASURE)]
-    for name in names[:MAX_CARD_FIELDS]:
+    for name in names[:MAX_CARD_FIELDS]:        # « POP_2024 » se compare d'office à « POP_2014 »
         cards.append(Indicator(f"sum-{name}", tr("{0} (total)").format(labels.get(name, name)), "sum",
-                               field=name))
+                               field=name, previous=earlier_field(name, names)))
     if variable and denominator:
         label = f"{labels.get(variable, variable)} / {labels.get(denominator, denominator)}"
-        cards.append(Indicator("ratio", label, "ratio", numerator=variable, denominator=denominator))
+        numeric = [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES]
+        before, below = earlier_field(variable, numeric), earlier_field(denominator, numeric)
+        if before and not below and YEAR.search(denominator):
+            before = None                                     # on ne mélange pas les années
+        cards.append(Indicator("ratio", label, "ratio", numerator=variable, denominator=denominator,
+                               previous=before, previous_denominator=below if before else None))
     return cards
 
 
@@ -112,6 +118,9 @@ def card_problem(card: Indicator, table: TableProfile, roles: dict[str, Role]) -
     numeric = {c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES}
     if card.type == "count":
         return ""
+    for name in (card.previous, card.previous_denominator):
+        if name and name not in numeric:
+            return tr("période antérieure « {0} » absente ou non numérique").format(name)
     if card.type == "ratio":
         for what, name in ((tr("numérateur"), card.numerator), (tr("dénominateur"), card.denominator)):
             if not name or name not in numeric:

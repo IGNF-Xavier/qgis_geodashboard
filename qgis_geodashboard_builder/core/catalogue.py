@@ -39,7 +39,8 @@ class Entry:
 
     def fields(self) -> list[str]:
         i = self.indicator
-        return [name for name in (i.field, i.numerator, i.denominator) if name]
+        return [name for name in (i.field, i.numerator, i.denominator, i.previous, i.previous_denominator)
+                if name]
 
 
 def _entry(key: str, family: str, label: str, description: str, builtin: bool = True,
@@ -134,7 +135,7 @@ def from_card(card: Indicator, family: str = tr("Mes indicateurs"), description:
 
 
 _FIELDS = ("type", "field", "numerator", "denominator", "unit", "description", "decimals", "subtitle",
-           "source")
+           "source", "previous", "previous_denominator")
 
 
 def dumps(entries: Sequence[Entry]) -> str:
@@ -165,7 +166,8 @@ def loads(text: str) -> list[Entry]:
             raise CatalogueError(tr("entrée invalide : titre ou clé manquant ou en double"))
         seen.add(key)
         texts = {n: item[n] for n in ("field", "numerator", "denominator", "unit", "description", "subtitle",
-                                      "source") if isinstance(item.get(n), str)}
+                                      "source", "previous", "previous_denominator")
+                 if isinstance(item.get(n), str)}
         decimals = item["decimals"] if isinstance(item.get("decimals"), int) else None
         indicator = Indicator(key, label, item["type"], decimals=decimals, **texts)
         out.append(Entry(key, str(item.get("family", tr("Mes indicateurs"))), label,

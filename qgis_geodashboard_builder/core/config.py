@@ -300,7 +300,8 @@ def validate(raw: object) -> list[Issue]:
             continue
         check.known_keys(
             obj, {"id", "label", "type", "field", "numerator", "denominator", "unit", "description",
-                  "decimals", "subtitle", "source", "dataset", "year"}, where)
+                  "decimals", "subtitle", "source", "dataset", "year", "previous",
+                  "previousDenominator"}, where)
         dataset = obj.get("dataset")
         if dataset is not None and dataset not in known_sources:
             check.error("unknown_ref", f"{where}.dataset", tr("source « {0} » inconnue").format(
@@ -310,7 +311,7 @@ def validate(raw: object) -> list[Issue]:
                                      or not 0 <= decimals <= MAX_DECIMALS):
             check.error("bad_value", f"{where}.decimals", tr("entier de 0 à {0} attendu").format(
                                                               MAX_DECIMALS))
-        for key in ("subtitle", "source", "year"):
+        for key in ("subtitle", "source", "year", "previous", "previousDenominator"):
             if key in obj and not isinstance(obj[key], str):
                 check.error("bad_type", f"{where}.{key}", tr("texte attendu"))
         indicator_ids.append(check.text(obj, "id", where))
@@ -546,7 +547,8 @@ def from_dict(raw: dict) -> Dashboard:
         indicators=[Indicator(i["id"], i["label"], i["type"], i.get("field"), i.get("numerator"),
                               i.get("denominator"), i.get("unit"), i.get("description", ""),
                               i.get("decimals"), i.get("subtitle", ""), i.get("source", ""),
-                              i.get("dataset"), i.get("year", ""))
+                              i.get("dataset"), i.get("year", ""), i.get("previous"),
+                              i.get("previousDenominator"))
                     for i in raw.get("indicators", [])],
         map=None if map_raw is None else MapSpec(
             map_raw["template"], map_raw.get("indicator"), map_raw.get("field"),
@@ -598,7 +600,8 @@ def to_dict(dashboard: Dashboard) -> dict:
                                "unit": i.unit, "description": i.description or None,
                                "decimals": i.decimals, "subtitle": i.subtitle or None,
                                "source": i.source or None, "dataset": i.dataset,
-                               "year": i.year or None})
+                               "year": i.year or None, "previous": i.previous,
+                               "previousDenominator": i.previous_denominator})
                        for i in dashboard.indicators],
     }
     if dashboard.hierarchy:

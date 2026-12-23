@@ -6,10 +6,14 @@ pas répétée.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping
 
-from .model import Dashboard, Indicator
+from .i18n import tr
+from .indicators import evolution
+from .model import Dashboard, Indicator, Role
 
+YEAR = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
 MAX_YEAR = 20
 MAX_UNIT = 40
 
@@ -52,6 +56,56 @@ def indicator_meta(dashboard: Dashboard, indicator: Indicator) -> tuple[str, str
     else:
         unit, year = common(meta, (indicator.field,))
     return indicator.unit or unit, indicator.year or year
+
+
+def earlier_field(name: str | None, names: Iterable[str]) -> str | None:
+    """Le même champ pour l'année antérieure la plus proche (« POP_2024 » → « POP_2014 »)."""
+    found = YEAR.findall(name or "")
+    if len(found) != 1:
+        return None
+    stem = YEAR.sub("#", name).casefold()
+    older = {}
+    for other in names:
+        years = YEAR.findall(other)
+        if len(years) == 1 and years[0] < found[0] and YEAR.sub("#", other).casefold() == stem:
+            older[years[0]] = other
+    return older[max(older)] if older else None
+
+
+def previous_period(dashboard: Dashboard, indicator: Indicator) -> tuple[str, str]:
+    """(année, libellé) de ce à quoi une carte se compare ; l'année est lue dans le nom à défaut."""
+    source = indicator.dataset or (dashboard.sources[0].id if dashboard.sources else "")
+    spec = next((f for f in dashboard.fields
+                 if f.source == source and f.name == indicator.previous), None)
+    label = (spec.label if spec else "") or indicator.previous or ""
+    found = YEAR.findall(label) or YEAR.findall(indicator.previous or "")
+    return (spec.year if spec else "") or (found[0] if len(found) == 1 else ""), label
+
+
+def in_points(dashboard: Dashboard, indicator: Indicator) -> bool:
+    """Un taux évolue en points, pas en pour cent d'un pour cent."""
+    source = indicator.dataset or (dashboard.sources[0].id if dashboard.sources else "")
+    rate = indicator.type != "ratio" and any(
+        f.source == source and f.name == indicator.field and f.role is Role.RATE for f in dashboard.fields)
+    return rate or indicator_meta(dashboard, indicator)[0] == "%"
+
+
+def evolution_text(delta: float, points: bool, year: str, label: str,
+                   number: Callable[[float], str]) -> str:
+    """« ▲ +4,7 % depuis 2014 » ; `number` écrit la valeur absolue avec une décimale."""
+    since = tr("depuis {0}").format(year) if year else tr("par rapport à {0}").format(label)
+    if round(delta, 1) == 0:
+        return tr("stable {0}").format(since)
+    return f"{'▲ +' if delta > 0 else '▼ −'}{number(abs(delta))} {'pt' if points else '%'} {since}"
+
+
+def evolution_line(dashboard: Dashboard, indicator: Indicator, columns: Mapping, mask, number) -> str:
+    """La ligne d'évolution d'une carte de chiffres, comme dans la page ; vide s'il n'y a rien à comparer."""
+    points = in_points(dashboard, indicator)
+    delta = evolution(indicator, columns, mask, points)
+    if delta is None:
+        return ""
+    return evolution_text(delta, points, *previous_period(dashboard, indicator), number)
 
 
 def chart_fields_shown(options: Mapping) -> list[str]:

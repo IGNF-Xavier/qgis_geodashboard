@@ -100,7 +100,7 @@ from ..core.thematic import (
     THEMATIC_TEMPLATES,
     min_series,
 )
-from ..core.units import MAX_UNIT, MAX_YEAR
+from ..core.units import MAX_UNIT, MAX_YEAR, earlier_field, evolution_line
 from ..exporters.html_folder import is_previous_export
 from ..exporters.manifest import ExportError, extra_map_blocks, map_block, plan_export
 from ..profiles.actions import ProfileActions
@@ -121,9 +121,11 @@ from ..qgis_io.layer_reader import (
     field_names,
 )
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
+from ..qgis_io.series import MAX_SERIES, SeriesJob, SeriesTask, previous_series
 from .catalogue_dialog import CatalogueDialog, user_catalogue_path
 from .descriptions import DescriptionActions, gone
 from .editor_actions import ELEMENT_PANEL, EditorActions
+from .field_list import FieldList
 from .help_panel import HelpPanel, handle_text, toggle_text
 from .home_page import HomePage, StatisticsPage
 from .layout_canvas import Content, LayoutCanvas, entity_of, path_of, shape_of
@@ -240,6 +242,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.preview_block: dict | None = None
         self.extra: list[dict] = []        # tables complémentaires : id, couche, colonnes, profil, jointure
         self.extra_tasks: list = []
+        self.reading = False                      # lecture de la couche principale en cours
         self.cards: list[Indicator] | None = None      # None : cartes proposées, qui suivent la carte
         self.cleaning: Cleaning | None = None
         self.pending_saved: wizard.Saved | None = None
@@ -281,11 +284,13 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.sidebar.addItem(QListWidgetItem(name))
         self.structure = StructurePanel()
         self.left_column = QWidget()
-        self.left_column.setFixedWidth(250)
+        self.left_column.setFixedWidth(300)      # les noms des éléments ne sont plus coupés au début
         left = QVBoxLayout(self.left_column)
         left.setContentsMargins(0, 0, 0, 0)
         left.addWidget(self.sidebar)
         left.addWidget(self.structure, 1)
+        self.field_list = FieldList()
+        left.addWidget(self.field_list)
         left.addStretch(0)
         root.addWidget(self.left_column)
         body = QVBoxLayout()
@@ -325,6 +330,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.structure.chosen.connect(self.structure_chosen)
         self.structure.act.connect(self.structure_action)
         self.structure.move_to.connect(self.move_selection)
+        self.field_list.chosen.connect(self.field_menu)
+        self.layout_canvas.field_dropped.connect(self.field_dropped)
         self.live = QTimer(self)                  # l'aperçu suit les réglages, sans à-coups
         self.live.setSingleShot(True)
         self.live.setInterval(300)
@@ -583,14 +590,20 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         """Charge un jeu fictif livré avec l'extension et ouvre un dashboard prêt à modifier."""
         base = self.profile_actions.user_dir() / "exemples"
         base.mkdir(parents=True, exist_ok=True)
+        self.home.message.setText(tr("Préparation de l'exemple…"))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
         try:
             folder = Path(tempfile.mkdtemp(prefix=f"{kind}-", dir=base))
             if kind == "simple":
                 self.open_simple_example(folder)
             else:
                 self.open_statistical_example(folder)
+            self.home.message.setText("")
         except (OSError, ValueError) as error:
             self.home.message.setText(tr("Exemple impossible à ouvrir : {0}").format(error))
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def open_simple_example(self, folder: Path) -> None:
         source = folder / SIMPLE_EXAMPLE.name
@@ -601,9 +614,22 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.project.addMapLayer(layer)
         self.fill_layers()
         self.layer_combo.setCurrentIndex(self.layer_combo.findData(layer.id()))
+        self.forget_dashboard()
         self.pending_example = True
         self.screens.setCurrentIndex(EDITOR)
         self.read_data()
+
+    def forget_dashboard(self) -> None:
+        """L'exemple est un dashboard neuf : rien ne reste de celui qui était à l'écran."""
+        self.layer = None                          # la lecture repart des choix par défaut
+        self.pending_saved = None
+        self.cards, self.charts, self.decor = None, [], []
+        self.filter_list.clear()
+        for edit in (self.about_edit, self.about_facts_edit, self.about_title_edit, self.notes_edit,
+                     *self.page_title_edits.values()):
+            edit.clear()
+        self.layout_box.setCurrentIndex(0)
+        self.set_header({})
 
     def show_example(self) -> None:
         """Après la lecture des communes fictives : variable choisie et confirmée, dashboard affiché."""
@@ -679,6 +705,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         canvas = index in CANVAS_SECTIONS
         self.canvas_box.setVisible(canvas)
         self.structure.setVisible(canvas)
+        self.field_list.setVisible(canvas)
         self.fit_sidebar(canvas)
         self.panel_title.setText(PANEL_TITLES[index])
         self.panel_box.setMaximumWidth(PANEL_WIDTH if canvas else 16777215)
@@ -939,6 +966,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.extra_note.setText(tr("Lecture de « {0} »…").format(layer.name()))
         self.fill_extra_list()
         self.fill_extra_choices()
+        self.show_reading()
 
     def extra_read(self, entry: dict, columns: dict) -> None:
         if entry not in self.extra:
@@ -973,6 +1001,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
         Le contenu du dashboard ne change pas à la lecture : ``refresh_if_changed`` ne suffit pas.
         """
+        self.show_reading()
         if any(e["table"] is None for e in self.extra):
             return
         self.rendered = None
@@ -1118,6 +1147,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         names = field_names(layer)[:MAX_FIELDS]
         self.read_button.setEnabled(False)
         self.read_status.setText(tr("Lecture en cours…"))
+        self.reading = True
+        self.show_reading()
         self.task = ReadColumnsTask(
             layer,
             names,
@@ -1145,8 +1176,18 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         callback(layer, payload)
 
     def read_failed(self, message: str) -> None:
+        self.reading = False
+        self.show_reading()
         self.read_status.setText(tr("Échec de la lecture : {0}").format(message))
         self.read_button.setEnabled(True)
+
+    def show_reading(self) -> None:
+        """Une lecture en cours se voit : barre d'attente sous l'éditeur."""
+        if self.export_task is not None:
+            return
+        busy = self.reading or any(e["table"] is None for e in self.extra)
+        self.progress.setRange(0, 0 if busy else 100)
+        self.progress.setVisible(busy)
 
     def data_read(self, layer: QgsVectorLayer, columns: dict) -> None:
         same = (self.layer is not None and self.layer.id() == layer.id() and self.proposal is not None
@@ -1154,6 +1195,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         before = (self.proposal, self.cleaning, set(self.confirmed), dict(self.roles)) if same else None
         self.layer = layer
         self.raw_columns = columns
+        self.reading = False
         info = describe_layer(layer)
         self.schema = LayerSchema(info.name, info.geometry,
                                   tuple(FieldSchema(f.name, f.kind) for f in info.fields))
@@ -1223,6 +1265,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.fill_profiles()
         self.snapshot = self.current_state()
         self.update_buttons()
+        self.show_reading()
 
     def restore_tables(self, tables: list[dict]) -> None:
         for table in tables:
@@ -1307,6 +1350,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                                         g) for g in gaps]
         self.model_report.setText(tr("Dossier de travail ouvert : {0}").format(opened.folder)
                                   + "".join(f"<br>• {text}" for text in lost))
+        self.screens.setCurrentIndex(EDITOR)       # la lecture et sa barre d'attente se voient
         self.read_data()
 
     # ---- modèles réutilisables
@@ -1619,7 +1663,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.fields_table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked
                                           | QAbstractItemView.EditTrigger.EditKeyPressed
                                           | QAbstractItemView.EditTrigger.AnyKeyPressed)
-        self.fields_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        for k in (0, 1, 2, 3, 4, 7, 8):                # en-têtes entiers ; « Pourquoi » prend le reste
+            header.setSectionResizeMode(k, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.fields_table.setColumnWidth(6, 220)
         self.fields_table.itemChanged.connect(self.label_edited)
         self.fields_table.verticalHeader().setVisible(False)
         layout.addWidget(self.fields_table)
@@ -1716,6 +1763,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.fields_table.setItem(row, 6, QTableWidgetItem(" ; ".join(flagged)))
             self.fields_table.setItem(row, 7, QTableWidgetItem(self.effective_units().get(column.name, "")))
             self.fields_table.setItem(row, 8, QTableWidgetItem(self.user_years.get(column.name, "")))
+            for k in (0, 1, 2, 5, 6):                     # le texte entier au survol
+                self.fields_table.item(row, k).setToolTip(self.fields_table.item(row, k).text())
         self.fields_table.blockSignals(False)
 
     def label_edited(self, item: QTableWidgetItem) -> None:
@@ -2333,10 +2382,17 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         for key, label in wizard.CARD_CALCS.items():
             self.card_calc.addItem(label, key)
         self.card_field_label, self.card_denominator_label = QLabel(tr("Champ")), QLabel(tr("Divisé par"))
+        self.card_previous, self.card_below = _combo(), _combo()
+        self.card_previous.setToolTip(tr("La même grandeur à une date antérieure : la carte montre alors "
+                                         "l'évolution (en points pour un taux)."))
+        self.card_previous_label = QLabel(tr("Comparer à (avant)"))
+        self.card_below_label = QLabel(tr("Divisé par (avant)"))
         for label, widget in ((tr("Titre"), self.card_title), (tr("Données"), self.card_dataset),
                               (tr("Calcul"), self.card_calc),
                               (self.card_field_label, self.card_field),
                               (self.card_denominator_label, self.card_denominator),
+                              (self.card_previous_label, self.card_previous),
+                              (self.card_below_label, self.card_below),
                               (tr("Unité"), self.card_unit), (tr("Année ou période"), self.card_year),
                               (tr("Décimales"), self.card_decimals),
                               (tr("Sous-titre"), self.card_subtitle), (tr("Source affichée"),
@@ -2358,7 +2414,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.card_keep.clicked.connect(self.keep_card)
         for edit in (self.card_title, self.card_unit, self.card_subtitle, self.card_source, self.card_year):
             edit.textEdited.connect(self.card_edited)
-        for box in (self.card_calc, self.card_field, self.card_denominator, self.card_decimals):
+        self.card_field.activated.connect(self.suggest_previous)        # avant card_edited : il le lit
+        for box in (self.card_calc, self.card_field, self.card_denominator, self.card_decimals,
+                    self.card_previous, self.card_below):
             box.activated.connect(self.card_edited)
         self.card_dataset.activated.connect(self.card_dataset_changed)
         return page
@@ -2393,7 +2451,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         cards = self.current_cards()
         widgets = (self.card_title, self.card_unit, self.card_year, self.card_subtitle, self.card_source,
                    self.card_calc,
-                   self.card_field, self.card_denominator, self.card_decimals, self.card_dataset)
+                   self.card_field, self.card_denominator, self.card_decimals, self.card_dataset,
+                   self.card_previous, self.card_below)
         enabled = 0 <= row < len(cards)
         for widget in widgets:
             widget.setEnabled(enabled)
@@ -2423,6 +2482,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 card.numerator if card.type == "ratio" else card.field)))
             self.card_denominator.setCurrentIndex(max(0, self.card_denominator.findData(card.denominator)))
             self.card_decimals.setCurrentIndex(max(0, self.card_decimals.findData(card.decimals)))
+        self.fill_previous()
+        if enabled:
+            self.card_previous.setCurrentIndex(max(0, self.card_previous.findData(card.previous or "")))
+            self.card_below.setCurrentIndex(max(0, self.card_below.findData(card.previous_denominator or "")))
         for widget in widgets:
             widget.blockSignals(False)
         self.show_card_kind()
@@ -2435,6 +2498,35 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.card_field_label.setText(tr("Numérateur") if kind == "ratio" else tr("Champ"))
         self.card_denominator.setVisible(kind == "ratio")
         self.card_denominator_label.setVisible(kind == "ratio")
+        compared = kind != "count"
+        self.card_previous.setVisible(compared)
+        self.card_previous_label.setVisible(compared)
+        below = kind == "ratio" and bool(self.card_previous.currentData())
+        self.card_below.setVisible(below)
+        self.card_below_label.setVisible(below)
+
+    def fill_previous(self, *_args) -> None:
+        """Listes « avant » : les nombres, sans le champ lui-même qu'on ne compare pas à lui."""
+        numbers = [(self.card_field.itemData(k), self.card_field.itemText(k))
+                   for k in range(self.card_field.count())]
+        for box, own, nothing in ((self.card_previous, self.card_field, tr("(pas d'évolution)")),
+                                  (self.card_below, self.card_denominator, tr("(le même)"))):
+            chosen, blocked = box.currentData(), box.blockSignals(True)
+            box.clear()
+            box.addItem(nothing, "")
+            for name, text in numbers:
+                if name != own.currentData():
+                    box.addItem(text, name)
+            box.setCurrentIndex(max(0, box.findData(chosen or "")))
+            box.blockSignals(blocked)
+
+    def suggest_previous(self, *_args) -> None:
+        """Champ changé : la période antérieure proposée suit (« POP_2024 » → « POP_2014 »)."""
+        self.fill_previous()
+        names = [self.card_previous.itemData(k) for k in range(1, self.card_previous.count())]
+        before = earlier_field(self.card_field.currentData(), names)
+        self.card_previous.setCurrentIndex(max(0, self.card_previous.findData(before or "")))
+        self.card_below.setCurrentIndex(0)
 
     def card_from_form(self, card: Indicator) -> Indicator:
         kind = self.card_calc.currentData()
@@ -2447,7 +2539,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             unit=self.card_unit.text().strip() or None, description=card.description,
             decimals=self.card_decimals.currentData(), subtitle=self.card_subtitle.text().strip(),
             source=self.card_source.text().strip(), dataset=self.card_dataset.currentData() or None,
-            year=self.card_year.text().strip())
+            year=self.card_year.text().strip(),
+            previous=(self.card_previous.currentData() or None) if kind != "count" else None,
+            previous_denominator=(self.card_below.currentData() or None)
+            if kind == "ratio" and self.card_previous.currentData() else None)
 
     def card_dataset_changed(self, *_args) -> None:
         self.card_edited()
@@ -2482,8 +2577,20 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.card_value.setText(tr("Valeur actuelle : aucune valeur utilisable."))
             return
         digits = card.decimals if card.decimals is not None else (0 if float(value).is_integer() else 1)
-        self.card_value.setText(tr("Valeur actuelle sur toutes les entités : <b>{0}</b>").format(
-                                    format_number(value, card.unit, digits)))
+        text = tr("Valeur actuelle sur toutes les entités : <b>{0}</b>").format(
+            format_number(value, card.unit, digits))
+        trend = self.card_trend(card)
+        self.card_value.setText(text + (f"<br>{trend}" if trend else ""))
+
+    def card_trend(self, card: Indicator) -> str:
+        if not card.previous:
+            return ""
+        try:
+            dashboard = self.build()
+        except (*FAILURES, ValueError):
+            return ""                                 # dashboard encore incomplet : la valeur suffit
+        return evolution_line(dashboard, card, self.data_of(card.dataset)[2], None,
+                              lambda v: format_number(v, None, 1))
 
     def add_card(self) -> None:
         if self.table is None:
@@ -3200,7 +3307,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def draw_layout(self) -> None:
         if self.table is None or self.map_problem():
             self.layout_canvas.set_content(None)
-            self.layout_canvas.status.setText(self.map_problem() or tr("Lisez d'abord les données."))
+            problem = self.map_problem() or tr("Lisez d'abord les données.")
+            if self.reading or any(e["table"] is None for e in self.extra):
+                problem = tr("Lecture des données…")
+            self.layout_canvas.status.setText(problem)
             return
         try:
             dashboard = self.build()
@@ -3321,6 +3431,17 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.folder_edit.textChanged.connect(self.folder_changed)
         self.zip_box = QCheckBox(tr("Créer aussi une copie ZIP"))
         layout.addWidget(self.zip_box)
+        self.series_box = QComboBox()
+        self.series_box.addItem(tr("(un seul dashboard)"), "")
+        self.series_box.setToolTip(tr("Un dossier complet par valeur du champ choisi (par département, par "
+                                      "région…), et une page qui les liste."))
+        self.series_row = self._row(tr("Générer en série : un dashboard par"), self.series_box)
+        layout.addWidget(self.series_row)
+        self.series_label = QLabel()
+        self.series_label.setWordWrap(True)
+        self.series_label.setVisible(False)
+        layout.addWidget(self.series_label)
+        self.series_box.activated.connect(self.series_chosen)
         self.print_size, self.print_orientation = QComboBox(), QComboBox()
         for key, label in PRINT_SIZES.items():
             self.print_size.addItem(label, key)
@@ -3453,8 +3574,32 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def extra_layers(self) -> dict:
         return {e["id"]: e["layer"] for e in self.extra}
 
+    def fill_series_choices(self) -> None:
+        """Champs qui découpent la couche en quelques groupes (ni mesures, ni valeurs toutes différentes)."""
+        chosen = self.series_box.currentData()
+        self.series_box.clear()
+        self.series_box.addItem(tr("(un seul dashboard)"), "")
+        if self.table is not None and not self.hierarchy_spec():
+            size = len(next(iter(self.columns.values()), []))
+            for column in self.table.columns:
+                if (self.roles.get(column.name) not in (Role.COUNT, Role.MEASURE, Role.RATE)
+                        and 1 < column.distinct <= MAX_SERIES and column.distinct < size):
+                    self.series_box.addItem(self.display(column.name), column.name)
+        self.series_box.setCurrentIndex(max(0, self.series_box.findData(chosen)))
+        self.series_row.setVisible(self.series_box.count() > 1)
+        self.series_chosen()
+
+    def series_chosen(self, *_args) -> None:
+        field = self.series_box.currentData()
+        self.series_label.setVisible(bool(field))
+        if field:
+            count = len({v for v in self.raw_columns.get(field, []) if v not in (None, "")})
+            self.series_label.setText(tr("{0} dashboards seront créés, un sous-dossier chacun, avec une page "
+                                         "index.html qui les liste.").format(count))
+
     def show_plan(self) -> None:
         """Avant l'export : ce qui sera diffusé et ce qui restera sur le poste."""
+        self.fill_series_choices()
         try:
             plan = plan_export(self.build(), self.columns, self.layer.featureCount())
         except FAILURES as error:
@@ -3478,7 +3623,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def folder_changed(self, text: str) -> None:
         """La case de remplacement n'apparaît que pour un dossier contenant un export, et rien d'autre."""
-        previous = bool(text.strip()) and is_previous_export(Path(text.strip()))
+        previous = bool(text.strip()) and (is_previous_export(Path(text.strip()))
+                                           or bool(previous_series(Path(text.strip()))))
         self.replace_box.setVisible(previous)
         if not previous:
             self.replace_box.setChecked(False)
@@ -3520,8 +3666,18 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if not target:
             self.message_label.setText(tr("Indiquez un dossier de destination."))
             return
+        series = "" if preview else self.series_box.currentData()
         try:
             self.export_dashboard_built = self.build()
+            if series:
+                self.export_mode = "series"
+                self.run_task(SeriesTask(
+                    SeriesJob(self.export_dashboard_built, self.layer, series, target, make_zip=make_zip,
+                              tables=self.extra_layers(), overlays=self.overlay_map(),
+                              replace_previous=self.replace_box.isChecked()),
+                    on_done=self.series_done, on_error=self.export_failed, on_cancel=self.export_cancelled),
+                    tr("Série en cours… la couche n'est pas modifiée."))
+                return
             job = ExportJob(self.export_dashboard_built, self.layer, target, make_zip=make_zip,
                             tables=self.extra_layers(), overlays=self.overlay_map(),
                             levels=self.level_layers(),
@@ -3531,13 +3687,32 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                                            tr("Aperçu") if preview else tr("Export"),
                                            error))
             return
-        self.export_task = ExportTask(job, on_done=self.export_done, on_error=self.export_failed,
-                                      on_cancel=self.export_cancelled)
-        self.export_task.progressChanged.connect(lambda value: self.progress.setValue(int(value)))
+        self.run_task(ExportTask(job, on_done=self.export_done, on_error=self.export_failed,
+                                 on_cancel=self.export_cancelled),
+                      tr("Préparation de l'aperçu…") if preview
+                      else tr("Export en cours… la couche n'est pas modifiée."))
+
+    def run_task(self, task, message: str) -> None:
+        self.export_task = task
+        task.progressChanged.connect(lambda value: self.progress.setValue(int(value)))
         self.set_exporting(True)
-        self.message_label.setText(tr("Préparation de l'aperçu…") if preview
-                                    else tr("Export en cours… la couche n'est pas modifiée."))
-        QgsApplication.taskManager().addTask(self.export_task)
+        self.message_label.setText(message)
+        QgsApplication.taskManager().addTask(task)
+
+    def series_done(self, report) -> None:
+        self.set_exporting(False)
+        try:
+            project_store.save_to_project(self.export_dashboard_built, self.project)
+        except FAILURES as error:
+            self.status_label.setText(tr("Enregistrement impossible : {0}").format(error))
+        notes = "".join(f"<br>• {w}" for w in report.warnings[:20])
+        self.result_label.setText(
+            tr("{0} dashboards créés dans {1}.").format(len(report.folders), report.target) + notes
+            + (tr("<br>Copie ZIP : {0}").format(report.zip_path) if report.zip_path else ""))
+        self.exported = report.target
+        self.open_button.setEnabled(True)
+        self.folder_changed(self.folder_edit.text())
+        self.update_buttons()
 
     def set_exporting(self, running: bool) -> None:
         """Pendant l'export : pas de second export, pas de navigation, annulation possible."""
@@ -3549,7 +3724,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                        self.save_button, self.profile_bar,
                        self.workspace_save_button, self.workspace_open_button, self.sidebar,
                        self.folder_edit, self.zip_box,
-                       self.notes_edit, self.citation_box):
+                       self.notes_edit, self.citation_box, self.series_box):
             widget.setEnabled(not running)
         if not running:
             self.export_task = None
@@ -3564,9 +3739,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def export_cancelled(self) -> None:
         self.set_exporting(False)
-        done = self.export_mode == "export"
-        self.message_label.setText(
-            tr("Export annulé : aucun fichier n'a été écrit.") if done else tr("Aperçu annulé."))
+        messages = {"export": tr("Export annulé : aucun fichier n'a été écrit."),
+                    "series": tr("Série annulée : les dossiers qu'elle avait créés sont retirés.")}
+        self.message_label.setText(messages.get(self.export_mode, tr("Aperçu annulé.")))
 
     def export_failed(self, message: str) -> None:
         self.set_exporting(False)

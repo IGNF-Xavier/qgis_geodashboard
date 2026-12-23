@@ -4,7 +4,7 @@ title: Guide utilisateur
 
 # Guide utilisateur
 
-Version 1.0.7, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.8, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -464,6 +464,12 @@ champ, unité, décimales, sous-titre et source affichée. La valeur actuelle es
 valeurs absentes sont écartées ; les cartes suivent le filtre et la sélection. Une carte dont le champ n'est
 plus numérique est marquée ⚠ et bloque l'aperçu et l'export jusqu'à correction.
 
+**Évolution.** « Comparer à (avant) » désigne la même grandeur à une date antérieure : la carte écrit alors
+« ▲ +4,7 % depuis 2014 » sous la valeur. Un taux évolue en points (« pt »). Le calcul ne porte que sur les
+entités renseignées aux deux dates ; l'année est celle saisie pour le champ, sinon celle lue dans son nom.
+Quand deux champs ne diffèrent que par l'année (`POP_2014`, `POP_2024`), la comparaison est proposée d'office ;
+« (pas d'évolution) » la retire.
+
 ### 5. Graphiques
 
 ![Composer : les réglages d'un graphique](assets/img/t1-07-graphique.png)
@@ -630,6 +636,11 @@ dans l'export (`assets/img/`, sous un numéro) : le dashboard reste utilisable h
 fichier n'est pas diffusé. Il est gardé avec le dashboard enregistré, les profils et les modèles. L'extension
 ne fournit aucun logo : n'utilisez que des images dont vous avez le droit.
 
+**Glisser un champ.** Sous la structure, « Champs à glisser sur l'aperçu » liste les champs utiles. Déposé sur
+l'aperçu (ou validé par Entrée au clavier), un champ ouvre un menu : chiffre, graphique (une barre par entité,
+total par catégorie, répartition des valeurs) ou filtre. L'élément est posé à l'endroit du dépôt, ou juste
+dessous si la place est prise. Un champ dont le rôle reste à confirmer renvoie à la section Champs.
+
 **La structure (à gauche).**
 
 - **＋ Ajouter** place un élément dans l'onglet affiché : carte, chiffre clé, chiffre du catalogue,
@@ -736,6 +747,14 @@ Après l'export, l'extension relit le dossier et le compare au manifeste. En cas
 retire ce qu'elle vient d'écrire et le signale. Le dashboard est aussi enregistré dans le
 projet QGIS (`.qgz`).
 
+**Générer en série.** « Générer en série : un dashboard par » écrit un dossier complet pour chaque valeur d'un
+champ (par département, par région…) et une page `index.html` qui les liste ; 200 valeurs au plus. Chaque
+dossier ne contient que ses entités et les lignes des tables jointes qui s'y rattachent. Les classes de la
+carte sont calculées dossier par dossier : pour comparer les couleurs d'un dossier à l'autre, fixez des seuils
+manuels (carte choroplèthe). Une série précédente se régénère au même endroit avec « Remplacer l'export
+précédent » ; les dossiers de valeurs disparues sont laissés en place et signalés. La série n'est pas
+disponible avec des niveaux géographiques.
+
 **Affichage** : barres (par défaut), camembert (parts d'un tout : barres par catégorie, répartition
 entre champs ou barres groupées à une seule série ; au-delà de 15 parts, les plus petites sont regroupées
 en « Autres » ; des valeurs qui sont déjà des parts ne sont pas répétées) ou courbe (catégories dans leur
@@ -756,6 +775,16 @@ une plage « du … au … » au lieu d'une liste ; les dates sont comparées au
 
 ![Un dashboard exporté](assets/img/t1-10-dashboard-main.png)
 
+**Chercher et comparer une entité.** Au-delà de 30 entités, la liste en haut de la carte devient un champ de
+recherche par nom ; la carte se déplace sur l'entité trouvée. Une entité choisie (clic, liste ou recherche) fait
+apparaître le bouton **Fiche** : ses chiffres à côté de ceux de l'ensemble, avec son rang et sa part du total,
+à imprimer par « Imprimer la fiche ».
+
+Avec des niveaux géographiques, le bouton **Fiche** est à côté des listes de territoire : il vaut pour le
+territoire choisi (région, département…), classé parmi ceux de son niveau, ou pour l'entité cliquée sur la
+carte. La fiche d'un territoire regroupant plusieurs entités ne montre que les chiffres du dashboard : les
+autres colonnes du tableau (parts, taux) ne se cumulent pas.
+
 Ouvrez `index.html` par double-clic. Les **onglets** (flèches gauche et droite au clavier) changent
 de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Sans la souris, la liste « Toutes les
 entités » en haut de la carte choisit une entité comme le ferait un clic (avec des niveaux géographiques,
@@ -764,6 +793,9 @@ au-dessus d'une carte : **Ctrl** (⌘ sur Mac) **+ molette** zoome, comme la mol
 agrandie. Le **clic sur une entité** la sélectionne : indicateurs et
 tableau suivent. Le **filtre** restreint tout. « Réinitialiser » rétablit la vue. Le tableau
 affiche 100 lignes au plus.
+
+Quand toutes les tuiles d'un onglet citent la même source, elle est écrite une fois en bas de l'onglet. Sur un
+écran large, la carte sans rien sous elle reste visible pendant que la colonne voisine défile.
 
 Chaque bloc est une **tuile** avec son titre, sa ligne de source et ses actions : « Recentrer » et
 « Agrandir » pour la carte (Échap pour réduire), « Tableau » pour lire un graphique en tableau. Le bouton

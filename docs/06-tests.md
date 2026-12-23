@@ -1,6 +1,6 @@
 # Tests
 
-> **État au 23 décembre 2026 (version 1.0.7)** : 704 tests, dont 480 sans QGIS (`tests/unit`) et 224 avec QGIS
+> **État au 23 décembre 2026 (version 1.0.8)** : 723 tests, dont 494 sans QGIS (`tests/unit`) et 229 avec QGIS
 > (`tests/integration`), tous passés sur 3.44.16 et 4.4.0 sous Windows.
 
 ## Lancer les tests

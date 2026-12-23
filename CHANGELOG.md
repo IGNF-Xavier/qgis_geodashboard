@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 1.0.8 — version expérimentale
+
+- **Chiffres avec évolution** : « Comparer à » une période antérieure (« ▲ +4,7 % depuis 2014 », en points pour
+  un taux), proposé d'office quand deux champs ne diffèrent que par l'année.
+- **Fiche d'une entité ou d'un territoire** dans le dashboard exporté : ses chiffres comparés à l'ensemble, rang
+  et part du total, imprimable ; avec des niveaux géographiques, pour la région, le département… choisi.
+- **Recherche par nom** sur la carte au-delà de 30 entités.
+- **Champs à glisser sur l'aperçu** pour créer un chiffre, un graphique ou un filtre (Entrée au clavier).
+- **Génération en série** : un dashboard par département, région… et une page qui les liste.
+- Dashboard : la carte remplit sa tuile (zoom par dixièmes) et reste visible pendant le défilement ; textes à la
+  hauteur de leur contenu ; une source commune écrite une fois par onglet, sans les « _ » du nom de couche.
+- Éditeur : texte mis en forme visible dans l'aperçu (et non ses `##` et `**`), attente signalée pendant les
+  lectures, en-têtes du tableau des champs et noms des éléments entiers.
+- Correction : l'axe d'un histogramme d'effectifs ne répète plus « 0 » et « 1 ».
+- Correction : ouvrir « Essayer : communes fictives » après les statistiques fictives ne garde plus rien du
+  dashboard précédent (chiffres, graphiques, texte d'accueil), qui laissait un aperçu vide.
+
 ## 1.0.7 — version expérimentale
 
 - **Anglais** : l'interface, l'aide intégrée, les messages et les dashboards exportés sont en anglais quand QGIS

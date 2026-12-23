@@ -81,6 +81,8 @@ class Indicator:
     source: str = ""
     dataset: str | None = None          # source de calcul (None : couche principale)
     year: str = ""                       # sinon celle du champ
+    previous: str | None = None         # même grandeur, période antérieure (champ ou numérateur) : évolution
+    previous_denominator: str | None = None          # rapport : sinon le même dénominateur
 
 
 @dataclass

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from qgis.core import Qgis
-from qgis.PyQt.QtCore import QDate, QPointF, QRectF, QSizeF, Qt, QTimer, pyqtSignal
+from qgis.PyQt.QtCore import QDate, QEvent, QPoint, QPointF, QRectF, QSizeF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import (
     QBrush,
     QColor,
@@ -29,6 +29,7 @@ from qgis.PyQt.QtGui import (
     QPen,
     QPixmap,
     QPolygonF,
+    QTextDocument,
     QTextOption,
 )
 
@@ -90,16 +91,18 @@ from ..core.layout import (
     shift,
 )
 from ..core.maps import MAIN_MAP, MAX_EXTRA_MAPS, comparable, is_category
+from ..core.markup import facts, first_line, to_html
 from ..core.model import Component, Dashboard, Frame, Page
 from ..core.present import color_of, format_number, radius_of, rows_for
 from ..core.seq import zip_strict
 from ..core.templates import MAX_FILTERS
 from ..core.thematic import BAR_WIDTH, STACK_WIDTH, TEXT_LINE, TEXT_WIDTH, scatter_points
-from ..core.units import chart_annotation, field_meta, indicator_meta, titled
+from ..core.units import chart_annotation, evolution_line, field_meta, indicator_meta, titled
 from ..core.wizard import DECOR_TYPES
 from ..exporters.manifest import field_labels
 
 CELL = (PAGE_WIDTH - (COLUMNS - 1) * GAP) / COLUMNS
+FIELD_MIME = "application/x-geodashboard-field"          # un champ glissé depuis la liste des champs
 HANDLE = 14
 _POINT, _POLYGON = Qgis.GeometryType.Point, Qgis.GeometryType.Polygon
 TITLE_HEIGHT = 22
@@ -368,10 +371,16 @@ class Tile(QGraphicsObject):
         painter.setFont(_font(17, True))
         _text(painter, QRectF(body.x(), body.y() + 18, body.width(), 30),
               format_number(value, unit or None, indicator.decimals))
+        top = body.y() + 48
+        trend = self.canvas.indicator_evolution(indicator)
+        if trend:
+            painter.setFont(_font(8, True))
+            _text(painter, QRectF(body.x(), top, body.width(), 16), trend)
+            top += 15
         if indicator.subtitle:
             painter.setPen(MUTED)
             painter.setFont(_font(8))
-            _text(painter, QRectF(body.x(), body.y() + 48, body.width(), 16), indicator.subtitle)
+            _text(painter, QRectF(body.x(), top, body.width(), 16), indicator.subtitle)
 
     def _paint_chart(self, painter: QPainter, content: Content) -> None:
         options = self.canvas.component(self.cid).options
@@ -848,6 +857,9 @@ class Tile(QGraphicsObject):
 
     def _paint_text(self, painter: QPainter, _content: Content) -> None:
         options = self.canvas.component(self.cid).options
+        if options.get("text") and options.get("style") in ("markdown", "facts"):
+            (self._paint_markdown if options["style"] == "markdown" else self._paint_facts)(painter, options)
+            return
         title = options.get("style") == "title"
         painter.setPen(TEXT)
         painter.setFont(_font(15 if title else 9, title))
@@ -857,6 +869,47 @@ class Tile(QGraphicsObject):
         flow = QTextOption(align | (Qt.AlignmentFlag.AlignVCenter if title else Qt.AlignmentFlag.AlignTop))
         flow.setWrapMode(QTextOption.WrapMode.WordWrap)
         painter.drawText(self.body(), text, flow)
+
+    def _paint_markdown(self, painter: QPainter, options: dict) -> None:
+        """Titres, listes et gras comme dans la page exportée, et non les marques # et **."""
+        body = self.body()
+        document = QTextDocument()
+        document.setDefaultFont(_font(9))
+        document.setDocumentMargin(0)
+        document.setDefaultStyleSheet(
+            "h2 { font-size: 13pt; margin: 2px 0 4px 0 } h3 { font-size: 11pt; margin: 6px 0 2px 0 } "
+            "h4 { font-size: 9pt; margin: 4px 0 2px 0 } p, ul, ol { margin: 2px 0 }")
+        option = document.defaultTextOption()
+        sides = {"center": Qt.AlignmentFlag.AlignHCenter, "right": Qt.AlignmentFlag.AlignRight}
+        option.setAlignment(sides.get(options.get("align"), Qt.AlignmentFlag.AlignLeft))
+        document.setDefaultTextOption(option)
+        document.setHtml(to_html(options["text"]))
+        document.setTextWidth(body.width())
+        painter.save()
+        painter.translate(body.topLeft())
+        painter.setPen(TEXT)
+        document.drawContents(painter, QRectF(0, 0, body.width(), body.height()))
+        painter.restore()
+
+    def _paint_facts(self, painter: QPainter, options: dict) -> None:
+        body = self.body()
+        items = facts(options["text"])
+        columns = max(1, min(len(items), int(body.width() // 150)))
+        width, height, gap = (body.width() - 8 * (columns - 1)) / columns, 38.0, 8.0
+        for k, (label, value) in enumerate(items):
+            top = body.y() + (k // columns) * (height + gap)
+            if top + height > body.bottom() + 1:
+                break
+            box = QRectF(body.x() + (k % columns) * (width + gap), top, width, height)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor("#f3f6fa")))
+            painter.drawRoundedRect(box, 6, 6)
+            painter.setPen(MUTED)
+            painter.setFont(_font(7.5))
+            _text(painter, QRectF(box.x() + 8, box.y() + 3, box.width() - 16, 14), label)
+            painter.setPen(TEXT)
+            painter.setFont(_font(10, True))
+            _text(painter, QRectF(box.x() + 8, box.y() + 18, box.width() - 16, 18), value)
 
     def _paint_image(self, painter: QPainter, _content: Content) -> None:
         file = self.canvas.component(self.cid).options.get("file", "")
@@ -1279,6 +1332,7 @@ class LayoutCanvas(QWidget):
     selection_changed = pyqtSignal()
     page_changed = pyqtSignal()               # onglet affiché
     delete_requested = pyqtSignal()           # touche Suppr. sur la page
+    field_dropped = pyqtSignal(str, int, int, QPoint)     # champ, colonne, rangée, position à l'écran
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1365,6 +1419,8 @@ class LayoutCanvas(QWidget):
         self.view.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.view.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+        self.view.viewport().setAcceptDrops(True)
+        self.view.viewport().installEventFilter(self)        # champs glissés sur l'aperçu
         layout.addWidget(self.view, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -1704,7 +1760,7 @@ class LayoutCanvas(QWidget):
             block = self.content.block(component.id)
             return options.get("title") or (block or {}).get("label") or tr("Carte principale")
         if component.type == "text":
-            return (options.get("text", "").strip().splitlines() or ["(vide)"])[0][:30]
+            return first_line(options.get("text", ""))[:40] or tr("(texte vide)")
         if component.type == "image":
             return options.get("alt") or Path(options.get("file", "")).name
         if component.type in ("filter", "table"):
@@ -1747,6 +1803,53 @@ class LayoutCanvas(QWidget):
         if target is not None:
             self.page(target).components.extend(c for c in moving if c in self._component_ids())
         self._structure_changed()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - nom imposé par Qt
+        kind = event.type()
+        if kind not in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop) \
+                or not event.mimeData().hasFormat(FIELD_MIME):
+            return super().eventFilter(watched, event)
+        if self.content is None or self.page_id is None or not self.editing:
+            event.ignore()
+            return True
+        event.acceptProposedAction()
+        if kind == QEvent.Type.Drop:
+            at = event.position().toPoint() if hasattr(event, "position") else event.pos()   # Qt 6 / Qt 5
+            point = self.view.mapToScene(at)
+            column = min(COLUMNS - 1, max(0, int(point.x() // (CELL + GAP))))
+            name = bytes(event.mimeData().data(FIELD_MIME)).decode("utf-8")
+            where = self.view.viewport().mapToGlobal(at)
+            # le menu s'ouvre une fois le glissement terminé
+            QTimer.singleShot(0, lambda: self.field_dropped.emit(
+                name, column, max(0, int(point.y() // (ROW + GAP))), where))
+        return True
+
+    def place_at(self, cid: str, column: int, row: int) -> None:
+        """Pose une tuile à l'endroit désigné ; si la place est prise, à la première rangée libre dessous."""
+        frames = self.frames.get(self.page_id, {})
+        if cid not in frames or cid not in self.tiles:
+            return
+        before = frames[cid]
+        x = min(column, COLUMNS - before.w)
+        others = [f for c, f in frames.items()
+                  if c != cid and c in self.tiles and self.tiles[c].kind != "group"]
+
+        def taken(y: int) -> bool:
+            return any(f.x < x + before.w and x < f.x + f.w and f.y < y + before.h and y < f.y + f.h
+                       for f in others)
+
+        y = row
+        while taken(y):
+            y += 1
+        after = replace(before, x=x, y=y)
+        if after == before:
+            return
+        # la pose fait partie de l'ajout : pas d'étape « Déplacer » à annuler à part
+        steps = self.undo_stack.count()
+        last = self.undo_stack.command(steps - 1) if steps else None
+        if isinstance(last, DecorCommand) and last.component.id == cid:
+            last.frame = after                       # « Rétablir » la reposera là
+        self.set_frame(self.page_id, cid, after)
 
     def place_here(self, cid: str) -> None:
         page = self.page()
@@ -2502,6 +2605,16 @@ class LayoutCanvas(QWidget):
         size = len(next(iter(columns.values())))
         keep = set(self.rows_of(indicator.dataset) if rows is None else rows)
         return compute(indicator, columns, [i in keep for i in range(size)]).value
+
+    def indicator_evolution(self, indicator) -> str:
+        """« ▲ +4,7 % depuis 2014 » pour les lignes montrées ; vide quand la carte ne compare rien."""
+        columns = self.columns_of(indicator.dataset)
+        if not columns or not indicator.previous:
+            return ""
+        keep = set(self.rows_of(indicator.dataset))
+        mask = [i in keep for i in range(len(next(iter(columns.values()))))]
+        return evolution_line(self.content.dashboard, indicator, columns, mask,
+                              lambda v: format_number(v, None, 1))
 
     def chart_data(self, options: dict):
         key = (id(options), self.selected, self.filter_version, self.scope)

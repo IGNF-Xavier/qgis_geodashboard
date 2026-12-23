@@ -107,6 +107,14 @@ def test_the_exported_dashboard_goes_down_and_up(tmp_path):
     assert all(x["chosen"] for x in seen["unitLists"])
     assert [x["choices"] for x in seen["unitLists"]][1:] == [2, 3]
     assert seen["above"]["status"].startswith("6 / 24")
+    # la fiche : aucune à la racine, puis celle du territoire choisi, classé parmi ceux de son niveau
+    assert seen["rootSheet"] is None
+    for name, peers in (("firstSheet", 4), ("secondSheet", 8), ("unitSheet", 24), ("clickedSheet", 24)):
+        rows = seen[name]["rows"]
+        assert seen[name]["title"] and rows and all(len(row) == 4 for row in rows)
+        assert rows[0][3].endswith(f"sur {peers}"), (name, rows[0])
+    assert [row[1] for row in seen["firstSheet"]["rows"]] == seen["first"]["cards"]      # comme les cartes
+    assert " × " in seen["firstSheet"]["about"] and " × " not in seen["unitSheet"]["about"]
 
 
 def test_the_assistant_proposes_checks_and_fills_the_declaration(tmp_path):
