@@ -115,6 +115,8 @@ parent), puis le nom de l'ensemble, le niveau le plus fin et ses champs, les val
   cette commune.
 - Cliquer une unité de la carte descend aussi d'un niveau. Le zoom ne change pas de niveau.
 - Les cartes à comparer suivent le même niveau et le même territoire, avec leurs propres valeurs.
+- Le bouton **Fiche**, à côté des listes, compare le territoire choisi à l'ensemble, avec son rang parmi ceux de
+  son niveau.
 - Les listes n'apparaissent que dans les onglets qu'elles changent (pas sur des tables nationales sans jointure).
 - Les unités « Sans… », qui n'ont pas de contour, se choisissent dans la liste.
 - « ‹ Remonter », le fil d'Ariane et le bouton Précédent du navigateur reviennent en arrière ; l'adresse de la
@@ -124,6 +126,8 @@ parent), puis le nom de l'ensemble, le niveau le plus fin et ses champs, les val
   autres).
 - Au-delà de 2 000 unités fines, leurs contours sont découpés par parent et chargés à la demande : copiez
   toujours le dossier exporté en entier.
+
+![Les listes de territoire et le bouton Fiche](assets/img/niveaux-listes.png)
 
 ## Limites
 

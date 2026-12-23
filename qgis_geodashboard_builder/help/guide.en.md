@@ -58,6 +58,7 @@ window has one role:
   composing, the **structure** of the dashboard: the tabs then their elements. This is the only place
   where you **add** (“＋ Add”, “＋ Tab”), **duplicate**, **delete** and **move**, the same way for every
   kind of element (buttons under the structure, or right click; Delete key in the preview).
+  Below it, the **fields to drag** onto the preview.
 - In the centre, the **preview** of the chosen tab, on the whole width. It is used to choose an element and
   to arrange the tiles.
 - On the right, the **settings of the chosen element**, and of it alone. With no element chosen (or with

@@ -86,7 +86,8 @@ Le style de la couche QGIS est proposé parmi les représentations quand la couc
 ## 4. Ajuster les chiffres
 
 Trois chiffres sont proposés (nombre d'entités, population 2014, population 2024) : cliquez-en un dans la
-structure ou dans l'aperçu pour le régler à droite. Ajoutez-en deux avec **＋ Ajouter** > **Chiffre clé** :
+structure ou dans l'aperçu pour le régler à droite. La population 2024 est déjà comparée à celle de 2014
+(**Comparer à (avant)**) : la carte écrit « ▲ +4,7 % depuis 2014 ». Ajoutez-en deux avec **＋ Ajouter** > **Chiffre clé** :
 
 1. `Revenu médian moyen` : calcul **Moyenne**, champ `REVENU_MEDIAN`, unité `€`, 0 décimale.
 2. `Taux de chômage moyen` : calcul **Moyenne**, champ `TAUX_CHOMAGE`, unité `%`, 1 décimale.
@@ -140,6 +141,9 @@ une grille de 12 colonnes ; la structure à gauche choisit l'onglet affiché.
 
 Pour ce tutoriel, la disposition par défaut convient.
 
+> **Plus vite** : sous la structure, glissez un champ sur l'aperçu pour en faire un chiffre, un graphique ou un
+> filtre à l'endroit voulu ([détail](reference-editeur.md#glisser-un-champ)).
+
 ## 7. Exporter
 
 L'étape **Exporter** (ou le bouton **Exporter…**) choisit le dossier de destination : vide ou à créer. Pour
@@ -156,7 +160,8 @@ Plusieurs réglages utiles :
 - **Impression** : format et orientation du bouton « Imprimer » du dashboard.
 
 Cliquez sur **Exporter**. Le message « Export terminé : 24 entité(s)… » apparaît ; **Ouvrir dans le navigateur**
-affiche le résultat. Le dashboard est aussi **enregistré dans le projet QGIS** : en rouvrant le projet, le bouton
+affiche le résultat. Pour obtenir un dashboard **par région** d'un seul coup, choisissez `Région` dans
+« Générer en série : un dashboard par ». Le dashboard est aussi **enregistré dans le projet QGIS** : en rouvrant le projet, le bouton
 **Ouvrir** de l'accueil le reprend où vous l'aviez laissé.
 
 ## 8. Le résultat
@@ -168,7 +173,11 @@ Ouvrez `index.html` dans le dossier exporté. Trois onglets : la présentation, 
 ![Onglet Sources](assets/img/t1-10-dashboard-sources.png)
 
 Cliquez sur une commune de la carte : les chiffres et les graphiques se recalculent. Le filtre « Région »
-restreint tout d'un coup. La suite est décrite dans [Utiliser le dashboard exporté](dashboard-exporte.md).
+restreint tout d'un coup. Une commune choisie fait apparaître le bouton **Fiche**, qui la compare à l'ensemble :
+
+![La fiche d'une commune](assets/img/fiche-entite.png)
+
+La suite est décrite dans [Utiliser le dashboard exporté](dashboard-exporte.md).
 
 ## Pour aller plus loin
 

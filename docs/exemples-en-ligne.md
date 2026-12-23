@@ -11,7 +11,7 @@ Toutes les données sont **inventées**.
 ## Vallée de Valdoré : le résultat du [tutoriel 1](tutoriel-premier-dashboard.md)
 
 Une couche de 24 communes : carte choroplèthe du taux de chômage, cinq chiffres clés, trois graphiques, filtre par
-région, pages de présentation et de sources.
+région, pages de présentation et de sources. Cliquez une commune puis **Fiche** pour la comparer à l'ensemble.
 
 <iframe src="exemples/valdore/index.html" title="Dashboard Vallée de Valdoré" loading="lazy"></iframe>
 

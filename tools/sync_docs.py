@@ -54,6 +54,14 @@ def figures(*images: tuple[str, str]) -> str:
     return f'<div class="galerie">\n{items}</div>'
 
 
+def after(start: str, block: str) -> None:
+    """Insère un bloc après le paragraphe qui commence ainsi."""
+    global text
+    at = text.index("\n" + start) + 1
+    end = text.index("\n\n", at)
+    text = text[:end] + "\n\n" + block.rstrip() + text[end:]
+
+
 def read(name: str) -> str:
     return (ROOT / "tools" / name).read_text(encoding="utf-8")
 
@@ -66,6 +74,14 @@ before("### 2. Champs et nettoyage", "L'assistant des niveaux géographiques :\n
     ("assistant-verification.png", "4. La vérification")))
 before("## Ce qui quitte votre poste", "Le menu « ⋯ » d'une tuile réunit ses exports :\n\n"
        "![Menu d'export d'un graphique](assets/img/menu-export.png)")
+after("**Glisser un champ.**", "![Un champ glissé sur l'aperçu : le menu propose ce qu'on peut en faire]"
+      "(assets/img/champ-glisse.png)")
+after("**Générer en série.**", figures(("export-serie.png", "Le champ de la série, à l'étape Exporter"),
+                                      ("serie-index.png", "La page qui liste les dashboards produits")))
+after("**Chercher et comparer une entité.**", figures(("recherche.png", "La recherche par nom"),
+                                                     ("fiche-entite.png", "La fiche d'une commune")))
+after("Avec des niveaux géographiques, le bouton **Fiche**",
+      "![La fiche d'une région, classée parmi les régions](assets/img/fiche-territoire.png)")
 marker = "## À quoi sert l'extension"
 toc = (
     "> 📚 **Pas à pas** : [tutoriel 1](tutoriel-premier-dashboard.md), "

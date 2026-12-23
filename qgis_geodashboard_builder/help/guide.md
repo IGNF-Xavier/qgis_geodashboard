@@ -59,6 +59,7 @@ zone de la fenêtre a un seul rôle :
   composition, la **structure** du dashboard : les onglets puis leurs éléments. C'est le seul endroit d'où
   l'on **ajoute** (« ＋ Ajouter », « ＋ Onglet »), **duplique**, **supprime** et **déplace**, de la même façon
   pour tous les types d'éléments (boutons sous la structure, ou clic droit ; touche Suppr. dans l'aperçu).
+  En dessous, les **champs à glisser** sur l'aperçu.
 - Au centre, l'**aperçu** de l'onglet choisi, sur toute la largeur. Il sert à choisir un élément et à
   disposer les tuiles.
 - À droite, les **réglages de l'élément choisi**, et de lui seul. Sans élément choisi (ou avec « Réglages du

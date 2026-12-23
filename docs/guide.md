@@ -72,6 +72,7 @@ zone de la fenêtre a un seul rôle :
   composition, la **structure** du dashboard : les onglets puis leurs éléments. C'est le seul endroit d'où
   l'on **ajoute** (« ＋ Ajouter », « ＋ Onglet »), **duplique**, **supprime** et **déplace**, de la même façon
   pour tous les types d'éléments (boutons sous la structure, ou clic droit ; touche Suppr. dans l'aperçu).
+  En dessous, les **champs à glisser** sur l'aperçu.
 - Au centre, l'**aperçu** de l'onglet choisi, sur toute la largeur. Il sert à choisir un élément et à
   disposer les tuiles.
 - À droite, les **réglages de l'élément choisi**, et de lui seul. Sans élément choisi (ou avec « Réglages du
@@ -641,6 +642,8 @@ l'aperçu (ou validé par Entrée au clavier), un champ ouvre un menu : chiffre,
 total par catégorie, répartition des valeurs) ou filtre. L'élément est posé à l'endroit du dépôt, ou juste
 dessous si la place est prise. Un champ dont le rôle reste à confirmer renvoie à la section Champs.
 
+![Un champ glissé sur l'aperçu : le menu propose ce qu'on peut en faire](assets/img/champ-glisse.png)
+
 **La structure (à gauche).**
 
 - **＋ Ajouter** place un élément dans l'onglet affiché : carte, chiffre clé, chiffre du catalogue,
@@ -755,6 +758,17 @@ manuels (carte choroplèthe). Une série précédente se régénère au même en
 précédent » ; les dossiers de valeurs disparues sont laissés en place et signalés. La série n'est pas
 disponible avec des niveaux géographiques.
 
+<div class="galerie">
+<figure>
+<a href="assets/img/export-serie.png"><img src="assets/img/export-serie.png" alt="Le champ de la série, à l'étape Exporter" loading="lazy"></a>
+<figcaption>Le champ de la série, à l'étape Exporter</figcaption>
+</figure>
+<figure>
+<a href="assets/img/serie-index.png"><img src="assets/img/serie-index.png" alt="La page qui liste les dashboards produits" loading="lazy"></a>
+<figcaption>La page qui liste les dashboards produits</figcaption>
+</figure>
+</div>
+
 **Affichage** : barres (par défaut), camembert (parts d'un tout : barres par catégorie, répartition
 entre champs ou barres groupées à une seule série ; au-delà de 15 parts, les plus petites sont regroupées
 en « Autres » ; des valeurs qui sont déjà des parts ne sont pas répétées) ou courbe (catégories dans leur
@@ -780,10 +794,23 @@ recherche par nom ; la carte se déplace sur l'entité trouvée. Une entité cho
 apparaître le bouton **Fiche** : ses chiffres à côté de ceux de l'ensemble, avec son rang et sa part du total,
 à imprimer par « Imprimer la fiche ».
 
+<div class="galerie">
+<figure>
+<a href="assets/img/recherche.png"><img src="assets/img/recherche.png" alt="La recherche par nom" loading="lazy"></a>
+<figcaption>La recherche par nom</figcaption>
+</figure>
+<figure>
+<a href="assets/img/fiche-entite.png"><img src="assets/img/fiche-entite.png" alt="La fiche d'une commune" loading="lazy"></a>
+<figcaption>La fiche d'une commune</figcaption>
+</figure>
+</div>
+
 Avec des niveaux géographiques, le bouton **Fiche** est à côté des listes de territoire : il vaut pour le
 territoire choisi (région, département…), classé parmi ceux de son niveau, ou pour l'entité cliquée sur la
 carte. La fiche d'un territoire regroupant plusieurs entités ne montre que les chiffres du dashboard : les
 autres colonnes du tableau (parts, taux) ne se cumulent pas.
+
+![La fiche d'une région, classée parmi les régions](assets/img/fiche-territoire.png)
 
 Ouvrez `index.html` par double-clic. Les **onglets** (flèches gauche et droite au clavier) changent
 de page ; l'adresse `index.html#analysis` ouvre directement un onglet. Sans la souris, la liste « Toutes les

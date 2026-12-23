@@ -31,7 +31,9 @@ Les onglets en haut changent de page. Au clavier : flèches gauche et droite, ou
   **Réinitialiser** rétablit la vue complète.
 - **Sans la souris** : la liste **Toutes les entités**, en haut de la carte, fait la même chose que le clic.
   Elle propose les entités que la carte montre, sous le nom du champ déclaré « Nom » (ou de la première colonne
-  de texte diffusée). Avec des niveaux géographiques, ce sont les listes de territoire qui jouent ce rôle.
+  de texte diffusée). Au-delà de 30 entités, elle devient un **champ de recherche par nom** (accents et majuscules
+  indifférents) et la carte se déplace sur l'entité trouvée. Avec des niveaux géographiques, ce sont les listes de
+  territoire qui jouent ce rôle.
 - La **molette** fait défiler la page, même au-dessus de la carte. Pour zoomer : **Ctrl** (⌘ sur Mac) **+
   molette**, les boutons **+/−**, ou la molette seule quand la carte est agrandie. **Recentrer** revient à
   l'emprise complète.
@@ -42,6 +44,24 @@ Les onglets en haut changent de page. Au clavier : flèches gauche et droite, ou
   (territoire et filtres). Quand des cartes à comparer partagent une échelle, elle le signale. Elle se replie (**Légende ▾**), et
   l'est d'emblée quand elle couvrirait plus du tiers de la carte.
 - Des **couches superposées** (camps, sites) se masquent depuis la légende.
+- Sur un grand écran, une carte sans rien en dessous **reste visible** pendant que la colonne voisine défile.
+
+![Recherche d'une commune par son nom](assets/img/recherche.png)
+
+## La fiche d'une entité ou d'un territoire
+
+Une entité choisie (clic, liste ou recherche) fait apparaître le bouton **Fiche** : ses chiffres à côté de ceux de
+l'ensemble, avec son évolution, son rang et sa part du total. **Imprimer la fiche** en fait une page, **Fermer**
+ou Échap la referme. La fiche d'une entité ajoute les autres colonnes numériques du tableau, comparées à la médiane.
+
+![Fiche d'une commune](assets/img/fiche-entite.png)
+
+Avec des niveaux géographiques, le bouton **Fiche** est à côté des listes de territoire : il vaut pour la région,
+le département… choisi, classé parmi ceux de son niveau, ou pour l'entité cliquée sur la carte. La fiche d'un
+territoire regroupant plusieurs entités ne montre que les chiffres du dashboard : des parts ou des taux ne se
+cumulent pas.
+
+![Fiche d'une région](assets/img/fiche-territoire.png)
 
 ## Les niveaux géographiques
 
@@ -54,7 +74,8 @@ onglets qu'elles changent, et les cartes à comparer suivent le niveau affiché.
 ## L'en-tête et les sources
 
 Le logo et le nom de marque, s'ils ont été réglés, sont à côté du titre. L'onglet « Sources » cite chaque
-source une fois, avec les couches concernées.
+source une fois, avec les couches concernées. Quand toutes les tuiles d'un onglet citent la même source, elle est
+écrite une seule fois, en bas de l'onglet.
 
 ## Les filtres
 
@@ -65,7 +86,10 @@ combien d'entités restent visibles.
 ## Les cartes d'indicateurs
 
 Ce sont les chiffres en gros caractères. Ils se recalculent avec le filtre et la sélection. Les valeurs absentes
-sont écartées du calcul, jamais comptées comme zéro.
+sont écartées du calcul, jamais comptées comme zéro. Un chiffre comparé à une période antérieure écrit son
+évolution (« ▲ +4,7 % depuis 2014 »), calculée sur les entités renseignées aux deux dates.
+
+Un dashboard **généré en série** est un dossier par valeur d'un champ, avec une page `index.html` qui les liste.
 
 ## Les graphiques
 

@@ -6,7 +6,7 @@ title: "Référence : l'éditeur"
 
 La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a, à gauche, les **étapes** et la
 **structure** du dashboard (onglets puis éléments, avec « ＋ Ajouter », « ＋ Onglet », Dupliquer, Supprimer,
-Déplacer) ; au centre l'**aperçu** ; à droite les **réglages du seul élément choisi** (ou du dashboard entier).
+Déplacer), puis les **champs à glisser sur l'aperçu** ; au centre l'**aperçu** ; à droite les **réglages du seul élément choisi** (ou du dashboard entier).
 En haut, le bandeau du projet (titre, profil, Aperçu, Exporter…, Aide, Accueil).
 
 ![L'accueil](assets/img/accueil.png)
@@ -121,11 +121,14 @@ ne sont pas proposées.
 
 ## Chiffre {#indicateurs}
 
-![Réglages d'un chiffre](assets/img/t1-06-indicateurs.png)
+![Réglages d'un chiffre, comparé à une période antérieure](assets/img/t1-06-indicateurs.png)
 
 Chaque carte montre un chiffre recalculé selon le filtre et la sélection. Réglages : titre, données, **calcul**
 (nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, année ou période, décimales,
-sous-titre, source affichée. 120 cartes au plus, tous onglets confondus. Ajout : **＋ Ajouter** > **Chiffre clé** ou **Chiffre du catalogue…**. Dans les réglages :
+sous-titre, source affichée. 120 cartes au plus, tous onglets confondus. Ajout : **＋ Ajouter** > **Chiffre clé** ou **Chiffre du catalogue…**. **Comparer à (avant)** choisit la même
+grandeur à une date antérieure : la carte écrit alors l'évolution (« ▲ +4,7 % depuis 2014 », en points pour un
+taux ; **Divisé par (avant)** donne le dénominateur de l'époque). La comparaison est proposée d'office quand deux
+champs ne diffèrent que par l'année ; « (pas d'évolution) » la retire. Dans les réglages :
 **Garder cette carte dans mon catalogue** ; dans les réglages du dashboard : **Revenir aux cartes proposées**.
 
 ## Graphique {#graphiques}
@@ -191,6 +194,14 @@ l'aperçu : **Mode consultation**, **Annuler / Rétablir**, zoom **− / + / Aju
 Un dashboard est une **page web avec autant d'onglets que voulu** (20 au plus). Les filtres se posent **dans**
 un onglet et peuvent ne viser que certains éléments.
 
+### Glisser un champ sur l'aperçu {#glisser-un-champ}
+
+![Un champ glissé sur l'aperçu](assets/img/champ-glisse.png)
+
+Sous la structure, **Champs à glisser sur l'aperçu** liste les champs utiles. Déposé sur la grille (ou validé par
+Entrée), un champ ouvre un menu : un chiffre, un graphique ou un filtre, créé à l'endroit du dépôt. « Annuler »
+retire un filtre ainsi posé ; un chiffre ou un graphique se retire par « Supprimer ».
+
 ## Export {#export}
 
 ![Étape Exporter](assets/img/t1-09-export.png)
@@ -202,9 +213,16 @@ un onglet et peuvent ne viser que certains éléments.
 | Valeurs distinctes d'un champ de citation | listées en sources sans diffuser le champ |
 | Champs diffusés / restent sur ce poste | contrôle de ce qui quitte votre poste |
 | Copie ZIP | une archive à côté du dossier |
+| Générer en série : un dashboard par | un dossier complet par valeur d'un champ, et une page `index.html` qui les liste |
 | **Exporter** | écrit le dossier HTML |
 | **Ouvrir dans le navigateur** | affiche l'export |
 | **Enregistrer dans le projet sans exporter** | garde les réglages dans le projet QGIS |
 | **Enregistrer le dossier de travail…** | dashboard et tables, à rouvrir depuis l'accueil |
+
+![Génération en série](assets/img/export-serie.png)
+
+La page qui liste les dashboards d'une série :
+
+![Index d'une série](assets/img/serie-index.png)
 
 Voir aussi [Utiliser le dashboard exporté](dashboard-exporte.md).
