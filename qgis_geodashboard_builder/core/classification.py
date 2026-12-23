@@ -11,6 +11,8 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from .i18n import tr
+
 Range = tuple[float, float]
 
 
@@ -21,13 +23,14 @@ class ClassificationError(ValueError):
 def validate_ranges(ranges: Sequence[Range]) -> list[Range]:
     """Contrôle les bornes reçues de QGIS (NaN, infini, ordre) et les normalise."""
     if not ranges:
-        raise ClassificationError("aucune classe calculée")
+        raise ClassificationError(tr("aucune classe calculée"))
     checked: list[Range] = []
     for index, (low, high) in enumerate(ranges):
         if not (math.isfinite(low) and math.isfinite(high)):
-            raise ClassificationError(f"bornes non finies pour la classe {index}")
+            raise ClassificationError(tr("bornes non finies pour la classe {0}").format(index))
         if low > high:
-            raise ClassificationError(f"classe {index} : borne basse supérieure à la borne haute")
+            raise ClassificationError(tr("classe {0} : borne basse supérieure à la borne haute").format(
+                                          index))
         checked.append((float(low), float(high)))
     return checked
 
@@ -71,12 +74,13 @@ def describe_ranges(ranges: Sequence[Range], counts: Sequence[int], requested: i
     """Particularités constatées sur QGIS (prototype P3) à signaler à l'utilisateur."""
     warnings = []
     if requested is not None and len(ranges) < requested:
-        warnings.append(f"{len(ranges)} classes calculées sur {requested} demandées")
+        warnings.append(tr("{0} classes calculées sur {1} demandées").format(len(ranges), requested))
     empty = [str(i + 1) for i, count in enumerate(counts[:-1]) if count == 0]
     if empty:
-        warnings.append(f"classe(s) vide(s) : {', '.join(empty)}")
+        warnings.append(tr("classe(s) vide(s) : {0}").format(', '.join(empty)))
     if any(low == high for low, high in ranges):
-        warnings.append("classe(s) de largeur nulle : valeurs trop répétées ou trop peu nombreuses")
+        warnings.append(tr("classe(s) de largeur nulle : valeurs trop répétées ou trop peu nombreuses"))
     if counts and counts[-1]:
-        warnings.append(f"{counts[-1]} entité(s) sans donnée, affichées dans une classe à part")
+        warnings.append(tr("{0} entité(s) sans donnée, affichées dans une classe à part").format(
+                            counts[-1]))
     return tuple(warnings)

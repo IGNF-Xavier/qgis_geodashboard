@@ -10,6 +10,7 @@ from pathlib import Path
 
 from qgis.core import Qgis, QgsApplication, QgsMessageLog, QgsProject, QgsVectorLayer
 
+from ..core.i18n import colon, tr
 from .store import Entry, ProfileStore
 
 TAG = "GeoDashboard Builder"
@@ -97,11 +98,11 @@ class ProfileActions:
                 result = normalise(layer, profile)
                 stored = save(result, path, position == 0)
             except OSError as error:
-                done.lines.append(f"{layer.name()} : {error}")
+                done.lines.append(f"{layer.name()}{colon()}{error}")
                 continue
-            stored.setName(f"{layer.name()} (lisible)")
+            stored.setName(tr("{0} (lisible)").format(layer.name()))
             project.addMapLayer(stored)
-            done.lines.append(f"{layer.name()} : {' '.join(result.notes)}")
+            done.lines.append(f"{layer.name()}{colon()}{' '.join(result.notes)}")
         return done
 
     def propose_into(self, folder: Path, layers: list, entry: Entry | None = None) -> Prepared:
@@ -132,7 +133,8 @@ class ProfileActions:
                   self.user_dir() / "curation.json"), labels)
         for problem in problems:
             _log(problem)
-        proposal = build(tables, folder / "derivees.gpkg", "Dashboard statistique", layers[0][1], curation)
+        proposal = build(tables, folder / "derivees.gpkg", tr("Dashboard statistique"), layers[0][1],
+                         curation)
         write_labels(folder / "curation_libelles.csv", curation.pending(), curation.glossary)
         workspace.save(proposal.dashboard, proposal.layers, folder / "travail")
         return Prepared(manifest=str(folder / "travail" / workspace.MANIFEST), notes=list(proposal.notes))

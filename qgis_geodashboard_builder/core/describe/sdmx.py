@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
+from ..i18n import tr
 from .model import DIMENSION, MEASURE, SDMX, TIME, Description, DescriptionError, FieldDesc, TableDesc
 from .xmlfile import child, children, every, local, localised, parse, text_of
 
@@ -64,7 +65,7 @@ def _field(component: ET.Element, role: str, concepts: dict, codelists: dict) ->
 def read(data: bytes) -> Description:
     root = parse(data)
     if local(root) not in ("Structure", "RegistryInterface"):
-        raise DescriptionError("ce XML n'est pas un message de structure SDMX.")
+        raise DescriptionError(tr("ce XML n'est pas un message de structure SDMX."))
     codelists, concepts = _codelists(root), _concepts(root)
     flows: dict[str, list[str]] = {}
     for flow in every(root, "Dataflow"):
@@ -91,9 +92,10 @@ def read(data: bytes) -> Description:
         if table.fields:
             out.tables.append(table)
     if not out.tables:
-        raise DescriptionError("aucune définition de structure (DataStructure) dans ce message SDMX : "
-                               "demandez la structure avec ses listes de codes et concepts.")
+        raise DescriptionError(tr("aucune définition de structure (DataStructure) dans ce message SDMX "
+                                  ": demandez la structure avec ses listes de codes et concepts."))
     out.title = out.tables[0].label
     if not codelists:
-        out.notes.append("Aucune liste de codes dans le message : les codes resteront affichés tels quels.")
+        out.notes.append(tr("Aucune liste de codes dans le message : les codes resteront affichés tels "
+                            "quels."))
     return out

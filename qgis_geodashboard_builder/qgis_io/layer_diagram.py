@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from qgis.core import QgsVectorLayer
 
+from ..core.i18n import tr
 from ..core.thematic import MAX_PARTS, MAX_SIZE, MIN_SIZE, min_series
 from .layer_style import _millimetres
 
@@ -40,23 +41,27 @@ def _field(layer: QgsVectorLayer, expression: str) -> str:
     if len(name) > 1 and name.startswith('"') and name.endswith('"'):
         name = name[1:-1].replace('""', '"')
     if layer.fields().indexOf(name) < 0:
-        raise DiagramError(f"« {expression} » n'est pas un champ de la couche (expression non reprise)")
+        raise DiagramError(tr("« {0} » n'est pas un champ de la couche (expression non reprise)").format(
+                               expression))
     return name
 
 
 def read_layer_diagram(layer: QgsVectorLayer) -> LayerDiagram:
     if not has_diagram(layer):
-        raise DiagramError("la couche n'a pas de diagramme")
+        raise DiagramError(tr("la couche n'a pas de diagramme"))
     renderer = layer.diagramRenderer()
     kind = renderer.diagram().diagramName()
     if kind not in KINDS:
-        raise DiagramError(f"type de diagramme non repris ({kind})")
+        raise DiagramError(tr("type de diagramme non repris ({0})").format(kind))
     template = KINDS[kind]
     settings = renderer.diagramSettings()[0]
     fields = tuple(_field(layer, a) for a in settings.categoryAttributes)
     if not min_series(template) <= len(fields) <= MAX_PARTS:
         raise DiagramError(
-            f"le diagramme doit porter de {min_series(template)} à {MAX_PARTS} champs ({len(fields)} ici)"
+            tr("le diagramme doit porter de {0} à {1} champs ({2} ici)").format(
+                min_series(template),
+                MAX_PARTS,
+                len(fields))
         )
     colors = tuple(c.name().upper() for c in settings.categoryColors)
     fixed = renderer.rendererName() != "LinearlyInterpolated"

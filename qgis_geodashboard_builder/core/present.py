@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 
+from .i18n import language
 from .model import Dashboard
 
 
@@ -43,7 +44,8 @@ def radius_of(block: Mapping, i: int) -> float:
 
 
 def format_number(value: object, unit: str | None = None, decimals: int | None = None) -> str:
-    """Nombre à la française : espace fine insécable pour les milliers, virgule décimale."""
+    """Nombre dans la langue courante : en français, espace fine insécable pour les milliers et virgule
+    décimale ; en anglais, virgule pour les milliers et point décimal."""
     if value is None:
         return "—"
     if not _valid(value):
@@ -52,8 +54,9 @@ def format_number(value: object, unit: str | None = None, decimals: int | None =
     text = f"{value:,.{digits}f}"
     if decimals is None and "." in text:
         text = text.rstrip("0").rstrip(".")
-    text = text.replace(",", " ").replace(".", ",")
-    if text in ("-0", "-0,0"):
+    if language() == "fr":
+        text = text.replace(",", " ").replace(".", ",")
+    if text in ("-0", "-0,0", "-0.0"):
         text = text[1:]
     return f"{text} {unit}" if unit else text
 

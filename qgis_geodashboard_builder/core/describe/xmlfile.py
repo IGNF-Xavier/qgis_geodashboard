@@ -6,6 +6,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 
+from ..i18n import tr
 from .model import DescriptionError
 
 LANGUAGES = ("fr", "en")
@@ -16,11 +17,11 @@ def parse(data: bytes) -> ET.Element:
     """Racine du document. Les DTD et entités sont refusées : une description n'en a pas besoin."""
     head = data.replace(b"\x00", b"")
     if re.search(rb"<!\s*(DOCTYPE|ENTITY)", head):
-        raise DescriptionError("fichier XML avec DTD ou entités : refusé par précaution.")
+        raise DescriptionError(tr("fichier XML avec DTD ou entités : refusé par précaution."))
     try:
         return ET.fromstring(data)
     except (ET.ParseError, ValueError, LookupError) as exc:
-        raise DescriptionError(f"XML illisible : {exc}") from exc
+        raise DescriptionError(tr("XML illisible : {0}").format(exc)) from exc
 
 
 def local(element: ET.Element) -> str:

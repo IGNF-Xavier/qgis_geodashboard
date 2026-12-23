@@ -19,6 +19,7 @@ from ..core.cleaning import Cleaning, apply_cleaning
 from ..core.decor import image_problem
 from ..core.header import header_of, logo_problem
 from ..core.hierarchy import CHUNK_ABOVE, build_tree, geometry_links, level_fields, main_fields
+from ..core.i18n import colon, tr
 from ..core.issues import errors
 from ..core.maps import MAIN_MAP, extra_maps
 from ..core.model import Dashboard, Geometry
@@ -89,28 +90,30 @@ class ExportJob:
         if blocking:
             raise ExportError("; ".join(p.message for p in blocking))
         if dashboard.map is not None and info.geometry is None:
-            raise ExportError("une carte demande une couche avec géométrie : choisissez « Pas de carte »")
+            raise ExportError(tr("une carte demande une couche avec géométrie : choisissez « Pas de "
+                                 "carte »"))
         self.target = Path(target)
         self.replace = replace and is_previous_export(self.target)
         if not self.replace and self.target.exists() and (
                 not self.target.is_dir() or any(self.target.iterdir())):
             raise FileExistsError(
-                f"le dossier {self.target} existe et n'est pas vide"
-                + (" (export précédent : cochez « Remplacer l'export précédent »)"
+                tr("le dossier {0} existe et n'est pas vide").format(self.target)
+                + (tr(" (export précédent : cochez « Remplacer l'export précédent »)")
                    if is_previous_export(self.target) else ""))
         names = required_fields(dashboard)
         unknown = [n for n in names if info.field(n) is None]
         if unknown:
-            raise ExportError(f"champ(s) absent(s) de la couche : {', '.join(unknown)}")
+            raise ExportError(tr("champ(s) absent(s) de la couche : {0}").format(', '.join(unknown)))
         citation_field = dashboard.sources[0].citation_field
         if citation_field and info.field(citation_field) is None:
-            raise ExportError(f"champ de citation absent de la couche : {citation_field}")
+            raise ExportError(tr("champ de citation absent de la couche : {0}").format(
+                                  citation_field))
         self.style = None
         if dashboard.map is not None and dashboard.map.template == "qgis":
             try:
                 self.style = read_layer_style(layer)          # dans le fil principal
             except ValueError as error:
-                raise ExportError(f"style de la couche : {error}") from error
+                raise ExportError(tr("style de la couche : {0}").format(error)) from error
         self.dashboard = dashboard
         self.info = info
         self.names = names
@@ -126,19 +129,22 @@ class ExportJob:
             if component.type == "image":
                 problem = image_problem(component.options.get("file", ""))
                 if problem:
-                    raise ExportError(f"image : {problem}")
+                    raise ExportError(tr("image : {0}").format(problem))
         logo = header_of(dashboard.metadata).get("logo")
         if logo and logo_problem(logo):
-            raise ExportError(f"logo de l'en-tête : {logo_problem(logo)}")
+            raise ExportError(tr("logo de l'en-tête : {0}").format(logo_problem(logo)))
         self.tables = []                     # (identifiant, nom, source des entités, champs, nombre)
         for source in dashboard.sources[1:]:
             table = (tables or {}).get(source.id)
             if table is None or not table.isValid():
-                raise ExportError(f"table complémentaire « {source.layer_name} » introuvable")
+                raise ExportError(tr("table complémentaire « {0} » introuvable").format(
+                                      source.layer_name))
             wanted = required_fields(dashboard, source.id)
             absent = [n for n in wanted if table.fields().indexOf(n) < 0]
             if absent:
-                raise ExportError(f"table « {source.layer_name} » : champ(s) absent(s) : {', '.join(absent)}")
+                raise ExportError(tr("table « {0} » : champ(s) absent(s) : {1}").format(
+                                      source.layer_name,
+                                      ', '.join(absent)))
             self.tables.append((source.id, source.layer_name, feature_source(table), table.fields(), wanted,
                                 int(table.featureCount())))
 
@@ -148,17 +154,19 @@ class ExportJob:
             spec = dashboard.hierarchy
             missing = [n for n in main_fields(spec) if info.field(n) is None]
             if missing:
-                raise ExportError(f"niveaux géographiques : champ(s) absent(s) de la couche : "
-                                  f"{', '.join(missing)}")
+                raise ExportError(tr("niveaux géographiques : champ(s) absent(s) de la couche : {0}").format(
+                                      ', '.join(missing)))
             self.hierarchy_extra = [n for n in main_fields(spec) if n not in names + self.extra]
             for declared in spec["levels"]:
                 extra = (levels or {}).get(declared["id"])
                 if extra is None or not extra.isValid():
-                    raise ExportError(f"couche du niveau « {declared['label']} » introuvable")
+                    raise ExportError(tr("couche du niveau « {0} » introuvable").format(
+                                          declared['label']))
                 wanted = level_fields(spec, declared["id"])
                 absent = [n for n in wanted if extra.fields().indexOf(n) < 0]
                 if absent:
-                    raise ExportError(f"niveau « {declared['label']} » : champ(s) absent(s) : "
+                    raise ExportError(tr("niveau « {0} » : champ(s) absent(s) : ").format(
+                                          declared['label'])
                                       + ", ".join(absent))
                 wanted += [n for n in shared_fields(dashboard)
                            if extra.fields().indexOf(n) >= 0 and n not in wanted]
@@ -168,11 +176,13 @@ class ExportJob:
         for overlay in dashboard.overlays if dashboard.map is not None else []:
             extra = (overlays or {}).get(overlay.id)
             if extra is None or not extra.isValid() or not extra.isSpatial():
-                raise ExportError(f"couche superposée « {overlay.layer_name} » introuvable")
+                raise ExportError(tr("couche superposée « {0} » introuvable").format(
+                                      overlay.layer_name))
             wanted = list(dict.fromkeys([f for f in [overlay.name_field, *overlay.fields] if f]))
             absent = [n for n in wanted if extra.fields().indexOf(n) < 0]
             if absent:
-                raise ExportError(f"couche superposée « {overlay.layer_name} » : champ(s) absent(s) : "
+                raise ExportError(tr("couche superposée « {0} » : champ(s) absent(s) : ").format(
+                                      overlay.layer_name)
                                   + ", ".join(absent))
             self.overlays.append((overlay, feature_source(extra), extra.fields(), wanted,
                                   int(extra.featureCount()), extra.crs()))
@@ -200,8 +210,9 @@ class ExportJob:
         if dashboard.map is None or payload["dashboard"]["count"] <= CHUNK_ABOVE:
             return geometry_text
         if extra_maps(dashboard):
-            raise ExportError(f"au-delà de {CHUNK_ABOVE} unités avec des niveaux géographiques, les cartes "
-                              "à comparer ne sont pas disponibles : retirez-les")
+            raise ExportError(tr("au-delà de {0} unités avec des niveaux géographiques, les cartes à "
+                                 "comparer ne sont pas disponibles : retirez-les").format(
+                                  CHUNK_ABOVE))
         parts = split_geometry(json.loads(geometry_text), tree.rows[0][-1])
         payload["chunks"] = parts
         payload["dashboard"]["hierarchy"]["chunked"] = True
@@ -267,7 +278,7 @@ class ExportJob:
             prepared = prepare_geometries(shapes, crs, tolerance_ratio=self.tolerance_ratio,
                                           is_canceled=is_canceled)
             payload["dashboard"]["overlays"].append(overlay_block(overlay, read, prepared.json_text))
-            overlay_notes += [f"{overlay.layer_name} : {w}" for w in prepared.warnings]
+            overlay_notes += [f"{overlay.layer_name}{colon()}{w}" for w in prepared.warnings]
         geometry_text, shape_notes = geometry_result.json_text, []
         if dashboard.hierarchy:
             geometry_text = self._add_hierarchy(payload, columns, links, geometry_text, shape_notes,
@@ -277,7 +288,7 @@ class ExportJob:
                 shapes, shape_notes = distort_geojson(main_block["template"], json.loads(geometry_text),
                                                       main_block["sizeValues"])
             except CartogramError as error:
-                raise ExportError(f"anamorphose : {error}") from error
+                raise ExportError(tr("anamorphose : {0}").format(error)) from error
             geometry_text = json.dumps(shapes, separators=(",", ":"))
         if is_canceled():
             raise ExportCancelled()
@@ -291,7 +302,7 @@ class ExportJob:
         blocking = errors(findings)
         if blocking:
             _remove_written(target, written)
-            raise ExportError("contrôle de l'export en échec : "
+            raise ExportError(tr("contrôle de l'export en échec : ")
                               + "; ".join(f"{p.where}: {p.message}" for p in blocking))
         warnings = ([f"{p.where}: {p.message}" for p in findings] + cleaning_report.messages()
                     + list(geometry_result.warnings) + volume_warnings(geometry_result) + shape_notes
@@ -326,7 +337,7 @@ class ExportTask(QgsTask):
     def __init__(self, job: ExportJob, on_done: Callable[[ExportReport], None] | None = None,
                  on_error: Callable[[str], None] | None = None,
                  on_cancel: Callable[[], None] | None = None) -> None:
-        super().__init__("Export du dashboard", QgsTask.Flag.CanCancel)
+        super().__init__(tr("Export du dashboard"), QgsTask.Flag.CanCancel)
         self._job = job
         self._on_done, self._on_error, self._on_cancel = on_done, on_error, on_cancel
         self.report: ExportReport | None = None
@@ -381,9 +392,9 @@ def volume_warnings(result) -> list[str]:
     if result.count > DEFAULT_RULES.max_entities:
         notes.append(volume_message(result.count))
     if result.vertices > DEFAULT_RULES.max_vertices:
-        notes.append(f"{result.vertices:,} sommets exportés".replace(",", " ")
-                     + f" : au-delà de {DEFAULT_RULES.max_vertices:,}".replace(",", " ")
-                     + ", la carte peut être lente ; réduisez la couche (sélection, emprise)")
+        notes.append(tr("{0:,} sommets exportés").format(result.vertices).replace(",", " ")
+                     + tr(" : au-delà de {0:,}").format(DEFAULT_RULES.max_vertices).replace(",", " ")
+                     + tr(", la carte peut être lente ; réduisez la couche (sélection, emprise)"))
     return notes
 
 

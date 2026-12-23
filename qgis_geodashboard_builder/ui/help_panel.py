@@ -5,6 +5,7 @@ from __future__ import annotations
 from qgis.PyQt.QtWidgets import QComboBox, QLineEdit, QTextBrowser, QVBoxLayout, QWidget
 
 from ..core import help as guide
+from ..core.i18n import tr
 
 
 class HelpPanel(QWidget):
@@ -17,11 +18,11 @@ class HelpPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Chercher dans l'aide…")
+        self.search_edit.setPlaceholderText(tr("Chercher dans l'aide…"))
         self.search_edit.setClearButtonEnabled(True)
         self.contents = QComboBox()
         self.contents.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-        self.contents.addItem("Sommaire", None)
+        self.contents.addItem(tr("Sommaire"), None)
         for number, chapter in enumerate(self.chapters):
             self.contents.addItem(("    " if chapter.level == 3 else "") + chapter.title, number)
         self.text = QTextBrowser()
@@ -60,16 +61,16 @@ class HelpPanel(QWidget):
             return
         hits = guide.search(self.markdown, query)
         if not hits:
-            self.text.setPlainText(f"Aucun chapitre ne contient « {query.strip()} ».")
+            self.text.setPlainText(tr("Aucun chapitre ne contient « {0} ».").format(query.strip()))
             return
         self.show_markdown("\n\n---\n\n".join(c.body for c in hits))
 
 
 def toggle_text(visible: bool) -> str:
-    return "Aide ▸" if visible else "◂ Aide"
+    return tr("Aide ▸") if visible else tr("◂ Aide")
 
 
 def handle_text(visible: bool) -> str:
     """Poignée verticale sur le bord droit : une flèche et le mot « Aide » écrit en colonne."""
-    return ("▸" if visible else "◂") + "\n\nA\ni\nd\ne"
+    return ("▸" if visible else "◂") + "\n\n" + "\n".join(tr("Aide"))
 

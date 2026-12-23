@@ -37,32 +37,34 @@ from dataclasses import dataclass, field
 
 from .filters import day_of
 from .forms import is_years
+from .i18n import colon, tr
 from .present import format_number
 from .seq import zip_strict
 from .totals import is_total_label
 
-CHART_KINDS = {"bar": "Barres par catégorie", "fields": "Répartition entre plusieurs champs",
-               "stacked": "Barres empilées (catégorie × champs)",
-               "grouped": "Barres groupées (catégorie × champs)", "pyramid": "Pyramide (deux côtés)",
-               "scatter": "Nuage de points (deux champs)", "time": "Série temporelle (par période)",
-               "histogram": "Histogramme (distribution)", "box": "Boîtes à moustaches (dispersion)",
-               "ternary": "Diagramme triangulaire (trois parts)",
-               "lorenz": "Courbe de Lorenz et indice de Gini", "rank": "Rang-taille (logarithmique)",
-               "sankey": "Flux : diagramme de Sankey", "matrix": "Flux : matrice origine-destination"}
+CHART_KINDS = {"bar": tr("Barres par catégorie"), "fields": tr("Répartition entre plusieurs champs"),
+               "stacked": tr("Barres empilées (catégorie × champs)"),
+               "grouped": tr("Barres groupées (catégorie × champs)"), "pyramid": tr("Pyramide (deux côtés)"),
+               "scatter": tr("Nuage de points (deux champs)"), "time": tr("Série temporelle (par période)"),
+               "histogram": tr("Histogramme (distribution)"), "box": tr("Boîtes à moustaches (dispersion)"),
+               "ternary": tr("Diagramme triangulaire (trois parts)"),
+               "lorenz": tr("Courbe de Lorenz et indice de Gini"), "rank": tr("Rang-taille (logarithmique)"),
+               "sankey": tr("Flux : diagramme de Sankey"), "matrix": tr("Flux : matrice origine-destination")}
 FLOWS = ("sankey", "matrix")
 MAX_NODES = 12
-OTHERS = "Autres"
+OTHERS = tr("Autres")
 OWN_DRAWING = ("scatter", "time", "histogram", "box", "ternary", "lorenz", "rank", *FLOWS)
 MAX_GROUPS = 8
 DISTRIBUTIONS = ("histogram", "box")
 DEFAULT_BINS, MIN_BINS, MAX_BINS = 10, 3, 40
 MAX_BOXES = 30
 MAX_OUTLIERS = 100
-BOX_SERIES = ["Moustache basse", "Q1", "Médiane", "Q3", "Moustache haute", "Effectif"]
-PERIODS = {"year": "Année", "month": "Mois", "day": "Jour"}
+BOX_SERIES = [tr("Moustache basse"), "Q1", tr("Médiane"), "Q3", tr("Moustache haute"), tr("Effectif")]
+PERIODS = {"year": tr("Année"), "month": tr("Mois"), "day": tr("Jour")}
 _PERIOD_SIZE = {"year": 4, "month": 7, "day": 10}
 MAX_POINTS = 5000
-DISPLAYS = {"bars": "Barres", "pie": "Camembert (parts d'un tout)", "line": "Courbe (catégories ordonnées)"}
+DISPLAYS = {"bars": tr("Barres"), "pie": tr("Camembert (parts d'un tout)"), "line": tr(
+                                        "Courbe (catégories ordonnées)")}
 DISPLAY_KINDS = {"bars": tuple(CHART_KINDS), "pie": ("bar", "fields", "grouped"),
                  "line": ("bar", "fields", "grouped")}
 MAX_CHARTS = 60
@@ -102,26 +104,27 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
     problems: list[tuple[str, str]] = []
     kind = kind_of(options)
     if kind not in CHART_KINDS:
-        return [("kind", f"type de graphique inconnu : {kind}")]
+        return [("kind", tr("type de graphique inconnu : {0}").format(kind))]
 
     def text(key: str, required: bool = True) -> None:
         value = options.get(key)
         if value is None and not required:
             return
         if not isinstance(value, str) or not value.strip():
-            problems.append((key, "nom de champ attendu"))
+            problems.append((key, tr("nom de champ attendu")))
 
     def series(key: str, parts: tuple[str, ...], limit: int) -> None:
         value = options.get(key)
         if not isinstance(value, list) or not value:
-            problems.append((key, "liste non vide attendue"))
+            problems.append((key, tr("liste non vide attendue")))
             return
         if len(value) > limit:
-            problems.append((key, f"{limit} éléments au plus"))
+            problems.append((key, tr("{0} éléments au plus").format(limit)))
         for k, item in enumerate(value):
             if not isinstance(item, dict) or not all(isinstance(item.get(p), str) and item.get(p)
                                                      for p in ("label", *parts)):
-                problems.append((f"{key}[{k}]", f"attendu : label et {', '.join(parts)}"))
+                problems.append((f"{key}[{k}]", tr("attendu : label et {0}").format(
+                                                    ', '.join(parts))))
 
     if kind == "scatter":
         text("x")
@@ -130,7 +133,7 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
     elif kind == "ternary":
         series("series", ("field",), 3)
         if len(_items(options.get("series"))) != 3:
-            problems.append(("series", "trois champs exactement"))
+            problems.append(("series", tr("trois champs exactement")))
         for key in ("category", "label"):
             text(key, required=False)
     elif kind in FLOWS:
@@ -146,17 +149,19 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
             text(key, required=False)
         bins = options.get("bins", DEFAULT_BINS)
         if isinstance(bins, bool) or not isinstance(bins, int) or not MIN_BINS <= bins <= MAX_BINS:
-            problems.append(("bins", f"entier de {MIN_BINS} à {MAX_BINS} attendu"))
+            problems.append(("bins", tr("entier de {0} à {1} attendu").format(MIN_BINS, MAX_BINS)))
     elif kind == "time":
         text("date")
         if options.get("period", "year") not in PERIODS:
-            problems.append(("period", "période attendue : " + ", ".join(PERIODS)))
+            problems.append(("period", tr("période attendue : ") + ", ".join(PERIODS)))
         if options.get("indicator") not in indicator_ids:
-            problems.append(("indicator", f"indicateur « {options.get('indicator')} » inconnu"))
+            problems.append(("indicator", tr("indicateur « {0} » inconnu").format(
+                                              options.get('indicator'))))
     elif kind == "bar":
         text("category")
         if options.get("indicator") not in indicator_ids:
-            problems.append(("indicator", f"indicateur « {options.get('indicator')} » inconnu"))
+            problems.append(("indicator", tr("indicateur « {0} » inconnu").format(
+                                              options.get('indicator'))))
     elif kind == "fields":
         series("series", ("field",), MAX_SERIES)
     elif kind in ("stacked", "grouped"):
@@ -173,35 +178,36 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
             values = options.get("splitValues")
             if not isinstance(values, list) or len(values) != 2 or not all(
                     isinstance(v, str) and v for v in values) or values[0] == values[1]:
-                problems.append(("splitValues", "deux valeurs différentes attendues"))
+                problems.append(("splitValues", tr("deux valeurs différentes attendues")))
             if options.get("left2") is not None:
-                problems.append(("left2", "choisissez soit d'autres champs, soit deux valeurs"))
+                problems.append(("left2", tr("choisissez soit d'autres champs, soit deux valeurs")))
         elif options.get("left2") is not None or options.get("right2") is not None:
             text("left2")
             text("right2")
             if options.get("bands") is not None:
-                problems.append(("left2", "réservé aux pyramides d'une ligne par classe"))
+                problems.append(("left2", tr("réservé aux pyramides d'une ligne par classe")))
     display = options.get("display", "bars")
     if display not in DISPLAYS:
-        problems.append(("display", "affichage attendu : " + ", ".join(DISPLAYS)))
+        problems.append(("display", tr("affichage attendu : ") + ", ".join(DISPLAYS)))
     elif kind not in DISPLAY_KINDS[display]:
-        problems.append(("display", f"« {DISPLAYS[display]} » ne convient pas à ce type de graphique"))
+        problems.append(("display", tr("« {0} » ne convient pas à ce type de graphique").format(
+                                        DISPLAYS[display])))
     elif display == "pie" and kind == "grouped" and len(_items(options.get("series"))) > 1:
-        problems.append(("display", "un camembert ne montre qu'une série : n'en cochez qu'une"))
+        problems.append(("display", tr("un camembert ne montre qu'une série : n'en cochez qu'une")))
     excluded = options.get("exclude")
     if excluded is not None and not (isinstance(excluded, list) and len(excluded) <= MAX_EXCLUDED
                                      and all(isinstance(v, str) for v in excluded)):
-        problems.append(("exclude", f"liste de {MAX_EXCLUDED} textes au plus attendue"))
+        problems.append(("exclude", tr("liste de {0} textes au plus attendue").format(MAX_EXCLUDED)))
     for key in ("title", "leftLabel", "rightLabel", "unit", "source"):
         if key in options and not isinstance(options[key], str):
-            problems.append((key, "texte attendu"))
+            problems.append((key, tr("texte attendu")))
     for key in ("percent", "skipTotals"):
         if key in options and not isinstance(options[key], bool):
-            problems.append((key, "booléen attendu"))
+            problems.append((key, tr("booléen attendu")))
     decimals = options.get("decimals")
     if decimals is not None and (isinstance(decimals, bool) or not isinstance(decimals, int)
                                  or not 0 <= decimals <= 6):
-        problems.append(("decimals", "entier de 0 à 6 attendu"))
+        problems.append(("decimals", tr("entier de 0 à 6 attendu")))
     return problems
 
 
@@ -216,32 +222,34 @@ def default_title(options: Mapping, indicator_label: str | None = None,
     if options.get("title"):
         return str(options["title"])
     if kind == "bar":
-        return f"{indicator_label or 'Valeur'} par {name('category')}"
+        return tr("{0} par {1}").format(indicator_label or tr("Valeur"), name('category'))
     if kind == "pyramid":
-        return "Pyramide"
+        return tr("Pyramide")
     if kind == "scatter":
-        return f"{name('y')} selon {name('x')}"
+        return tr("{0} selon {1}").format(name('y'), name('x'))
     if kind == "time":
-        return f"{indicator_label or 'Valeur'} par {PERIODS.get(options.get('period', 'year'), '').lower()}"
+        return tr("{0} par {1}").format(
+                   indicator_label or tr("Valeur"),
+                   PERIODS.get(options.get('period', 'year'), '').lower())
     if kind == "fields":
-        return "Répartition"
+        return tr("Répartition")
     if kind == "ternary":
-        return " / ".join(s.get("label", "") for s in _items(options.get("series"))) or "Triangle"
+        return " / ".join(s.get("label", "") for s in _items(options.get("series"))) or tr("Triangle")
     if kind in FLOWS:
-        return f"Flux de {name('origin')} vers {name('destination')}"
+        return tr("Flux de {0} vers {1}").format(name('origin'), name('destination'))
     if kind == "lorenz":
-        return f"Concentration de {name('x')}"
+        return tr("Concentration de {0}").format(name('x'))
     if kind == "rank":
-        return f"Rang-taille de {name('x')}"
+        return tr("Rang-taille de {0}").format(name('x'))
     if kind in DISTRIBUTIONS:
         what = name("x")
         if options.get("denominator"):
             what = f"{what} / {name('denominator')}"
         if kind == "histogram":
-            return f"Distribution de {what}"
-        by = f" par {name('category')}" if options.get("category") else ""
-        return f"Dispersion de {what}{by}"
-    return f"Répartition par {name('category')}"
+            return tr("Distribution de {0}").format(what)
+        by = tr(" par {0}").format(name('category')) if options.get("category") else ""
+        return tr("Dispersion de {0}{1}").format(what, by)
+    return tr("Répartition par {0}").format(name('category'))
 
 
 @dataclass
@@ -332,7 +340,7 @@ def _distribution(options: Mapping, columns: Mapping[str, Sequence], rows: list[
         labels = [f"{format_number(low + k * width, None, digits)} – "
                   f"{format_number(low + (k + 1) * width if k < bins - 1 else high, None, digits)}"
                   for k in range(bins)]
-        data = ChartData(labels, ["Entités"], [[c] for c in counts], domain=(low, high), decimals=digits)
+        data = ChartData(labels, [tr("Entités")], [[c] for c in counts], domain=(low, high), decimals=digits)
         if options.get("percent"):
             _to_percent(data, per_row=False)
         return data
@@ -340,7 +348,7 @@ def _distribution(options: Mapping, columns: Mapping[str, Sequence], rows: list[
     groups: dict[str, list[tuple[float, int]]] = {}
     for i in rows:
         if values[i] is not None:
-            key = _key(columns[category][i]) if category else "Ensemble"
+            key = _key(columns[category][i]) if category else tr("Ensemble")
             groups.setdefault(key, []).append((values[i], i))
     data = ChartData([], list(BOX_SERIES), [], domain=(low, high), decimals=digits)
     for key, members in list(groups.items())[:MAX_BOXES]:
@@ -354,7 +362,7 @@ def _distribution(options: Mapping, columns: Mapping[str, Sequence], rows: list[
         data.outliers.append([(_key(columns[label][i]) if label else str(i + 1), v)
                               for v, i in members if v < inside[0] or v > inside[-1]][:MAX_OUTLIERS])
     if len(groups) > MAX_BOXES:
-        data.warnings.append(f"{MAX_BOXES} boîtes affichées sur {len(groups)}")
+        data.warnings.append(tr("{0} boîtes affichées sur {1}").format(MAX_BOXES, len(groups)))
     return data
 
 
@@ -380,7 +388,7 @@ def _ternary(options: Mapping, columns: Mapping[str, Sequence], rows: list[int])
         data.categories.append(_text_of(columns, label, i))
         data.groups.append(_key(columns[category][i]) if category else "")
     if skipped:
-        data.warnings.append(f"{skipped} entité(s) sans les trois valeurs, écartées")
+        data.warnings.append(tr("{0} entité(s) sans les trois valeurs, écartées").format(skipped))
     return data
 
 
@@ -407,7 +415,7 @@ def _lorenz(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) 
     items.sort()
     total_w, total_x = math.fsum(w for _r, w, _x in items), math.fsum(x for _r, _w, x in items)
     if len(items) < 2 or not total_x:
-        return ChartData([], [], [], warnings=["pas assez de valeurs positives"])
+        return ChartData([], [], [], warnings=[tr("pas assez de valeurs positives")])
     points, sum_w, sum_x = [], 0.0, 0.0
     for _r, w, x in items:
         sum_w += w
@@ -418,9 +426,12 @@ def _lorenz(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) 
     if drawn[-1] != points[-1]:
         drawn.append(points[-1])
     value = gini(points)
-    data = ChartData([""] * (len(drawn) + 1), ["Part cumulée des entités", "Part cumulée des valeurs"],
+    data = ChartData([""] * (len(drawn) + 1), [tr("Part cumulée des entités"), tr(
+                                        "Part cumulée des valeurs")],
                      [[0.0, 0.0]] + [[100 * a, 100 * b] for a, b in drawn])
-    data.note = f"Indice de Gini : {format_number(value, None, 3)} ({len(items)} entités)"
+    data.note = tr("Indice de Gini : {0} ({1} entités)").format(
+                    format_number(value, None, 3),
+                    len(items))
     return data
 
 
@@ -429,7 +440,7 @@ def _rank(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) ->
     ordered = sorted(((float(xs[i]), i) for i in rows if _valid(xs[i]) and xs[i] > 0),
                      key=lambda p: (-p[0], p[1]))
     data = ChartData([_text_of(columns, label, i) for _v, i in ordered[:MAX_POINTS]],
-                     ["Rang", options["x"]],
+                     [tr("Rang"), options["x"]],
                      [[float(k + 1), v] for k, (v, _i) in enumerate(ordered[:MAX_POINTS])])
     if len(data.values) > 1:
         lx = [math.log10(r) for r, _v in data.values]
@@ -437,16 +448,17 @@ def _rank(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) ->
         mx, my = math.fsum(lx) / len(lx), math.fsum(ly) / len(ly)
         slope = (math.fsum((a - mx) * (b - my) for a, b in zip_strict(lx, ly))
                  / math.fsum((a - mx) ** 2 for a in lx))
-        data.note = f"Pente ajustée : {format_number(slope, None, 2)} (loi rang-taille : -1)"
+        data.note = tr("Pente ajustée : {0} (loi rang-taille : -1)").format(
+                        format_number(slope, None, 2))
     if len(ordered) > MAX_POINTS:
-        data.warnings.append(f"{MAX_POINTS} valeurs affichées sur {len(ordered)}")
+        data.warnings.append(tr("{0} valeurs affichées sur {1}").format(MAX_POINTS, len(ordered)))
     return data
 
 
 def _split_pyramid(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) -> ChartData:
     """Deux pyramides : autres champs, ou deux valeurs d'un champ ; séries G1, D1, G2, D2."""
-    left = options.get("leftLabel") or "Gauche"
-    right = options.get("rightLabel") or "Droite"
+    left = options.get("leftLabel") or tr("Gauche")
+    right = options.get("rightLabel") or tr("Droite")
     plain = {k: v for k, v in options.items() if k not in ("split", "splitValues", "left2", "right2")}
     split = options.get("split")
     if split:                     # une valeur par pyramide ; sinon les champs de chaque côté
@@ -502,11 +514,13 @@ def _flows(options: Mapping, columns: Mapping[str, Sequence], rows: list[int]) -
         matrix[left.index(left_of[origin])][right.index(right_of[target])] += value
     data = ChartData(left, right, [[v or None for v in row] for row in matrix])
     kind = options.get("kind")
-    total = "Total des flux" if kind == "sankey" else "Total"      # une matrice compte aussi autre chose
+    total = tr("Total des flux") if kind == "sankey" else tr(
+                                        "Total")      # une matrice compte aussi autre chose
     if pairs and _summable(options):
-        data.note = f"{total} : {format_number(math.fsum(pairs.values()))}"
+        data.note = f"{total}{colon()}{format_number(math.fsum(pairs.values()))}"
     if skipped:
-        data.warnings.append(f"{skipped} ligne(s) sans origine, destination ou valeur positive, écartées")
+        data.warnings.append(tr("{0} ligne(s) sans origine, destination ou valeur positive, écartées").format(
+                                 skipped))
     return data
 
 
@@ -547,7 +561,7 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
                          [options["x"], options["y"]],
                          [[float(xs[i]), float(ys[i])] for i in points[:MAX_POINTS]])
         if len(points) > MAX_POINTS:
-            data.warnings.append(f"{MAX_POINTS} points affichés sur {len(points)}")
+            data.warnings.append(tr("{0} points affichés sur {1}").format(MAX_POINTS, len(points)))
         return data
     if kind == "time":
         size = _PERIOD_SIZE.get(options.get("period", "year"), 4)
@@ -557,7 +571,7 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
             if day is not None:
                 periods.setdefault(day[:size], []).append(i)
         order = sorted(periods)
-        data = ChartData(order, ["valeur"],
+        data = ChartData(order, [tr("valeur")],
                          [[indicator_value(periods[p]) if indicator_value else float(len(periods[p]))]
                           for p in order])
         if options.get("percent"):
@@ -565,11 +579,11 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
         return data
     if kind == "bar":
         grouped = groups(options["category"])
-        data = ChartData(list(grouped), ["valeur"],
+        data = ChartData(list(grouped), [tr("valeur")],
                          [[indicator_value(members) if indicator_value else float(len(members))]
                           for members in grouped.values()])
     elif kind == "fields":
-        data = ChartData([s["label"] for s in series_items], ["valeur"],
+        data = ChartData([s["label"] for s in series_items], [tr("valeur")],
                          [[_sum(columns[s["field"]], rows)] for s in series_items])
     elif kind in ("stacked", "grouped"):
         grouped = groups(options["category"])
@@ -577,7 +591,7 @@ def compute_chart(options: Mapping, columns: Mapping[str, Sequence[object]],
                          [[_sum(columns[s["field"]], members) for s in series_items]
                           for members in grouped.values()])
     else:
-        labels = [options.get("leftLabel") or "Gauche", options.get("rightLabel") or "Droite"]
+        labels = [options.get("leftLabel") or tr("Gauche"), options.get("rightLabel") or tr("Droite")]
         bands = _items(options.get("bands"))
         if bands:
             data = ChartData([b["label"] for b in bands], labels,
@@ -606,7 +620,7 @@ def _to_percent(data: ChartData, per_row: bool) -> None:
         return
     total = math.fsum(v for row in data.values for v in row if v is not None)
     if not total:
-        data.warnings.append("total nul : parts impossibles")
+        data.warnings.append(tr("total nul : parts impossibles"))
         return
     data.values = [[None if v is None else 100 * v / total for v in row] for row in data.values]
 
@@ -617,18 +631,18 @@ def chart_problem(options: Mapping, numeric: set[str], categories: set[str],
     structure = check_options(options, indicator_ids)
     if structure:
         key, message = structure[0]
-        return f"{key} : {message}"
+        return f"{key}{colon()}{message}"
     kind = kind_of(options)
     category = options.get("category")
     if category and kind not in ("fields", "histogram") and category not in categories:
-        return f"« {category} » n'est pas une catégorie utilisable"
+        return tr("« {0} » n'est pas une catégorie utilisable").format(category)
     if kind == "time" and temporal is not None and options.get("date") not in temporal:
-        return f"« {options.get('date')} » n'est pas un champ de dates"
+        return tr("« {0} » n'est pas un champ de dates").format(options.get('date'))
     for name in chart_fields(options):
         free = (category, options.get("label"), options.get("date"), options.get("split"),
                 options.get("origin"), options.get("destination"))
         if name in (options.get("x"), options.get("y")) or name not in free:
             if name in numeric:
                 continue
-            return f"« {name} » absent ou non numérique"
+            return tr("« {0} » absent ou non numérique").format(name)
     return ""

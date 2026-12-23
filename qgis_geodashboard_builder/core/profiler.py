@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
 
+from .i18n import tr
 from .issues import ERROR, INFO, WARNING, Issue
 from .model import Role
 
@@ -179,11 +180,11 @@ def propose_role(profile: ColumnProfile) -> RoleProposal:
     has_count = bool(tokens & _COUNT_HINTS)
 
     if profile.kind is Kind.EMPTY:
-        return RoleProposal(Role.UNKNOWN, "low", ("toutes les valeurs sont manquantes",))
+        return RoleProposal(Role.UNKNOWN, "low", (tr("toutes les valeurs sont manquantes"),))
     if profile.kind is Kind.DATE:
-        return RoleProposal(Role.TEMPORAL, "high", ("dates reconnues",))
+        return RoleProposal(Role.TEMPORAL, "high", (tr("dates reconnues"),))
     if profile.kind is Kind.BOOLEAN:
-        return RoleProposal(Role.NOMINAL, "high", ("valeurs vrai / faux",))
+        return RoleProposal(Role.NOMINAL, "high", (tr("valeurs vrai / faux"),))
     if profile.kind is Kind.NUMERIC:
         return _numeric_role(profile, has_id, has_code, has_rate, has_count)
     return _text_role(profile, has_id, has_code, has_name)
@@ -193,46 +194,46 @@ def _numeric_role(p: ColumnProfile, has_id: bool, has_code: bool, has_rate: bool
                   has_count: bool) -> RoleProposal:
     if has_id:
         return RoleProposal(Role.IDENTIFIER, "high" if p.all_integers else "medium",
-                            ("le nom évoque un identifiant",))
+                            (tr("le nom évoque un identifiant"),))
     if has_code:
-        return RoleProposal(Role.CODE, "high", ("le nom évoque un code",))
+        return RoleProposal(Role.CODE, "high", (tr("le nom évoque un code"),))
     distinct_ints = p.all_integers and p.distinct == p.non_null
     if distinct_ints and p.sequential and not has_count:
         return RoleProposal(Role.IDENTIFIER, "medium",
-                            ("entiers distincts formant une suite continue",))
+                            (tr("entiers distincts formant une suite continue"),))
     if has_rate:
         return RoleProposal(Role.RATE, "medium", (
-            "le nom évoque un taux, une part ou une densité", "unité à renseigner"))
+            tr("le nom évoque un taux, une part ou une densité"), tr("unité à renseigner")))
     if has_count and p.all_integers and (p.minimum or 0) >= 0:
         return RoleProposal(Role.COUNT, "medium", (
-            "le nom évoque un effectif", "entiers positifs ou nuls"))
+            tr("le nom évoque un effectif"), tr("entiers positifs ou nuls")))
     if distinct_ints and p.non_null > 1:
         return RoleProposal(Role.UNKNOWN, "low", (
-            "entiers tous distincts : identifiant ou effectif ?",))
+            tr("entiers tous distincts : identifiant ou effectif ?"),))
     if p.all_integers and p.distinct <= 7 and p.non_null >= 10 * p.distinct:
         return RoleProposal(Role.NOMINAL, "low", (
-            "peu de valeurs entières répétées : catégories codées ?",))
+            tr("peu de valeurs entières répétées : catégories codées ?"),))
     if p.all_integers:
-        return RoleProposal(Role.MEASURE, "low", ("entiers sans indice sur leur nature",))
-    return RoleProposal(Role.MEASURE, "medium", ("valeurs décimales continues",))
+        return RoleProposal(Role.MEASURE, "low", (tr("entiers sans indice sur leur nature"),))
+    return RoleProposal(Role.MEASURE, "medium", (tr("valeurs décimales continues"),))
 
 
 def _text_role(p: ColumnProfile, has_id: bool, has_code: bool, has_name: bool) -> RoleProposal:
     share = p.distinct / p.non_null if p.non_null else 0.0
     if p.leading_zero_codes:
-        return RoleProposal(Role.CODE, "high", ("chiffres avec zéros initiaux : code, pas nombre",))
+        return RoleProposal(Role.CODE, "high", (tr("chiffres avec zéros initiaux : code, pas nombre"),))
     if has_code:
-        return RoleProposal(Role.CODE, "high", ("le nom évoque un code",))
+        return RoleProposal(Role.CODE, "high", (tr("le nom évoque un code"),))
     if has_id:
-        return RoleProposal(Role.IDENTIFIER, "high", ("le nom évoque un identifiant",))
+        return RoleProposal(Role.IDENTIFIER, "high", (tr("le nom évoque un identifiant"),))
     if has_name:
         return RoleProposal(Role.NAME, "high" if share >= 0.9 else "medium",
-                            ("le nom évoque un libellé",))
+                            (tr("le nom évoque un libellé"),))
     if p.distinct <= 20 and share <= 0.5:
-        return RoleProposal(Role.NOMINAL, "high", (f"{p.distinct} modalités répétées",))
+        return RoleProposal(Role.NOMINAL, "high", (tr("{0} modalités répétées").format(p.distinct),))
     if share >= 0.9:
-        return RoleProposal(Role.NAME, "low", ("texte presque unique : nom ou identifiant ?",))
-    return RoleProposal(Role.NOMINAL, "low", (f"{p.distinct} modalités nombreuses",))
+        return RoleProposal(Role.NAME, "low", (tr("texte presque unique : nom ou identifiant ?"),))
+    return RoleProposal(Role.NOMINAL, "low", (tr("{0} modalités nombreuses").format(p.distinct),))
 
 
 # ----------------------------------------------------------------- diagnostic
@@ -256,29 +257,34 @@ def diagnose(profile: ColumnProfile, role: Role | None = None,
         issues.append(Issue(code, severity, message, name))
 
     if profile.kind is Kind.EMPTY:
-        add("all_missing", ERROR, "toutes les valeurs sont manquantes")
+        add("all_missing", ERROR, tr("toutes les valeurs sont manquantes"))
         return issues
     if profile.null_share > config.null_warning_share:
         add("many_missing", WARNING,
-            f"{profile.null_share:.0%} de valeurs manquantes ({profile.nulls} sur {profile.count})")
+            tr("{0:.0%} de valeurs manquantes ({1} sur {2})").format(
+                profile.null_share,
+                profile.nulls,
+                profile.count))
     elif profile.nulls:
-        add("some_missing", INFO, f"{profile.nulls} valeur(s) manquante(s)")
+        add("some_missing", INFO, tr("{0} valeur(s) manquante(s)").format(profile.nulls))
     if profile.mixed_types:
-        add("mixed_types", WARNING, "types de valeurs mélangés : traité comme du texte")
+        add("mixed_types", WARNING, tr("types de valeurs mélangés : traité comme du texte"))
     if profile.non_finite:
-        add("non_finite", WARNING, f"{profile.non_finite} valeur(s) infinie(s), traitées comme manquantes")
+        add("non_finite", WARNING, tr("{0} valeur(s) infinie(s), traitées comme manquantes").format(
+                                       profile.non_finite))
     if profile.distinct == 1 and profile.non_null > 1:
-        add("constant", INFO, "colonne constante")
+        add("constant", INFO, tr("colonne constante"))
     if role is Role.IDENTIFIER and profile.distinct < profile.non_null:
         add("duplicate_identifier", ERROR,
-            f"{profile.non_null - profile.distinct} doublon(s) dans un identifiant")
+            tr("{0} doublon(s) dans un identifiant").format(profile.non_null - profile.distinct))
     if role is Role.COUNT and profile.minimum is not None and profile.minimum < 0:
-        add("negative_count", WARNING, "valeurs négatives dans un effectif")
+        add("negative_count", WARNING, tr("valeurs négatives dans un effectif"))
     if role is Role.RATE and profile.minimum is not None and profile.minimum < 0:
-        add("negative_rate", WARNING, "valeurs négatives dans un taux")
+        add("negative_rate", WARNING, tr("valeurs négatives dans un taux"))
     if profile.outliers and profile.non_null and (
             profile.outliers / profile.non_null > config.outlier_info_share):
-        add("outliers", INFO, f"{profile.outliers} valeur(s) extrême(s) (règle de l'écart interquartile)")
+        add("outliers", INFO, tr("{0} valeur(s) extrême(s) (règle de l'écart interquartile)").format(
+                                  profile.outliers))
     return issues
 
 
@@ -298,7 +304,7 @@ def profile_table(columns: dict[str, Sequence[object]],
         proposal = propose_role(column)
         role = confirmed.get(name, proposal.role)
         result.columns.append(column)
-        result.roles[name] = (RoleProposal(role, "high", ("confirmé par l'utilisateur",))
+        result.roles[name] = (RoleProposal(role, "high", (tr("confirmé par l'utilisateur"),))
                               if name in confirmed else proposal)
         result.issues.extend(diagnose(column, role))
     return result

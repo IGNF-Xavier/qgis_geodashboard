@@ -128,6 +128,24 @@ SCRIPT = """(async () => {
   const grown = GDApp.mapsState()[0].zoom;
   out.wheel.expanded = await wheel({});
   out.wheel.grown = grown;
+  document.querySelector("#map-tile .expand").click(); await wait();
+  // infobulle sans la souris : la liste l'ouvre et la fait lire
+  GDLevels.go([]); await wait();
+  const reader = document.querySelector("#map-tile select.reader");
+  out.reader = { names: [...reader.options].map((o) => o.textContent) };
+  reader.value = "0"; reader.dispatchEvent(new Event("change")); await wait();
+  out.reader.shown = [...document.querySelectorAll("#map .leaflet-tooltip b")].map((b) => b.textContent);
+  out.reader.read = document.getElementById("tooltip-read").textContent;
+  // motifs : graphiques et pastilles hachurés, image de la carte sans motif de canevas, retour aux couleurs
+  const toggle = document.getElementById("patterns");
+  const marks = () => ({ pressed: toggle.getAttribute("aria-pressed"),
+    shapes: document.querySelectorAll('main [fill^="url(#gd-p-"]').length,
+    swatches: document.querySelectorAll("main [data-gd-css]").length,
+    patterns: document.querySelectorAll(".gd-defs pattern").length });
+  toggle.click(); await wait();
+  GDApp.showPage(1); await wait(); out.marked = marks();
+  GDApp.showPage(0); await wait(); out.markedSvg = geodashboardMapSvg();
+  GDApp.showPage(1); toggle.click(); await wait(); out.plain = marks();
   return out;
 })()"""
 
@@ -196,6 +214,14 @@ def test_the_exported_dashboard_behaves(tmp_path):
     assert wheel["plain"] == {"zoom": wheel["start"], "kept": False} and wheel["hint"], wheel
     assert wheel["ctrl"]["zoom"] > wheel["start"] and wheel["ctrl"]["kept"], wheel
     assert wheel["expanded"]["zoom"] > wheel["grown"], wheel
+    reader = seen["reader"]
+    assert reader["names"] == ["Infobulle…", "Nord", "Sud"], reader
+    assert reader["shown"] == ["Nord"] and reader["read"].startswith("Nord"), reader
+    assert seen["marked"]["pressed"] == "true" and seen["marked"]["shapes"] >= 2, seen["marked"]
+    assert seen["marked"]["swatches"] >= 2 and seen["marked"]["patterns"] >= 1, seen["marked"]
+    assert "object" not in seen["markedSvg"] and "<path" in seen["markedSvg"]
+    assert seen["plain"] == {"pressed": "false", "shapes": 0, "swatches": 0,
+                             "patterns": seen["marked"]["patterns"]}, seen["plain"]
 
 
 PICKER = """(async () => {

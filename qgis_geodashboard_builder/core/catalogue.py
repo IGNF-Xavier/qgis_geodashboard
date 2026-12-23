@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .i18n import tr
 from .model import Indicator
 
 FORMAT = 1
@@ -49,31 +50,47 @@ def _entry(key: str, family: str, label: str, description: str, builtin: bool = 
 
 def suggest(numeric: Sequence[str], counts: Sequence[str] = (), limit: int = 40) -> list[Entry]:
     """Entrées intégrées applicables à ces champs numériques (`counts` : ceux qui sont des effectifs)."""
-    out = [_entry("n", "Effectifs", "Nombre d'entités", "Combien d'entités sont retenues par le filtre.",
+    out = [_entry("n", tr("Effectifs"), tr("Nombre d'entités"), tr("Combien d'entités sont retenues par le "
+                                                           "filtre."),
                   type="count")]
     for name in numeric:
         out += [
-            _entry(f"sum-{name}", "Effectifs", f"{name} (total)", f"Somme de {name}.",
+            _entry(f"sum-{name}", tr("Effectifs"), tr("{0} (total)").format(name), tr(
+                                        "Somme de {0}.").format(name),
                    type="sum", field=name),
-            _entry(f"mean-{name}", "Valeurs typiques", f"{name} (moyenne)", f"Moyenne de {name}.",
+            _entry(f"mean-{name}", tr("Valeurs typiques"), tr("{0} (moyenne)").format(name), tr(
+                                        "Moyenne de {0}.").format(
+                                                                                name),
                    type="mean", field=name),
-            _entry(f"median-{name}", "Valeurs typiques", f"{name} (médiane)",
-                   f"Valeur centrale de {name}, insensible aux extrêmes.", type="median", field=name),
-            _entry(f"max-{name}", "Extrêmes", f"{name} (maximum)", f"Plus forte valeur de {name}.",
+            _entry(f"median-{name}", tr("Valeurs typiques"), tr("{0} (médiane)").format(name),
+                   tr("Valeur centrale de {0}, insensible aux extrêmes.").format(name), type="median",
+                       field=name),
+            _entry(f"max-{name}", tr("Extrêmes"), tr("{0} (maximum)").format(name), tr(
+                                        "Plus forte valeur de {0}.").format(
+                                                                       name),
                    type="max", field=name),
-            _entry(f"min-{name}", "Extrêmes", f"{name} (minimum)", f"Plus faible valeur de {name}.",
+            _entry(f"min-{name}", tr("Extrêmes"), tr("{0} (minimum)").format(name), tr(
+                                        "Plus faible valeur de {0}.").format(
+                                                                       name),
                    type="min", field=name),
         ]
     areas = [n for n in numeric if any(h in n.lower() for h in AREA_HINTS)]
     for area in areas[:1]:
         for name in (c for c in counts if c != area):
-            out.append(_entry(f"density-{name}", "Rapports", f"Densité de {name}",
-                              f"{name} rapporté à {area} (somme sur somme, pas moyenne de densités).",
-                              type="ratio", numerator=name, denominator=area, unit=f"par unité de {area}"))
+            out.append(_entry(f"density-{name}", tr("Rapports"), tr("Densité de {0}").format(name),
+                              tr("{0} rapporté à {1} (somme sur somme, pas moyenne de densités).").format(
+                                  name,
+                                  area),
+                              type="ratio", numerator=name, denominator=area, unit=tr(
+                                        "par unité de {0}").format(
+                                                                                       area)))
     for total in counts[:1]:
         for name in (c for c in counts if c != total and c not in areas):
-            out.append(_entry(f"share-{name}", "Rapports", f"Part de {name} dans {total}",
-                              f"{name} divisé par {total}.", type="ratio", numerator=name, denominator=total))
+            out.append(_entry(f"share-{name}", tr("Rapports"), tr("Part de {0} dans {1}").format(
+                                                               name,
+                                                               total),
+                              tr("{0} divisé par {1}.").format(name, total), type="ratio",
+                                  numerator=name, denominator=total))
     years: dict[str, dict[str, str]] = {}
     for name in numeric:
         found = _YEAR.match(name)
@@ -83,8 +100,11 @@ def suggest(numeric: Sequence[str], counts: Sequence[str] = (), limit: int = 40)
         ordered = sorted(by_year)
         if len(ordered) >= 2:
             first, last = ordered[0], ordered[-1]
-            out.append(_entry(f"change-{stem}", "Évolutions", f"{stem or 'Valeur'} : {last} / {first}",
-                              f"Rapport {by_year[last]} / {by_year[first]} (1,10 = +10 %).", type="ratio",
+            label = f"{stem or tr('Valeur')} : {last} / {first}"
+            out.append(_entry(f"change-{stem}", tr("Évolutions"), label,
+                              tr("Rapport {0} / {1} (1,10 = +10 %).").format(
+                                  by_year[last],
+                                  by_year[first]), type="ratio",
                               numerator=by_year[last], denominator=by_year[first]))
     return out[:limit]
 
@@ -104,12 +124,12 @@ def to_card(entry: Entry, taken: set[str]) -> Indicator:
 
 # ---------------------------------------------------------------- entrées de l'auteur
 
-def from_card(card: Indicator, family: str = "Mes indicateurs", description: str = "") -> Entry:
+def from_card(card: Indicator, family: str = tr("Mes indicateurs"), description: str = "") -> Entry:
     """Entrée de l'auteur d'après une carte existante."""
     if card.type not in CALCS or not card.label.strip():
-        raise CatalogueError("indicateur incomplet")
+        raise CatalogueError(tr("indicateur incomplet"))
     key = re.sub(r"[^a-z0-9]+", "-", card.label.lower()).strip("-") or card.id
-    return Entry(f"user-{key}", family.strip() or "Mes indicateurs", card.label.strip(),
+    return Entry(f"user-{key}", family.strip() or tr("Mes indicateurs"), card.label.strip(),
                  description.strip(), replace(card, id=f"user-{key}", dataset=None), False)
 
 
@@ -133,22 +153,22 @@ def loads(text: str) -> list[Entry]:
     try:
         raw = json.loads(text)
     except ValueError as error:
-        raise CatalogueError(f"catalogue illisible : {error}") from error
+        raise CatalogueError(tr("catalogue illisible : {0}").format(error)) from error
     if not isinstance(raw, dict) or raw.get("format") != FORMAT or not isinstance(raw.get("entries"), list):
-        raise CatalogueError("catalogue de format inconnu")
+        raise CatalogueError(tr("catalogue de format inconnu"))
     out, seen = [], set()
     for item in raw["entries"][:MAX_ENTRIES]:
         if not isinstance(item, dict) or item.get("type") not in CALCS:
-            raise CatalogueError("entrée invalide : calcul inconnu")
+            raise CatalogueError(tr("entrée invalide : calcul inconnu"))
         label, key = str(item.get("label", "")).strip(), str(item.get("key", "")).strip()
         if not label or not key or key in seen:
-            raise CatalogueError("entrée invalide : titre ou clé manquant ou en double")
+            raise CatalogueError(tr("entrée invalide : titre ou clé manquant ou en double"))
         seen.add(key)
         texts = {n: item[n] for n in ("field", "numerator", "denominator", "unit", "description", "subtitle",
                                       "source") if isinstance(item.get(n), str)}
         decimals = item["decimals"] if isinstance(item.get("decimals"), int) else None
         indicator = Indicator(key, label, item["type"], decimals=decimals, **texts)
-        out.append(Entry(key, str(item.get("family", "Mes indicateurs")), label,
+        out.append(Entry(key, str(item.get("family", tr("Mes indicateurs"))), label,
                          str(item.get("description", "")), indicator, False))
     return out
 

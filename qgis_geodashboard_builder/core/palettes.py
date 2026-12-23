@@ -10,6 +10,7 @@ par les règles cartographiques.
 
 from __future__ import annotations
 
+from .i18n import tr
 from .model import PALETTES
 from .seq import zip_strict
 
@@ -45,11 +46,12 @@ def _interpolate(stops: list[str], count: int) -> list[str]:
 def colors(kind: str, count: int) -> list[str]:
     """`count` couleurs de la palette `kind` (sequential, diverging ou qualitative)."""
     if kind not in PALETTES:
-        raise ValueError(f"palette inconnue : {kind}")
+        raise ValueError(tr("palette inconnue : {0}").format(kind))
     if count < 1:
-        raise ValueError("au moins une couleur est demandée")
+        raise ValueError(tr("au moins une couleur est demandée"))
     if kind == "qualitative":
         if count > MAX_QUALITATIVE:
-            raise ValueError(f"la palette qualitative ne compte que {MAX_QUALITATIVE} couleurs")
+            raise ValueError(tr("la palette qualitative ne compte que {0} couleurs").format(
+                                 MAX_QUALITATIVE))
         return _QUALITATIVE[:count]
     return _interpolate(_VIRIDIS if kind == "sequential" else _DIVERGING, count)

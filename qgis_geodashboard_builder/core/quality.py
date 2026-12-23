@@ -15,15 +15,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .cleaning import analyze
+from .i18n import language, tr
 from .model import Role
 from .seq import zip_strict
 from .totals import is_total_label, total_fields
 from .wizard import NUMERIC_ROLES
 
-MAJOR, MODERATE, MINOR = "Majeur", "Modéré", "Mineur"
+MAJOR, MODERATE, MINOR = tr("Majeur"), tr("Modéré"), tr("Mineur")
 SEVERITIES = (MAJOR, MODERATE, MINOR)
-HEADERS = ("Réf.", "Gravité", "Thème", "Constat", "Couches concernées", "Effet sur le dashboard",
-           "Action proposée")
+HEADERS = (tr("Réf."), tr("Gravité"), tr("Thème"), tr("Constat"), tr("Couches concernées"), tr(
+                                        "Effet sur le dashboard"),
+           tr("Action proposée"))
 PERCENT_WORDS = ("%", "percent", "pourcent", "pct", "taux", "part ")
 MAX_EXAMPLES = 3
 
@@ -71,7 +73,8 @@ def _size(table: Table) -> int:
 
 def _listed(items: Sequence[str], limit: int = MAX_EXAMPLES) -> str:
     more = len(items) - limit
-    return ", ".join(f"« {i} »" for i in items[:limit]) + (f" et {more} autre(s)" if more > 0 else "")
+    return ", ".join(f"« {i} »" for i in items[:limit]) + (tr(" et {0} autre(s)").format(
+                                        more) if more > 0 else "")
 
 
 def _named(table: Table, name: str) -> str:
@@ -82,7 +85,7 @@ def _entity(table: Table, row: int) -> str:
     for name, role in table.roles.items():
         if role is Role.NAME and name in table.columns and not _blank(table.columns[name][row]):
             return str(table.columns[name][row])
-    return f"ligne {row + 1}"
+    return tr("ligne {0}").format(row + 1)
 
 
 def _numeric(table: Table) -> list[str]:
@@ -92,8 +95,8 @@ def _numeric(table: Table) -> list[str]:
 def _missing(table: Table) -> list[Finding]:
     size, out = _size(table), []
     if not size:
-        return [Finding(MAJOR, "Couverture", "La table ne contient aucune ligne.", table.name,
-                        "Rien à afficher.", "Vérifier la livraison de cette couche.")]
+        return [Finding(MAJOR, tr("Couverture"), tr("La table ne contient aucune ligne."), table.name,
+                        tr("Rien à afficher."), tr("Vérifier la livraison de cette couche."))]
     empty, partial = [], []
     for name, values in table.columns.items():
         count = sum(_blank(v) for v in values)
@@ -102,36 +105,46 @@ def _missing(table: Table) -> list[Finding]:
         elif count:
             partial.append((count / size, _named(table, name), count))
     if empty:
-        out.append(Finding(MODERATE, "Valeurs manquantes", f"{len(empty)} champ(s) entièrement vide(s) : "
-                           f"{_listed(empty)}.", table.name,
-                           "Ces champs ne peuvent rien montrer.",
-                           "Les renseigner ou les retirer de la couche."))
+        out.append(Finding(MODERATE, tr("Valeurs manquantes"), tr(
+                                        "{0} champ(s) entièrement vide(s) : {1}.").format(
+                                                               len(empty),
+                                                               _listed(empty)), table.name,
+                           tr("Ces champs ne peuvent rien montrer."),
+                           tr("Les renseigner ou les retirer de la couche.")))
     if partial:
         partial.sort(reverse=True)
-        worst = ", ".join(f"« {n} » ({c} sur {size})" for _s, n, c in partial[:MAX_EXAMPLES])
-        out.append(Finding(MAJOR if partial[0][0] >= 0.5 else MINOR, "Valeurs manquantes",
-                           f"{len(partial)} champ(s) incomplet(s), dont {worst}.", table.name,
-                           "Les totaux et classements ne portent que sur les lignes renseignées.",
-                           "Compléter les valeurs, ou indiquer qu'elles n'existent pas."))
+        worst = ", ".join(tr("« {0} » ({1} sur {2})").format(n, c, size) for _s, n, c in partial[
+                                        :MAX_EXAMPLES])
+        out.append(Finding(MAJOR if partial[0][0] >= 0.5 else MINOR, tr("Valeurs manquantes"),
+                           tr("{0} champ(s) incomplet(s), dont {1}.").format(len(partial), worst), table.name,
+                           tr("Les totaux et classements ne portent que sur les lignes renseignées."),
+                           tr("Compléter les valeurs, ou indiquer qu'elles n'existent pas.")))
     found = analyze(table.columns)
     for sentinel in found.sentinels:
-        out.append(Finding(MAJOR, "Codes d'absence",
-                           f"La valeur {sentinel.code:g} apparaît {sentinel.count} fois dans "
-                           f"{_listed([_named(table, c) for c in sentinel.columns])} : c'est "
-                           "probablement un code « valeur absente ».", table.name,
-                           "Traitée comme un nombre, elle fausse totaux, moyennes et classes.",
-                           "La remplacer par une valeur vide, ou la cocher dans « Champs et nettoyage »."))
+        out.append(Finding(MAJOR, tr("Codes d'absence"),
+                           tr("La valeur {0:g} apparaît {1} fois dans {2} : c'est probablement un code "
+                              "« valeur absente ».").format(
+                               sentinel.code,
+                               sentinel.count,
+                               _listed([_named(table, c) for c in sentinel.columns])), table.name,
+                           tr("Traitée comme un nombre, elle fausse totaux, moyennes et classes."),
+                           tr("La remplacer par une valeur vide, ou la cocher dans « Champs et "
+                              "nettoyage ».")))
     for text in found.texts:
-        out.append(Finding(MODERATE, "Codes d'absence",
-                           f"Le texte « {text.text} » apparaît {text.count} fois dans "
-                           f"{_listed([_named(table, c) for c in text.columns])}.", table.name,
-                           "Il apparaît comme une catégorie au lieu d'une absence.",
-                           "Le remplacer par une valeur vide, ou le cocher dans « Champs et nettoyage »."))
+        out.append(Finding(MODERATE, tr("Codes d'absence"),
+                           tr("Le texte « {0} » apparaît {1} fois dans {2}.").format(
+                               text.text,
+                               text.count,
+                               _listed([_named(table, c) for c in text.columns])), table.name,
+                           tr("Il apparaît comme une catégorie au lieu d'une absence."),
+                           tr("Le remplacer par une valeur vide, ou le cocher dans « Champs et "
+                              "nettoyage ».")))
     if found.numeric_text:
-        out.append(Finding(MINOR, "Types", "Des nombres sont enregistrés en texte : "
-                           f"{_listed([_named(table, c) for c in found.numeric_text])}.", table.name,
-                           "Ils ne sont ni additionnés ni classés sans conversion.",
-                           "Livrer ces champs dans un type numérique."))
+        out.append(Finding(MINOR, tr("Types"), tr("Des nombres sont enregistrés en texte : {0}.").format(
+                                               _listed([_named(table, c) for c in found.numeric_text])),
+                                        table.name,
+                           tr("Ils ne sont ni additionnés ni classés sans conversion."),
+                           tr("Livrer ces champs dans un type numérique.")))
     return out
 
 
@@ -167,17 +180,22 @@ def _totals(table: Table) -> list[Finding]:
             if abs(found - expected) <= max(1.0, abs(found) * 0.005) or (name, found) in reported:
                 continue
             reported.add((name, found))
-            line = f"La ligne « {values[totals[0]]} » de « {_named(table, name)} » vaut {found:g}, "
+            line = tr("La ligne « {0} » de « {1} » vaut {2:g}, ").format(
+                       values[totals[0]],
+                       _named(table, name),
+                       found)
             if found and abs(expected / found - 2) < 0.01:
-                text = line + ("la somme des autres lignes en vaut le double : des sous-totaux sont "
-                               "mêlés au détail.")
-                out.append(Finding(MODERATE, "Totaux", text, table.name,
-                                   "Une somme ou un graphique compte chaque montant deux fois.",
-                                   "Séparer les sous-totaux, ou les nommer « Sous-total »."))
+                text = line + (tr("la somme des autres lignes en vaut le double : des sous-totaux sont "
+                                  "mêlés au détail."))
+                out.append(Finding(MODERATE, tr("Totaux"), text, table.name,
+                                   tr("Une somme ou un graphique compte chaque montant deux fois."),
+                                   tr("Séparer les sous-totaux, ou les nommer « Sous-total ».")))
             else:
-                out.append(Finding(MAJOR, "Totaux", line + f"la somme des autres lignes vaut {expected:g}.",
-                                   table.name, "Un graphique montrerait deux totaux différents.",
-                                   "Vérifier la ligne de total et les lignes détaillées."))
+                out.append(Finding(MAJOR, tr("Totaux"), line + tr(
+                                        "la somme des autres lignes vaut {0:g}.").format(
+                                                               expected),
+                                   table.name, tr("Un graphique montrerait deux totaux différents."),
+                                   tr("Vérifier la ligne de total et les lignes détaillées.")))
     return out
 
 
@@ -190,11 +208,13 @@ def _rows_off(table: Table, total: str, parts: Sequence[str]) -> list[int]:
 
 
 def _total_finding(table: Table, total: str, parts: Sequence[str], wrong: list[int]) -> Finding:
-    return Finding(MAJOR, "Totaux",
-                   f"« {_named(table, total)} » ne vaut pas la somme de "
-                   f"{_listed([_named(table, p) for p in parts])} sur {len(wrong)} ligne(s) "
-                   f"({_listed([_entity(table, i) for i in wrong])}).", table.name,
-                   "Le total affiché contredit le détail.", "Corriger le total ou les composantes.")
+    return Finding(MAJOR, tr("Totaux"),
+                   tr("« {0} » ne vaut pas la somme de {1} sur {2} ligne(s) ({3}).").format(
+                       _named(table, total),
+                       _listed([_named(table, p) for p in parts]),
+                       len(wrong),
+                       _listed([_entity(table, i) for i in wrong])), table.name,
+                   tr("Le total affiché contredit le détail."), tr("Corriger le total ou les composantes."))
 
 
 def _field_mismatch(table: Table, total: str, numeric: Sequence[str]) -> list[Finding]:
@@ -234,16 +254,19 @@ def _percentages(table: Table) -> list[Finding]:
         label = _named(table, name).lower() + " " + (table.units.get(name) or "")
         if not _is_rate(table, name):
             continue
-        if "évolution" in label or "variation" in label or "croissance" in label or "pour mille" in label:
+        if tr("évolution") in label or "variation" in label or "croissance" in label or "pour mille" in label:
             continue
         wrong = [i for i, v in enumerate(table.columns[name]) if _number(v) and not 0 <= v <= 100]
         if wrong:
             values = ", ".join(f"{table.columns[name][i]:g}" for i in wrong[:MAX_EXAMPLES])
-            out.append(Finding(MAJOR, "Pourcentages",
-                               f"« {_named(table, name)} » sort de 0 à 100 sur {len(wrong)} ligne(s) "
-                               f"({values} ; {_listed([_entity(table, i) for i in wrong])}).", table.name,
-                               "Les cartes et graphiques montrent une part impossible.",
-                               "Vérifier le calcul, ou préciser que ce n'est pas un pourcentage."))
+            out.append(Finding(MAJOR, tr("Pourcentages"),
+                               tr("« {0} » sort de 0 à 100 sur {1} ligne(s) ({2} ; {3}).").format(
+                                   _named(table, name),
+                                   len(wrong),
+                                   values,
+                                   _listed([_entity(table, i) for i in wrong])), table.name,
+                               tr("Les cartes et graphiques montrent une part impossible."),
+                               tr("Vérifier le calcul, ou préciser que ce n'est pas un pourcentage.")))
     return out
 
 
@@ -261,10 +284,11 @@ def _duplicates(table: Table) -> list[Finding]:
             copies.append(i)
         seen.setdefault(row, i)
     if copies and content:
-        out.append(Finding(MAJOR, "Doublons", f"{len(copies)} ligne(s) identique(s) à une autre "
-                           f"({_listed([_entity(table, i) for i in copies])}).", table.name,
-                           "Elles sont comptées deux fois dans les totaux.",
-                           "Supprimer les lignes en double."))
+        out.append(Finding(MAJOR, tr("Doublons"), tr("{0} ligne(s) identique(s) à une autre ({1}).").format(
+                                                  len(copies),
+                                                  _listed([_entity(table, i) for i in copies])), table.name,
+                           tr("Elles sont comptées deux fois dans les totaux."),
+                           tr("Supprimer les lignes en double.")))
     for name, role in table.roles.items():
         if role not in (Role.NAME, Role.IDENTIFIER, Role.CODE) or name not in table.columns:
             continue
@@ -274,10 +298,12 @@ def _duplicates(table: Table) -> list[Finding]:
                 counts[str(value)] = counts.get(str(value), 0) + 1
         repeated = [v for v, c in counts.items() if c > 1]
         if repeated and len(counts) > 0.5 * size:        # un champ censé distinguer les lignes
-            out.append(Finding(MODERATE, "Doublons", f"« {_named(table, name)} » répète "
-                               f"{len(repeated)} valeur(s) : {_listed(repeated)}.", table.name,
-                               "Deux territoires ou lignes ne se distinguent pas.",
-                               "Donner un nom ou un code unique à chaque ligne."))
+            out.append(Finding(MODERATE, tr("Doublons"), tr("« {0} » répète {1} valeur(s) : {2}.").format(
+                                                         _named(table, name),
+                                                         len(repeated),
+                                                         _listed(repeated)), table.name,
+                               tr("Deux territoires ou lignes ne se distinguent pas."),
+                               tr("Donner un nom ou un code unique à chaque ligne.")))
     return out
 
 
@@ -287,39 +313,45 @@ def _geometries(table: Table) -> list[Finding]:
         return []
     out = []
     if stats.get("no_crs"):
-        out.append(Finding(MAJOR, "Géométries", "Aucun système de coordonnées n'est déclaré.", table.name,
-                           "La couche peut être placée au mauvais endroit ou refusée.",
-                           "Déclarer le système de coordonnées."))
+        out.append(Finding(MAJOR, tr("Géométries"), tr("Aucun système de coordonnées n'est déclaré."),
+                           table.name,
+                           tr("La couche peut être placée au mauvais endroit ou refusée."),
+                           tr("Déclarer le système de coordonnées.")))
     for key, severity, text, effect, action in (
-            ("empty", MAJOR, "entité(s) sans géométrie", "Absentes de la carte.", "Dessiner ces entités."),
-            ("invalid", MODERATE, "géométrie(s) non valide(s) (auto-intersection, anneau ouvert…)",
-             "Réparées à l'export quand c'est possible ; les surfaces peuvent être fausses.",
-             "Les corriger avec « Vérifier la validité » puis « Réparer les géométries »."),
-            ("duplicate", MODERATE, "géométrie(s) identique(s) à une autre",
-             "Les entités se superposent : une seule se voit.", "Vérifier les entités en double.")):
+            ("empty", MAJOR, tr("entité(s) sans géométrie"), tr("Absentes de la carte."), tr(
+                                        "Dessiner ces entités.")),
+            ("invalid", MODERATE, tr("géométrie(s) non valide(s) (auto-intersection, anneau ouvert…)"),
+             tr("Réparées à l'export quand c'est possible ; les surfaces peuvent être fausses."),
+             tr("Les corriger avec « Vérifier la validité » puis « Réparer les géométries ».")),
+            ("duplicate", MODERATE, tr("géométrie(s) identique(s) à une autre"),
+             tr("Les entités se superposent : une seule se voit."), tr("Vérifier les entités en double."))):
         if stats.get(key):
-            out.append(Finding(severity, "Géométries", f"{stats[key]} {text}.", table.name, effect, action))
+            out.append(Finding(severity, tr("Géométries"), f"{stats[key]} {text}.", table.name, effect,
+                               action))
     return out
 
 
 def _documentation(table: Table) -> list[Finding]:
     out = []
     if not any(str(s).strip() for s in table.sources):
-        out.append(Finding(MODERATE, "Sources", "Aucune source n'est renseignée (ni mention, ni champ de "
-                           "citation, ni métadonnées).", table.name,
-                           "Le lecteur ne sait pas d'où viennent les chiffres.",
-                           "Indiquer producteur, date et adresse pour cette couche."))
+        out.append(Finding(MODERATE, tr("Sources"), tr("Aucune source n'est renseignée (ni mention, ni "
+                                                   "champ de citation, ni métadonnées)."), table.name,
+                           tr("Le lecteur ne sait pas d'où viennent les chiffres."),
+                           tr("Indiquer producteur, date et adresse pour cette couche.")))
     numeric = _numeric(table)
-    for what, values, label, example in (("unité", table.units, "Unités", "hab., km², €"),
-                                         ("année", table.years, "Années", "2024, 2019-2023")):
+    for what, values, label, example in ((tr("unité"), table.units, tr("Unités"), tr("hab., km², €")),
+                                         (tr("année"), table.years, tr("Années"), "2024, 2019-2023")):
         missing = [_named(table, n) for n in numeric if not values.get(n)]
-        if what == "année":
+        if what == tr("année"):
             missing = [n for n in missing if not any(c.isdigit() for c in n)]
         if missing:
-            out.append(Finding(MINOR, label, f"{len(missing)} champ(s) numérique(s) sans {what} : "
-                               f"{_listed(missing)}.", table.name,
-                               f"Les titres ne disent pas l'{what} des valeurs.",
-                               f"La saisir dans « Champs et nettoyage » (ex. {example})."))
+            out.append(Finding(MINOR, label, tr("{0} champ(s) numérique(s) sans {1} : {2}.").format(
+                                                 len(missing),
+                                                 what,
+                                                 _listed(missing)), table.name,
+                               tr("Les titres ne disent pas l'{0} des valeurs.").format(what),
+                               tr("La saisir dans « Champs et nettoyage » (ex. {0}).").format(
+                                   example)))
     return out
 
 
@@ -328,7 +360,7 @@ def _grouped(findings: Sequence[Finding]) -> list[Finding]:
     merged: dict[tuple, Finding] = {}
     counts: dict[tuple, int] = {}
     for finding in findings:
-        everywhere = finding.theme in ("Unités", "Années")
+        everywhere = finding.theme in (tr("Unités"), tr("Années"))
         key = (finding.theme, finding.action) if everywhere else (finding.theme, finding.text, finding.effect)
         if key not in merged:
             merged[key], counts[key] = finding, 1
@@ -337,9 +369,11 @@ def _grouped(findings: Sequence[Finding]) -> list[Finding]:
             if finding.layers not in merged[key].layers.split(" ; "):
                 merged[key].layers += " ; " + finding.layers
     for key, finding in merged.items():
-        if counts[key] > 1 and finding.theme in ("Unités", "Années"):
-            what = "unité" if finding.theme == "Unités" else "année"
-            finding.text = f"Des champs numériques sont sans {what} dans {counts[key]} couches."
+        if counts[key] > 1 and finding.theme in (tr("Unités"), tr("Années")):
+            what = tr("unité") if finding.theme == tr("Unités") else tr("année")
+            finding.text = tr("Des champs numériques sont sans {0} dans {1} couches.").format(
+                               what,
+                               counts[key])
     return list(merged.values())
 
 
@@ -371,13 +405,16 @@ def to_html(findings: Sequence[Finding], title: str, tables: Sequence[Table] = (
         return "".join(f"<{tag}>{html.escape(str(v))}</{tag}>" for v in values)
 
     counts = ", ".join(f"{sum(f.severity == s for f in findings)} {s.lower()}(s)" for s in SEVERITIES)
-    listed = "".join(f"<li>{html.escape(t.name)} : {_size(t)} ligne(s), {len(t.columns)} champ(s)</li>"
+    listed = "".join(tr("<li>{0} : {1} ligne(s), {2} champ(s)</li>").format(
+                         html.escape(t.name),
+                         _size(t),
+                         len(t.columns))
                      for t in tables)
     rows = "".join(f'<tr class="s{SEVERITIES.index(f.severity)}">{cells(f.row())}</tr>' for f in findings)
     body = (f"<table><thead><tr>{cells(HEADERS, 'th')}</tr></thead><tbody>{rows}</tbody></table>"
-            if findings else "<p>Aucun problème détecté par ces contrôles.</p>")
+            if findings else tr("<p>Aucun problème détecté par ces contrôles.</p>"))
     return (
-        '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8">'
+        f'<!DOCTYPE html>\n<html lang="{language()}"><head><meta charset="utf-8">'
         f"<title>Qualité des données : {html.escape(title)}</title><style>"
         "body{font:13px system-ui,sans-serif;margin:24px;color:#1d2430}table{border-collapse:collapse;"
         "width:100%}th,td{border:1px solid #cfd5dd;padding:5px 7px;text-align:left;vertical-align:top}"

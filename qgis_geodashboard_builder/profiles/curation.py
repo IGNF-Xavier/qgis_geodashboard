@@ -26,6 +26,8 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..core.i18n import colon, tr
+
 
 @dataclass(frozen=True)
 class Tab:
@@ -168,7 +170,7 @@ def parse(data: dict) -> tuple[Curation, list[str]]:
             return
         converted = convert(data[key])
         if converted is None:
-            problems.append(f"« {key} » ignoré : valeur invalide")
+            problems.append(tr("« {0} » ignoré : valeur invalide").format(key))
         else:
             values[name] = converted
 
@@ -247,7 +249,8 @@ def parse(data: dict) -> tuple[Curation, list[str]]:
     if "map" in data:
         choice = map_choice(data["map"])
         if choice is None:
-            problems.append('« map » ignoré : objet {"size": expression, "color": expression} attendu')
+            problems.append(tr("« map » ignoré : objet {\"size\": expression, \"color\": "
+                               "expression} attendu"))
         else:
             values["map_size"], values["map_color"] = choice.get("size", ""), choice.get("color", "")
     take(
@@ -276,11 +279,11 @@ def parse(data: dict) -> tuple[Curation, list[str]]:
         "cards",
         "mainCharts",
     }
-    problems += [f"« {k} » inconnu, ignoré" for k in sorted(set(data) - known)]
+    problems += [tr("« {0} » inconnu, ignoré").format(k) for k in sorted(set(data) - known)]
     return Curation(**values), problems
 
 
-LABEL_COLUMNS = ("Texte d'origine", "Traduction")
+LABEL_COLUMNS = (tr("Texte d'origine"), tr("Traduction"))
 
 
 def read_labels(path: Path) -> tuple[tuple[tuple[str, str], ...], list[str]]:
@@ -291,7 +294,7 @@ def read_labels(path: Path) -> tuple[tuple[tuple[str, str], ...], list[str]]:
         dialect = csv.Sniffer().sniff(text[:2000], delimiters=";,\t") if text.strip() else csv.excel
         rows = list(csv.reader(text.splitlines(), dialect))
     except (OSError, csv.Error, UnicodeDecodeError) as error:
-        return (), [f"{Path(path).name} illisible, traductions ignorées ({error})"]
+        return (), [tr("{0} illisible, traductions ignorées ({1})").format(Path(path).name, error)]
     pairs = [(r[0].strip(), r[1].strip()) for r in rows[1:] if len(r) >= 2 and r[0].strip() and r[1].strip()]
     return tuple(pairs), []
 
@@ -327,18 +330,20 @@ def load(path: Path | None, labels: Path | None = None) -> tuple[Curation, list[
     if path is None or not Path(path).is_file():
         if labels is not None and Path(labels).is_file():
             pairs, problems = read_labels(labels)
-            return Curation(glossary=pairs), [f"{Path(labels).name} : {p}" for p in problems]
+            return Curation(glossary=pairs), [f"{Path(labels).name}{colon()}{p}" for p in problems]
         return Curation(), []
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("objet JSON attendu")
+            raise ValueError(tr("objet JSON attendu"))
     except (OSError, ValueError) as error:
-        return Curation(), [f"{Path(path).name} illisible, curation ignorée ({error})"]
+        return Curation(), [tr("{0} illisible, curation ignorée ({1})").format(
+                                Path(path).name,
+                                error)]
     curation, problems = parse(data)
     labels = Path(labels) if labels is not None else Path(path).with_name("curation_libelles.csv")
     if labels.is_file():
         pairs, more = read_labels(labels)
         curation = replace(curation, glossary=(*curation.glossary, *pairs))
         problems += more
-    return curation, [f"{Path(path).name} : {p}" for p in problems]
+    return curation, [f"{Path(path).name}{colon()}{p}" for p in problems]

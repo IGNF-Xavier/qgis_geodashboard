@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+from .i18n import tr
+
 KEY = "header"
 LOGO_TYPES = (".png", ".jpg", ".jpeg", ".svg")
 MAX_LOGO_BYTES = 500_000
@@ -23,15 +25,15 @@ def header_of(metadata: Mapping) -> dict:
 
 def check_header(header: object) -> list[tuple[str, str]]:
     if not isinstance(header, Mapping):
-        return [("", "objet attendu")]
-    problems = [(key, "clé inconnue") for key in header if key not in ("logo", "alt", "brand")]
+        return [("", tr("objet attendu"))]
+    problems = [(key, tr("clé inconnue")) for key in header if key not in ("logo", "alt", "brand")]
     logo = header.get("logo")
     if logo is not None and (not isinstance(logo, str) or Path(logo).suffix.lower() not in LOGO_TYPES):
-        problems.append(("logo", "image PNG, JPG ou SVG attendue"))
+        problems.append(("logo", tr("image PNG, JPG ou SVG attendue")))
     for key, limit in (("alt", MAX_ALT), ("brand", MAX_BRAND)):
         value = header.get(key, "")
         if not isinstance(value, str) or len(value) > limit:
-            problems.append((key, f"texte de {limit} caractères au plus attendu"))
+            problems.append((key, tr("texte de {0} caractères au plus attendu").format(limit)))
     return problems
 
 
@@ -39,11 +41,13 @@ def logo_problem(file: str) -> str:
     """Avant l'export ou au choix du fichier : il existe, son format et sa taille sont acceptés."""
     path = Path(file)
     if path.suffix.lower() not in LOGO_TYPES:
-        return f"format non accepté ({path.suffix or 'sans extension'}) : PNG, JPG ou SVG"
+        return tr("format non accepté ({0}) : PNG, JPG ou SVG").format(
+                   path.suffix or tr("sans extension"))
     if not path.is_file():
-        return f"fichier introuvable : {path.name}"
+        return tr("fichier introuvable : {0}").format(path.name)
     size = path.stat().st_size
     if size > MAX_LOGO_BYTES:
-        return (f"logo trop lourd ({size / 1000:.0f} Ko, {MAX_LOGO_BYTES / 1000:.0f} Ko au plus) : "
-                "réduisez l'image")
+        return (tr("logo trop lourd ({0:.0f} Ko, {1:.0f} Ko au plus) : réduisez l'image").format(
+                    size / 1000,
+                    MAX_LOGO_BYTES / 1000))
     return ""

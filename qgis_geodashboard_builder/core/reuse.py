@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from .charts import chart_fields, default_title, kind_of
+from .i18n import colon, tr
 from .wizard import NO_MAP, Saved
 
 SERIES_KINDS = ("fields", "stacked", "grouped")
@@ -26,8 +27,8 @@ class Gap:
     partial: bool = False
 
     def __str__(self) -> str:
-        state = "restitué en partie" if self.partial else "non restitué"
-        return f"{self.element} : {state} — {self.detail}"
+        state = tr("restitué en partie") if self.partial else tr("non restitué")
+        return f"{self.element}{colon()}{state} — {self.detail}"
 
 
 def _missing(names, available: set[str]) -> list[str]:
@@ -35,7 +36,7 @@ def _missing(names, available: set[str]) -> list[str]:
 
 
 def _absent(names: list[str]) -> str:
-    return ("champ absent : " if len(names) == 1 else "champs absents : ") + ", ".join(names)
+    return (tr("champ absent : ") if len(names) == 1 else tr("champs absents : ")) + ", ".join(names)
 
 
 def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tuple[Saved, list[Gap]]:
@@ -51,14 +52,17 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
     for table in saved.tables:
         columns = available.get(table["id"])
         if columns is None:
-            gaps.append(Gap(f"Table « {table['name']} »", "introuvable dans le projet ; ses graphiques et "
-                            "cartes de chiffres sont retirés"))
+            gaps.append(Gap(tr("Table « {0} »").format(table['name']), tr("introuvable dans le projet ; ses "
+                                                             "graphiques et cartes de chiffres sont "
+                                                             "retirés")))
             continue
         table = dict(table)
         lost = _missing([table.get("join_to")], main) + _missing([table.get("join_field")], columns)
         if lost:
-            gaps.append(Gap(f"Jointure de « {table['name']} »", _absent(lost) + " ; la table ne suit plus "
-                            "le filtre ni la sélection", partial=True))
+            gaps.append(Gap(tr("Jointure de « {0} »").format(table['name']), _absent(lost) + tr(
+                                        " ; la table ne suit plus le filtre "
+                                                                                   "ni la sélection"),
+                                        partial=True))
             table["join_field"] = table["join_to"] = None
         tables.append(table)
         fields_of[table["id"]] = columns
@@ -69,8 +73,8 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
         lost = _missing([choice.variable, choice.denominator, choice.color, choice.color_denominator,
                          *(choice.series or [])], main)
         if lost:
-            gaps.append(Gap(f"Carte « {choice.variable} »", _absent(lost) + " ; une autre variable est "
-                            "proposée"))
+            gaps.append(Gap(tr("Carte « {0} »").format(choice.variable), _absent(lost) + tr(
+                                        " ; une autre variable est proposée")))
             choice = None
 
     # cartes de chiffres
@@ -79,9 +83,9 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
         cards = []
         for card in saved.cards:
             columns = fields_of.get(card.dataset or None)
-            name = f"Carte de chiffres « {card.label} »"
+            name = tr("Carte de chiffres « {0} »").format(card.label)
             if columns is None:
-                gaps.append(Gap(name, "sa table complémentaire n'est pas disponible"))
+                gaps.append(Gap(name, tr("sa table complémentaire n'est pas disponible")))
                 continue
             lost = _missing([card.field, card.numerator, card.denominator], columns)
             if lost:
@@ -94,14 +98,14 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
     charts, kept_index = [], {}
     for position, options in enumerate(saved.charts):
         options = copy.deepcopy(options)
-        name = f"Graphique « {options.get('title') or default_title(options)} »"
+        name = tr("Graphique « {0} »").format(options.get('title') or default_title(options))
         columns = fields_of.get(options.get("dataset") or None)
         if columns is None:
-            gaps.append(Gap(name, "sa table complémentaire n'est pas disponible"))
+            gaps.append(Gap(name, tr("sa table complémentaire n'est pas disponible")))
             continue
         indicator = options.get("indicator")
         if kept_cards is not None and indicator and indicator != "n" and indicator not in kept_cards:
-            gaps.append(Gap(name, "la carte de chiffres qu'il représente n'est pas restituée"))
+            gaps.append(Gap(name, tr("la carte de chiffres qu'il représente n'est pas restituée")))
             continue
         lost = _missing(chart_fields(options), columns)
         if not lost:
@@ -120,7 +124,7 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
             options["bands"] = [b for b in options.get("bands") or []
                                 if b.get("left") in columns and b.get("right") in columns]
             enough = bool(options["bands"])
-        gaps.append(Gap(name, _absent(lost) + ("" if enough else " ; trop peu de valeurs restantes"),
+        gaps.append(Gap(name, _absent(lost) + ("" if enough else tr(" ; trop peu de valeurs restantes")),
                         partial=enough))
         if enough:
             kept_index[position] = len(charts)
@@ -130,25 +134,25 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
     filters = [f for f in saved.filter_fields if f in main]
     for name in saved.filter_fields:
         if name not in main:
-            gaps.append(Gap(f"Filtre « {name} »", "champ absent"))
+            gaps.append(Gap(tr("Filtre « {0} »").format(name), tr("champ absent")))
     citation = saved.citation_field if saved.citation_field in main else None
     if saved.citation_field and citation is None:
-        gaps.append(Gap("Sources citées", f"champ absent : {saved.citation_field}"))
+        gaps.append(Gap(tr("Sources citées"), tr("champ absent : {0}").format(saved.citation_field)))
     chart_category = saved.chart_category if saved.chart_category in main else None
     decor = []
     for item in saved.decor:                            # filtres et tableaux posés dans un onglet
         if item["type"] in ("filter", "table"):
             dataset = item["options"].get("dataset")
-            label = "Filtre" if item["type"] == "filter" else "Tableau"
+            label = tr("Filtre") if item["type"] == "filter" else tr("Tableau")
             fields = item["options"].get("fields", [])
             if dataset not in fields_of:
-                gaps.append(Gap(f"{label} « {', '.join(fields)} »", "table introuvable ; élément retiré"))
+                gaps.append(Gap(f"{label} « {', '.join(fields)} »", tr("table introuvable ; élément retiré")))
                 continue
             kept = [f for f in fields if f in fields_of[dataset]]
             if len(kept) < len(fields):
                 lost = _absent([f for f in fields if f not in fields_of[dataset]])
                 gaps.append(Gap(f"{label} « {', '.join(fields)} »",
-                                lost + ("" if kept else " ; élément retiré"), partial=bool(kept)))
+                                lost + ("" if kept else tr(" ; élément retiré")), partial=bool(kept)))
             if not kept:
                 continue
             item = {**item, "options": {**item["options"], "fields": kept}}
@@ -156,7 +160,7 @@ def adapt(saved: Saved, available: Mapping[str | None, set[str] | None]) -> tupl
             lost = _missing([item["options"].get("field"), item["options"].get("denominator")], main)
             if lost:
                 label = item["options"].get("title") or item["options"].get("field")
-                gaps.append(Gap(f"Carte « {label} »", _absent(lost)))
+                gaps.append(Gap(tr("Carte « {0} »").format(label), _absent(lost)))
                 continue
         decor.append(item)
 
@@ -194,7 +198,8 @@ def _retarget(saved: Saved, renamed: dict[str, str | None], gaps: list[Gap]) -> 
         had = list(tab["components"])
         kept = [renamed.get(c, c) for c in had if renamed.get(c, c) is not None]
         if had and not kept:
-            gaps.append(Gap(f"Onglet « {tab['title']} »", "plus aucun élément ; onglet retiré"))
+            gaps.append(Gap(tr("Onglet « {0} »").format(tab['title']), tr(
+                                        "plus aucun élément ; onglet retiré")))
             continue
         tabs.append({**tab, "components": kept})
     alive = {tab["id"] for tab in tabs} | ({p for p in saved.frames} if not saved.tabs else set())
@@ -209,10 +214,11 @@ def _retarget(saved: Saved, renamed: dict[str, str | None], gaps: list[Gap]) -> 
 
 def summary(gaps: list[Gap]) -> str:
     if not gaps:
-        return "Tout le modèle est restitué."
+        return tr("Tout le modèle est restitué.")
     lost = sum(not g.partial for g in gaps)
-    return (f"{lost} élément(s) non restitué(s), {len(gaps) - lost} en partie, faute des données "
-            "nécessaires :\n" + "\n".join(f"• {g}" for g in gaps))
+    return (tr("{0} élément(s) non restitué(s), {1} en partie, faute des données nécessaires :\n").format(
+                lost,
+                len(gaps) - lost) + "\n".join(f"• {g}" for g in gaps))
 
 
 # ---- images d'un modèle : chemins relatifs au fichier du modèle, pour changer de poste
@@ -253,8 +259,10 @@ def locate_images(decor: list[dict], folder: str, exists) -> tuple[list[dict], l
             if hit:
                 item["options"]["file"] = os.path.normpath(hit)
             else:
-                gaps.append(Gap(f"Image « {os.path.basename(file)} »", "introuvable : copiez-la à côté du "
-                                "modèle ou choisissez-la dans la section Mise en page", True))
+                gaps.append(Gap(tr("Image « {0} »").format(os.path.basename(file)), tr(
+                                        "introuvable : copiez-la à côté du "
+                                                                          "modèle ou choisissez-la dans la "
+                                                                          "section Mise en page"), True))
         found.append(item)
     return found, gaps
 
@@ -267,5 +275,5 @@ def locate_logo(header: dict, folder: str, exists) -> tuple[dict, list[Gap]]:
     found, gaps = locate_images([item], folder, exists)
     if gaps:
         return {k: v for k, v in header.items() if k != "logo"}, [
-            Gap("Logo de l'en-tête", "introuvable : choisissez-le à nouveau", True)]
+            Gap(tr("Logo de l'en-tête"), tr("introuvable : choisissez-le à nouveau"), True)]
     return dict(header, logo=found[0]["options"]["file"]), []

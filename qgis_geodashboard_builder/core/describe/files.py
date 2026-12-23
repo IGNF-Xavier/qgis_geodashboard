@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..i18n import tr
 from . import datapackage, iso19110, sdmx
 from .model import Description, DescriptionError
 from .xmlfile import local, parse
 
 MAX_BYTES = 60 * 1024 * 1024
-FILE_FILTER = "Descriptions de données (*.xml *.json)"
+FILE_FILTER = tr("Descriptions de données (*.xml *.json)")
 
 
 def read_file(path: str | Path) -> Description:
@@ -19,24 +20,25 @@ def read_file(path: str | Path) -> Description:
     except DescriptionError:
         raise
     except (AttributeError, TypeError, KeyError, ValueError, IndexError, RecursionError) as exc:
-        raise DescriptionError(f"structure inattendue dans ce fichier ({type(exc).__name__}).") from exc
+        raise DescriptionError(tr("structure inattendue dans ce fichier ({0}).").format(
+                                   type(exc).__name__)) from exc
 
 
 def _read(path: Path) -> Description:
     try:
         if path.stat().st_size > MAX_BYTES:
-            raise DescriptionError("fichier de plus de 60 Mo : trop gros pour une description.")
+            raise DescriptionError(tr("fichier de plus de 60 Mo : trop gros pour une description."))
         data = path.read_bytes()
     except OSError as exc:
-        raise DescriptionError(f"fichier illisible : {exc.strerror or exc}") from exc
+        raise DescriptionError(tr("fichier illisible : {0}").format(exc.strerror or exc)) from exc
     start = data[:200].lstrip(b"\xef\xbb\xbf \t\r\n")
     if start.startswith((b"{", b"[")):
         return datapackage.read(data, path.name)
     if not start.startswith(b"<") and not data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        raise DescriptionError("ni XML (SDMX, ISO 19110) ni JSON (Data Package).")
+        raise DescriptionError(tr("ni XML (SDMX, ISO 19110) ni JSON (Data Package)."))
     root = parse(data)
     if local(root) in ("Structure", "RegistryInterface"):
         return sdmx.read(data)
     if any(local(e) in ("FC_FeatureCatalogue", "FC_FeatureType") for e in root.iter()):
         return iso19110.read(data)
-    raise DescriptionError("XML non reconnu : attendu une structure SDMX ou un catalogue ISO 19110.")
+    raise DescriptionError(tr("XML non reconnu : attendu une structure SDMX ou un catalogue ISO 19110."))

@@ -21,6 +21,7 @@ from ..core.classification import (
     non_null,
     validate_ranges,
 )
+from ..core.i18n import tr
 
 QGIS_METHODS = {"quantile": "Quantile", "equal_interval": "EqualInterval", "jenks": "Jenks"}
 MIN_CLASSES, MAX_CLASSES = 2, 9
@@ -31,15 +32,17 @@ def classify_values(values: Sequence[float | None], method: str, classes: int,
     """Classes de `values`. `method` : quantile, equal_interval, jenks ou manual."""
     present = non_null(values)
     if not present:
-        raise ClassificationError("aucune valeur renseignée à classer")
+        raise ClassificationError(tr("aucune valeur renseignée à classer"))
     if method == "manual":
         ranges = _manual_ranges(present, thresholds)
         requested = len(ranges)
     else:
         if method not in QGIS_METHODS:
-            raise ClassificationError(f"méthode « {method} » inconnue")
+            raise ClassificationError(tr("méthode « {0} » inconnue").format(method))
         if not MIN_CLASSES <= classes <= MAX_CLASSES:
-            raise ClassificationError(f"le nombre de classes doit être entre {MIN_CLASSES} et {MAX_CLASSES}")
+            raise ClassificationError(tr("le nombre de classes doit être entre {0} et {1}").format(
+                                          MIN_CLASSES,
+                                          MAX_CLASSES))
         ranges = _qgis_ranges(present, QGIS_METHODS[method], classes)
         requested = classes
     counts = class_counts(ranges, values)
@@ -58,18 +61,18 @@ def _qgis_ranges(present: list[float], method_id: str, classes: int) -> list[Ran
     method = QgsApplication.classificationMethodRegistry().method(method_id)
     result, error = method.classesV2(layer, "v", classes)
     if error:
-        raise ClassificationError(f"QGIS n'a pas pu calculer les classes : {error}")
+        raise ClassificationError(tr("QGIS n'a pas pu calculer les classes : {0}").format(error))
     return validate_ranges([(c.lowerBound(), c.upperBound()) for c in result])
 
 
 def _manual_ranges(present: list[float], thresholds: Sequence[float] | None) -> list[Range]:
     if not thresholds:
-        raise ClassificationError("au moins un seuil est nécessaire")
+        raise ClassificationError(tr("au moins un seuil est nécessaire"))
     cuts = list(thresholds)
     if not all(math.isfinite(t) for t in cuts):
-        raise ClassificationError("seuils non finis")
+        raise ClassificationError(tr("seuils non finis"))
     if cuts != sorted(set(cuts)):
-        raise ClassificationError("les seuils doivent être strictement croissants")
+        raise ClassificationError(tr("les seuils doivent être strictement croissants"))
     low, high = min(present), max(present)
     edges = [low, *cuts, high]
     ranges = [(edges[i], edges[i + 1]) for i in range(len(edges) - 1)]

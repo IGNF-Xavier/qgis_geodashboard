@@ -20,11 +20,13 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core.i18n import tr
+
 # (clé, libellé) ; None : séparateur
-ADD_CHOICES = (("map", "Carte"), ("card", "Chiffre clé"), ("catalogue", "Chiffre du catalogue…"),
-               ("chart", "Graphique"), ("filter", "Filtre"), ("table", "Tableau"), None,
-               ("title", "Titre"), ("text", "Texte"), ("image", "Image ou logo…"),
-               ("group", "Groupe (cadre titré)"), None, ("data", "Données : une table de plus"))
+ADD_CHOICES = (("map", tr("Carte")), ("card", tr("Chiffre clé")), ("catalogue", tr("Chiffre du catalogue…")),
+               ("chart", tr("Graphique")), ("filter", tr("Filtre")), ("table", tr("Tableau")), None,
+               ("title", tr("Titre")), ("text", tr("Texte")), ("image", tr("Image ou logo…")),
+               ("group", tr("Groupe (cadre titré)")), None, ("data", tr("Données : une table de plus")))
 ROOT = ("root",)
 
 
@@ -41,8 +43,8 @@ class StructurePanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         top = QHBoxLayout()
         self.add_button = QToolButton()
-        self.add_button.setText("＋ Ajouter")
-        self.add_button.setToolTip("Ajouter un élément dans l'onglet choisi")
+        self.add_button.setText(tr("＋ Ajouter"))
+        self.add_button.setToolTip(tr("Ajouter un élément dans l'onglet choisi"))
         self.add_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.add_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.add_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -57,8 +59,8 @@ class StructurePanel(QWidget):
             action.triggered.connect(lambda _checked=False, k=key: self.add.emit(k))
             self.add_actions[key] = action
         self.add_button.setMenu(menu)
-        self.tab_button = QPushButton("＋ Onglet")
-        self.tab_button.setToolTip("Ajouter un onglet au dashboard")
+        self.tab_button = QPushButton(tr("＋ Onglet"))
+        self.tab_button.setToolTip(tr("Ajouter un onglet au dashboard"))
         self.tab_button.clicked.connect(lambda: self.add.emit("tab"))
         top.addWidget(self.add_button, 1)
         top.addWidget(self.tab_button)
@@ -72,11 +74,11 @@ class StructurePanel(QWidget):
         self.tree.itemSelectionChanged.connect(self._selection_changed)
         layout.addWidget(self.tree, 1)
         row = QHBoxLayout()
-        self.duplicate_button = QPushButton("Dupliquer")
-        self.delete_button = QPushButton("Supprimer")
+        self.duplicate_button = QPushButton(tr("Dupliquer"))
+        self.delete_button = QPushButton(tr("Supprimer"))
         self.up_button, self.down_button = QPushButton("▲"), QPushButton("▼")
-        self.up_button.setToolTip("Onglet : le déplacer vers la gauche")
-        self.down_button.setToolTip("Onglet : le déplacer vers la droite")
+        self.up_button.setToolTip(tr("Onglet : le déplacer vers la gauche"))
+        self.down_button.setToolTip(tr("Onglet : le déplacer vers la droite"))
         for button, key in ((self.duplicate_button, "duplicate"), (self.delete_button, "delete"),
                             (self.up_button, "up"), (self.down_button, "down")):
             button.clicked.connect(lambda _checked=False, k=key: self.act.emit(k))
@@ -88,7 +90,7 @@ class StructurePanel(QWidget):
         row.addWidget(self.down_button)
         layout.addLayout(row)
         self.move_button = QToolButton()
-        self.move_button.setText("Déplacer vers un onglet")
+        self.move_button.setText(tr("Déplacer vers un onglet"))
         self.move_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.move_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.move_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -115,7 +117,7 @@ class StructurePanel(QWidget):
                 item.setSelected(True)
             return item
 
-        node(self.tree, "Réglages du dashboard", ROOT)
+        node(self.tree, tr("Réglages du dashboard"), ROOT)
         for pid, title, items in tabs:
             tab = node(self.tree, title, ("tab", pid))
             font = tab.font(0)
@@ -125,7 +127,7 @@ class StructurePanel(QWidget):
                 node(tab, label, ("tile", pid, cid))
             tab.setExpanded(True)
         if loose:
-            group = QTreeWidgetItem(self.tree, ["Hors des onglets"])
+            group = QTreeWidgetItem(self.tree, [tr("Hors des onglets")])
             group.setFlags(Qt.ItemFlag.ItemIsEnabled)
             for cid, label in loose:
                 node(group, label, ("loose", cid))
@@ -178,7 +180,8 @@ class StructurePanel(QWidget):
                 self.move_menu.addAction(title, lambda p=pid: self.move_to.emit(p))
         if "tile" in kinds:
             self.move_menu.addSeparator()
-            self.move_menu.addAction("Retirer de l'onglet (sans supprimer)", lambda: self.move_to.emit(""))
+            self.move_menu.addAction(tr("Retirer de l'onglet (sans supprimer)"),
+                                     lambda: self.move_to.emit(""))
 
     def _context_menu(self, position) -> None:
         item = self.tree.itemAt(position)
@@ -190,11 +193,11 @@ class StructurePanel(QWidget):
         menu = QMenu(self.tree)
         for button, key in ((self.duplicate_button, "duplicate"), (self.delete_button, "delete"),
                             (self.up_button, "up"), (self.down_button, "down")):
-            names = {"up": "Déplacer vers la gauche", "down": "Déplacer vers la droite"}
+            names = {"up": tr("Déplacer vers la gauche"), "down": tr("Déplacer vers la droite")}
             text = names.get(key, button.text())
             action = menu.addAction(text, lambda k=key: self.act.emit(k))
             action.setEnabled(button.isEnabled())
         if self.move_button.isEnabled():
-            sub = menu.addMenu("Déplacer vers un onglet")
+            sub = menu.addMenu(tr("Déplacer vers un onglet"))
             sub.addActions(self.move_menu.actions())
         menu.exec(self.tree.viewport().mapToGlobal(position))

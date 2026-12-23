@@ -1,6 +1,6 @@
 # Décisions
 
-> **État au 22 décembre 2026 (version 1.0.6).** Les décisions proposées au départ sont indiquées telles qu'elles
+> **État au 23 décembre 2026 (version 1.0.7).** Les décisions proposées au départ sont indiquées telles qu'elles
 > ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
@@ -33,3 +33,4 @@
 | D21 | Accessibilité | Les points mesurables du RGAA sont traités et testés ; aucune conformité n'est revendiquée |
 | D22 | Versions | Versions expérimentales, publiées en pré-version |
 | D23 | Descriptions de données | Facultatives : SDMX, ISO 19110, projet QGIS, Data Package, dans cet ordre de priorité ; elles proposent, les réglages à la main l'emportent |
+| D24 | Langues | Français (langue source) et anglais, choisis d'après QGIS ou à l'accueil ; catalogues JSON ; les noms de champs et les textes des données ne sont pas traduits ; le site de documentation reste en français |

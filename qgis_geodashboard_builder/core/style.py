@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .i18n import tr
 from .palettes import NO_DATA
 
 MAX_STYLE_CLASSES = 100
-NOT_DRAWN = "Hors des classes du style"
+NOT_DRAWN = tr("Hors des classes du style")
 
 
 @dataclass(frozen=True)

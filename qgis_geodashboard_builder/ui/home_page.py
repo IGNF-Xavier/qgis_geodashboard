@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qgis.core import QgsProject, QgsVectorLayer
+from qgis.core import QgsProject, QgsSettings, QgsVectorLayer
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtGui import QPixmap
 from qgis.PyQt.QtWidgets import (
@@ -25,6 +25,8 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core import i18n
+from ..core.i18n import tr
 from ..profiles.normalise import pick_profile
 
 
@@ -137,27 +139,36 @@ class HomePage(QWidget):
         title = QLabel("GeoDashboard Builder")
         title.setStyleSheet("font-size: 20pt; font-weight: bold;")
         texts.addWidget(title)
-        texts.addWidget(QLabel("De vos couches QGIS à un tableau de bord web, qui s'ouvre hors ligne."))
+        texts.addWidget(QLabel(tr("De vos couches QGIS à un tableau de bord web, qui s'ouvre hors ligne.")))
         head.addLayout(texts)
         head.addStretch(1)
-        self.help_button = QPushButton("Aide")
+        language_label = QLabel(tr("Langue"))
+        self.language = QComboBox()
+        for label, code in ((tr("Automatique (QGIS)"), ""), ("Français", "fr"), ("English", "en")):
+            self.language.addItem(label, code)
+        self.language.setCurrentIndex(max(0, self.language.findData(
+            QgsSettings().value(i18n.SETTING, "", type=str))))
+        language_label.setBuddy(self.language)
+        head.addWidget(language_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        head.addWidget(self.language, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.help_button = QPushButton(tr("Aide"))
         head.addWidget(self.help_button, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(band)
 
-        self.layer_button = Card("À partir d'une couche",
-                                 "Une couche du projet : carte, chiffres, graphiques et tableau.",
+        self.layer_button = Card(tr("À partir d'une couche"),
+                                 tr("Une couche du projet : carte, chiffres, graphiques et tableau."),
                                  "choropleth.png")
-        self.statistics_button = Card("À partir de couches statistiques",
-                                      "Des colonnes de statistiques codées, reconnues par un profil.",
+        self.statistics_button = Card(tr("À partir de couches statistiques"),
+                                      tr("Des colonnes de statistiques codées, reconnues par un profil."),
                                       "stacked.png")
-        self.simple_button = Card("Essayer : communes fictives",
-                                  "24 communes inventées, un dashboard prêt à modifier.",
+        self.simple_button = Card(tr("Essayer : communes fictives"),
+                                  tr("24 communes inventées, un dashboard prêt à modifier."),
                                   "categorical.png")
-        self.statistical_button = Card("Essayer : statistiques fictives",
-                                       "Un pays imaginaire en 4 couches, un dashboard proposé.",
+        self.statistical_button = Card(tr("Essayer : statistiques fictives"),
+                                       tr("Un pays imaginaire en 4 couches, un dashboard proposé."),
                                        "pie.png")
-        for heading, cards in (("Créer un dashboard", (self.layer_button, self.statistics_button)),
-                               ("Découvrir avec des données inventées",
+        for heading, cards in ((tr("Créer un dashboard"), (self.layer_button, self.statistics_button)),
+                               (tr("Découvrir avec des données inventées"),
                                 (self.simple_button, self.statistical_button))):
             label = QLabel(heading)
             label.setObjectName("section")
@@ -171,23 +182,23 @@ class HomePage(QWidget):
 
         bottom = QHBoxLayout()
         bottom.setSpacing(12)
-        resume, inner = _panel("Reprendre")
+        resume, inner = _panel(tr("Reprendre"))
         self.saved_label = _note("")
         inner.addWidget(self.saved_label)
         inner.addStretch(1)
         row = QHBoxLayout()
-        self.open_button = QPushButton("Ouvrir")
-        self.again_button = QPushButton("Réexporter")
-        self.other_button = QPushButton("Ouvrir un dossier de travail…")
+        self.open_button = QPushButton(tr("Ouvrir"))
+        self.again_button = QPushButton(tr("Réexporter"))
+        self.other_button = QPushButton(tr("Ouvrir un dossier de travail…"))
         for button in (self.open_button, self.again_button, self.other_button):
             row.addWidget(button)
         row.addStretch(1)
         inner.addLayout(row)
-        profiles, inner = _panel("Profils")
-        inner.addWidget(_note("Règles de lecture, présentations et traductions réutilisables."))
+        profiles, inner = _panel(tr("Profils"))
+        inner.addWidget(_note(tr("Règles de lecture, présentations et traductions réutilisables.")))
         inner.addStretch(1)
         row = QHBoxLayout()
-        self.profiles_button = QPushButton("Gérer les profils…")
+        self.profiles_button = QPushButton(tr("Gérer les profils…"))
         row.addWidget(self.profiles_button)
         row.addStretch(1)
         inner.addLayout(row)
@@ -197,6 +208,7 @@ class HomePage(QWidget):
         layout.addLayout(bottom)
         self.message = _note("")
         layout.addWidget(self.message)
+        self.language.activated.connect(self.choose_language)
         layout.addStretch(2)
 
         self.layer_button.clicked.connect(self.from_layer)
@@ -211,12 +223,17 @@ class HomePage(QWidget):
 
     def set_saved(self, text: str, can_open: bool, folder: str) -> None:
         """`folder` : dossier du dernier export, s'il peut être remplacé."""
-        self.saved_label.setText(text or "Aucun dashboard enregistré dans ce projet. "
-                                         "Il l'est à chaque export.")
+        self.saved_label.setText(text or tr("Aucun dashboard enregistré dans ce projet. Il l'est à "
+                                            "chaque export."))
         self.open_button.setVisible(can_open)
         self.again_button.setVisible(bool(can_open and folder))
-        tip = f"Refait l'export dans {folder}, à la place du précédent" if folder else ""
+        tip = tr("Refait l'export dans {0}, à la place du précédent").format(folder) if folder else ""
         self.again_button.setToolTip(tip)
+
+    def choose_language(self) -> None:
+        """Enregistre la langue ; les libellés déjà lus ne changent qu'au prochain démarrage."""
+        QgsSettings().setValue(i18n.SETTING, self.language.currentData())
+        self.message.setText("Redémarrez QGIS pour changer de langue. / Restart QGIS to change the language.")
 
 
 class StatisticsPage(QWidget):
@@ -227,15 +244,15 @@ class StatisticsPage(QWidget):
     prepare = pyqtSignal(object, str)
     manage_profiles = pyqtSignal()
 
-    COLUMNS = ("Couche", "Reconnue par")
+    COLUMNS = (tr("Couche"), tr("Reconnue par"))
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.rules: dict = {}
         self.rows: list[tuple[str, str]] = []       # (identifiant de couche, identifiant des règles)
         layout = QVBoxLayout(self)
-        layout.addWidget(_note("<b>Couches statistiques</b> — cochez les couches à utiliser. Seules celles "
-                               "qu'un profil reconnaît peuvent l'être."))
+        layout.addWidget(_note(tr("<b>Couches statistiques</b> — cochez les couches à utiliser. Seules "
+                                  "celles qu'un profil reconnaît peuvent l'être.")))
         self.table = QTableWidget(0, len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels(self.COLUMNS)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -245,26 +262,27 @@ class StatisticsPage(QWidget):
         self.summary = _note("")
         layout.addWidget(self.summary)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Profil (titres, onglets, traductions)"))
+        row.addWidget(QLabel(tr("Profil (titres, onglets, traductions)")))
         self.profile_box = QComboBox()
         row.addWidget(self.profile_box, 1)
-        self.profiles_button = QPushButton("Gérer les profils…")
+        self.profiles_button = QPushButton(tr("Gérer les profils…"))
         row.addWidget(self.profiles_button)
         layout.addLayout(row)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Dossier de sortie (vide)"))
+        row.addWidget(QLabel(tr("Dossier de sortie (vide)")))
         self.folder_edit = QLineEdit()
         row.addWidget(self.folder_edit, 1)
-        browse = QPushButton("Parcourir…")
+        browse = QPushButton(tr("Parcourir…"))
         row.addWidget(browse)
         layout.addLayout(row)
         self.message = _note("")
         layout.addWidget(self.message)
         row = QHBoxLayout()
-        self.back_button = QPushButton("Accueil")
-        self.prepare_button = QPushButton("Préparer les couches seulement")
-        self.prepare_button.setToolTip("Ajoute au projet des couches lisibles (un champ par statistique)")
-        self.propose_button = QPushButton("Proposer un dashboard")
+        self.back_button = QPushButton(tr("Accueil"))
+        self.prepare_button = QPushButton(tr("Préparer les couches seulement"))
+        self.prepare_button.setToolTip(tr("Ajoute au projet des couches lisibles (un champ par "
+                                          "statistique)"))
+        self.propose_button = QPushButton(tr("Proposer un dashboard"))
         self.propose_button.setDefault(True)
         row.addWidget(self.back_button)
         row.addStretch(1)
@@ -300,7 +318,7 @@ class StatisticsPage(QWidget):
             if rule is None:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
                 item.setCheckState(Qt.CheckState.Unchecked)
-                understood = "aucun profil (utilisez « À partir d'une couche », ou créez-en un)"
+                understood = tr("aucun profil (utilisez « À partir d'une couche », ou créez-en un)")
             else:
                 item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
                 wanted = not selected or layer.id() in selected
@@ -312,7 +330,7 @@ class StatisticsPage(QWidget):
         self.table.blockSignals(False)
         keep = self.profile_box.currentData()
         self.profile_box.clear()
-        self.profile_box.addItem("Aucun (réglages par défaut)", None)
+        self.profile_box.addItem(tr("Aucun (réglages par défaut)"), None)
         for entry in entries:
             self.profile_box.addItem(entry.name, entry)
         if keep is not None:
@@ -334,15 +352,15 @@ class StatisticsPage(QWidget):
     def refresh(self) -> None:
         chosen, ready = self.checked(), bool(self.folder_edit.text().strip())
         if not any(rule for _layer, rule in self.rows):
-            self.summary.setText("Aucune couche du projet n'est reconnue. Ajoutez vos couches à QGIS, ou "
-                                 "importez le profil qui les décrit.")
+            self.summary.setText(tr("Aucune couche du projet n'est reconnue. Ajoutez vos couches à "
+                                    "QGIS, ou importez le profil qui les décrit."))
         else:
-            self.summary.setText(f"{len(chosen)} couche(s) cochée(s)."
-                                 + ("" if ready else " Indiquez un dossier de sortie."))
+            self.summary.setText(tr("{0} couche(s) cochée(s).").format(len(chosen))
+                                 + ("" if ready else tr(" Indiquez un dossier de sortie.")))
         self.prepare_button.setEnabled(bool(chosen) and ready)
         self.propose_button.setEnabled(bool(chosen) and ready)
 
     def browse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Dossier de sortie")
+        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie"))
         if folder:
             self.folder_edit.setText(folder)

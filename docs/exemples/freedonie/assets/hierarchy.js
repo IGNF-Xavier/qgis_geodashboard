@@ -3,6 +3,8 @@
    Toutes les valeurs issues des données sont écrites avec textContent, jamais en HTML. */
 (function () {
   "use strict";
+  // texte dans la langue du dashboard ; sans catalogue, le français du code
+  function txt(text) { var all = window.GD.dashboard.texts; return (all && all[text]) || text; }
   var D = window.GD.dashboard, H = D.hierarchy;
   if (!H) return;
   var A = window.GD.attributes, G = window.GD.geometry, N = D.count;
@@ -21,9 +23,10 @@
     return true;
   }
   function inside(i) { return matches(i, trail.length); }
-  function nameOf(step, u) { return step < depthMax() ? levelAt(step).names[u] : H.finest.names[u] || "(sans nom)"; }
+  function nameOf(step, u) { return step < depthMax() ? levelAt(step).names[u] : H.finest.names[u] || txt("(sans nom)"); }
   function labelAt(step) { return step < depthMax() ? levelAt(step).label : H.finest.label; }
-  var collator = new Intl.Collator("fr", { numeric: true });
+  var A11y = window.GDA11y;
+  var collator = new Intl.Collator(D.locale || "fr-FR", { numeric: true });
   // unités proposées à l'étape « step » : celles du territoire choisi au-dessus, qui ont des unités fines
   function children(step) {
     var used = {}, above = Math.min(step, trail.length);
@@ -57,16 +60,16 @@
     if (level && whole && indicator.type !== "ratio" && indicator.field) {
       var given = level.provided[indicator.field];
       var found = given ? given[trail[trail.length - 1]] : null;
-      if (typeof found === "number") return { value: found, note: "valeur fournie pour ce territoire" };
+      if (typeof found === "number") return { value: found, note: txt("valeur fournie pour ce territoire") };
     }
     var fixed = NOT_SUMMED.indexOf(indicator.type) >= 0 ||
       fields.some(function (f) { return H.notAggregable.indexOf(f) >= 0; });
-    if (fixed && rows.length > 1) return { value: null, note: "non agrégeable à ce niveau" };
+    if (fixed && rows.length > 1) return { value: null, note: txt("non agrégeable à ce niveau") };
     if (indicator.type === "count" || !rows.length) return { value: computed };
     var present = rows.filter(function (i) {
       return fields.every(function (f) { return A[f] && typeof A[f][i] === "number"; });
     }).length;
-    return present < rows.length ? { value: computed, note: "calculé sur " + present + " sur " + rows.length } :
+    return present < rows.length ? { value: computed, note: txt("calculé sur ") + present + txt(" sur ") + rows.length } :
       { value: computed };
   }
   function countInside() {
@@ -89,8 +92,8 @@
         if (!--left) done();
       };
       script.onerror = function () {
-        api.status("Contours introuvables : " + script.src.split("/").pop() +
-                   " (le dossier doit être copié en entier).");
+        api.status(txt("Contours introuvables : ") + script.src.split("/").pop() +
+                   txt(" (le dossier doit être copié en entier)."));
       };
       document.head.appendChild(script);
     });
@@ -111,7 +114,8 @@
   function blockAt(view, level) { return view.cid === "map" ? level.map : (level.maps || {})[view.cid]; }
   function drawUnits(view, step) {
     var level = levelAt(step), block = blockAt(view, level), meta = view.block;
-    var units = children(step), features = [];
+    var units = children(step), features = [], entries = [];
+    if (block) { A11y.register(block.colors); A11y.registerNoData(block.noData); }
     units.forEach(function (u) {
       if (level.geometry[u]) features.push({ type: "Feature", properties: { u: u }, geometry: level.geometry[u] });
     });
@@ -121,7 +125,7 @@
       box.appendChild(name);
       if (block && block.values[u] !== null && block.values[u] !== undefined) {
         var line = document.createElement("div");
-        line.textContent = (meta.label || "") + " : " + api.format(block.values[u], meta.unit);
+        line.textContent = (meta.label || "") + txt(" : ") + api.format(block.values[u], meta.unit);
         box.appendChild(line);
       }
       return box;
@@ -132,12 +136,16 @@
       bubblingMouseEvents: false,
       style: function (f) {
         var symbols = block && block.template === "proportional_symbols";
-        return { color: symbols ? "#9aa4b2" : "#fff", weight: 1,
-                 fillColor: !block || symbols ? "#e3e7ec" : colorOf(block, f.properties.u), fillOpacity: 0.85 };
+        return { color: symbols ? "#9aa4b2" : A11y.on() ? "#222" : "#fff", weight: 1,
+                 fillColor: !block || symbols ? "#e3e7ec" : A11y.fill(colorOf(block, f.properties.u)),
+                 fillOpacity: 0.85 };
       },
       onEachFeature: function (f, shape) {
         var u = f.properties.u;
-        shape.bindTooltip(tooltip(u), { sticky: true });
+        var box = tooltip(u);
+        shape.bindTooltip(box, { sticky: true });
+        var lines = Array.prototype.map.call(box.childNodes, function (line) { return line.textContent; });
+        entries.push({ name: lines[0], text: lines.join(". "), layer: shape });
         shape.on("click", function () { open(u); });
         if (block && block.template === "proportional_symbols" && block.values[u] > 0 && shape.getBounds) {
           var circle = L.circleMarker(shape.getBounds().getCenter(), {
@@ -150,10 +158,14 @@
       }
     }).addTo(view.map);
     circles.forEach(function (c) { layer.addLayer(c); });
+    entries.sort(function (a, b) { return collator.compare(a.name, b.name); });
+    view.reader = A11y.reader(txt("Lire l'infobulle d'une unité de la carte"), txt("Infobulle…"), entries);
+    var actions = view.tile.querySelector(".actions");
+    actions.insertBefore(view.reader, actions.firstChild);
     view.units = layer;
     view.shownUnits = units;
     view.unitBlock = block ? Object.assign({}, block, {
-      label: (meta.label || "") + " — par " + level.label.toLowerCase(), unit: meta.unit, note: meta.note,
+      label: (meta.label || "") + txt(" — par ") + level.label.toLowerCase(), unit: meta.unit, note: meta.note,
       counts: block.counts || [] }) : null;
     api.front(view);
   }
@@ -163,6 +175,7 @@
     var views = api.views.filter(function (v) { return v.block; });
     views.forEach(function (view) {
       if (view.units) view.units.remove();
+      if (view.reader) view.reader.remove();
       view.units = view.unitBlock = view.shownUnits = null;
       view.group.clearLayers();
       view.layers = new Array(N);
@@ -220,7 +233,7 @@
   function choice(step) {
     var label = labelAt(step), units = children(step);
     var waiting = step > trail.length && units.length > MAX_CHOICES;
-    var options = [["", waiting ? "D'abord : " + labelAt(trail.length).toLowerCase() : "Au choix"]].concat(
+    var options = [["", waiting ? txt("D'abord : ") + labelAt(trail.length).toLowerCase() : txt("Au choix")]].concat(
       waiting ? [] : units.map(function (u) { return [u, nameOf(step, u)]; }));
     var box = select(label, options, step < trail.length ? trail[step] : "", function (value) {
       if (value === "") go(trail.slice(0, step));
@@ -237,12 +250,12 @@
     bar.hidden = !offered;
     bar.textContent = "";
     if (H.paths.length > 1) {
-      bar.appendChild(select("Découpage", H.paths.map(function (p, k) { return [k, p.label]; }), pathIndex,
+      bar.appendChild(select(txt("Découpage"), H.paths.map(function (p, k) { return [k, p.label]; }), pathIndex,
                              function (k) { go([], Number(k)); }));
     }
     bar.appendChild(button(H.rootLabel, function () { go([]); }, !trail.length));
     for (var step = 0; step <= depthMax(); step++) bar.appendChild(choice(step));
-    if (trail.length) bar.appendChild(button("‹ Remonter", function () { go(trail.slice(0, -1)); }));
+    if (trail.length) bar.appendChild(button(txt("‹ Remonter"), function () { go(trail.slice(0, -1)); }));
   }
 
   // ---- navigation et adresse (#onglet/chemin:unité.unité) ----
@@ -292,6 +305,7 @@
       });
     },
     state: function () { return { path: path().id, trail: trail.slice() }; },
-    go: go
+    go: go,
+    redraw: showMap
   };
 }());

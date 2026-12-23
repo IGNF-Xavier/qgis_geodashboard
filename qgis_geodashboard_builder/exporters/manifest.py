@@ -18,6 +18,7 @@ from ..core.classification import ClassificationResult, assign_class, class_coun
 from ..core.decor import image_src
 from ..core.header import KEY as HEADER_KEY
 from ..core.header import header_of
+from ..core.i18n import language, tr, web_texts
 from ..core.indicators import row_values
 from ..core.layout import COLUMNS, GAP, ROW, frames_of
 from ..core.maps import MAIN_MAP, extra_maps, is_category, own_palette
@@ -31,7 +32,7 @@ from . import thematic
 
 ENGINE_VERSION = 1
 PROPORTIONAL_MAX_RADIUS = 28
-SHARED_NOTE = "Même échelle pour les cartes comparées"
+SHARED_NOTE = tr("Même échelle pour les cartes comparées")
 
 
 class ExportCancelled(Exception):  # noqa: N818 - une annulation n'est pas une erreur
@@ -57,7 +58,7 @@ def shared_columns(dashboard: Dashboard, columns: Mapping[str, Sequence]) -> dic
     wanted = required_fields(dashboard)
     missing = [name for name in wanted if name not in columns]
     if missing:
-        raise ExportError(f"champ(s) absent(s) des données lues : {', '.join(missing)}")
+        raise ExportError(tr("champ(s) absent(s) des données lues : {0}").format(', '.join(missing)))
     return {name: [_json_value(v) for v in columns[name]] for name in wanted}
 
 
@@ -93,10 +94,10 @@ def _main_values(dashboard: Dashboard, columns: Mapping[str, Sequence]) -> list:
     if spec.indicator:
         indicator = next((i for i in dashboard.indicators if i.id == spec.indicator), None)
         if indicator is None:
-            raise ExportError(f"indicateur de carte inconnu : {spec.indicator}")
+            raise ExportError(tr("indicateur de carte inconnu : {0}").format(spec.indicator))
         return row_values(indicator, columns)
     if not spec.field:
-        raise ExportError("la carte n'a ni indicateur ni champ")
+        raise ExportError(tr("la carte n'a ni indicateur ni champ"))
     return [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool)
             and math.isfinite(v) else None for v in columns[spec.field]]
 
@@ -107,7 +108,7 @@ def _extras(dashboard: Dashboard, columns: Mapping[str, Sequence], graduated: bo
     for component in extra_maps(dashboard):
         options = component.options
         if options["field"] not in columns:
-            raise ExportError(f"carte : champ absent : {options['field']}")
+            raise ExportError(tr("carte : champ absent : {0}").format(options['field']))
         values = _map_values(options["field"], options.get("denominator"), columns)
         category = is_category(values)
         main = dashboard.map.template
@@ -130,7 +131,7 @@ def classification_needs(dashboard: Dashboard, columns: Mapping[str, Sequence],
         try:
             needs = {k: v for k, (v, _n) in thematic.needs(dashboard, columns).items()}
         except thematic.ThematicError as error:
-            raise ExportError(f"carte : {error}") from error
+            raise ExportError(tr("carte : {0}").format(error)) from error
     if spec.template == "choropleth":
         needs[MAIN_MAP] = list(_main_values(dashboard, columns))
     for component, values, category, shared in extras:
@@ -169,7 +170,9 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
                                                        if category and shared for v in values
                                                        if v is not None})
         if len(categories) > palettes.MAX_QUALITATIVE:
-            raise ExportError(f"{len(categories)} modalités : au plus {palettes.MAX_QUALITATIVE} par carte")
+            raise ExportError(tr("{0} modalités : au plus {1} par carte").format(
+                                  len(categories),
+                                  palettes.MAX_QUALITATIVE))
         main.update(categories=categories, colors=palettes.colors("qualitative", max(1, len(categories))))
     if main["template"] in ("choropleth", "proportional_symbols") and \
             any(shared and not category for _c, _v, category, shared in extras):
@@ -187,8 +190,9 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
             else:
                 categories = sorted({v for v in values if v is not None})
                 if len(categories) > palettes.MAX_QUALITATIVE:
-                    raise ExportError(f"{len(categories)} modalités : au plus "
-                                      f"{palettes.MAX_QUALITATIVE} par carte")
+                    raise ExportError(tr("{0} modalités : au plus {1} par carte").format(
+                                          len(categories),
+                                          palettes.MAX_QUALITATIVE))
                 colors = palettes.colors("qualitative", max(1, len(categories)))
             out[component.id] = {"template": "categorical", "label": label, "values": values,
                                  "categories": categories, "colors": colors, "noData": palettes.NO_DATA}
@@ -204,7 +208,7 @@ def extra_map_blocks(dashboard: Dashboard, columns: Mapping[str, Sequence], main
         else:
             result = own.get(component.id)
             if result is None:
-                raise ExportError(f"carte « {label} » : aucune valeur à classer")
+                raise ExportError(tr("carte « {0} » : aucune valeur à classer").format(label))
             palette = own_palette(options, values, dashboard.map.palette)
             out[component.id] = _choropleth(values, result, palette, label)
         unit = "" if denominator else common(field_meta(dashboard), (field_name,))[0]
@@ -241,10 +245,12 @@ def _map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
         return None
     if spec.template == "qgis":
         if style is None:
-            raise ExportError("le style de la couche n'a pas été lu")
+            raise ExportError(tr("le style de la couche n'a pas été lu"))
         count = len(next(iter(columns.values()))) if columns else len(style.members)
         if len(style.members) != count:
-            raise ExportError(f"style : {len(style.members)} entités pour {count} lignes lues")
+            raise ExportError(tr("style : {0} entités pour {1} lignes lues").format(
+                                  len(style.members),
+                                  count))
         return style.block()
     if spec.template in THEMATIC_TEMPLATES:
         results = dict(thematic_results or {})
@@ -253,16 +259,18 @@ def _map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
         try:
             return thematic.thematic_block(dashboard, columns, results)
         except thematic.ThematicError as error:
-            raise ExportError(f"carte : {error}") from error
+            raise ExportError(tr("carte : {0}").format(error)) from error
     indicators = {i.id: i for i in dashboard.indicators}
     block: dict = {"template": spec.template, "palette": spec.palette or "sequential"}
     if spec.template == "categorical":
         if not spec.field:
-            raise ExportError("une carte catégorielle exige un champ")
+            raise ExportError(tr("une carte catégorielle exige un champ"))
         values = [None if v is None else str(v) for v in columns[spec.field]]
         categories = sorted({v for v in values if v is not None})
         if len(categories) > palettes.MAX_QUALITATIVE:
-            raise ExportError(f"{len(categories)} modalités : au plus {palettes.MAX_QUALITATIVE} par carte")
+            raise ExportError(tr("{0} modalités : au plus {1} par carte").format(
+                                  len(categories),
+                                  palettes.MAX_QUALITATIVE))
         block.update(values=values, categories=categories,
                      colors=palettes.colors("qualitative", max(1, len(categories))),
                      label=_named(dashboard, spec.field))
@@ -271,7 +279,7 @@ def _map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
     if spec.indicator:
         indicator = indicators.get(spec.indicator)
         if indicator is None:
-            raise ExportError(f"indicateur de carte inconnu : {spec.indicator}")
+            raise ExportError(tr("indicateur de carte inconnu : {0}").format(spec.indicator))
         values = row_values(indicator, columns)
         block["label"] = indicator.label
         block["unit"] = indicator.unit
@@ -280,12 +288,12 @@ def _map_block(dashboard: Dashboard, columns: Mapping[str, Sequence],
                   and math.isfinite(v) else None for v in columns[spec.field]]
         block["label"] = _named(dashboard, spec.field)
     else:
-        raise ExportError("la carte n'a ni indicateur ni champ")
+        raise ExportError(tr("la carte n'a ni indicateur ni champ"))
     block["values"] = [_json_value(v) for v in values]
 
     if spec.template == "choropleth":
         if classification is None:
-            raise ExportError("une carte choroplèthe exige une classification")
+            raise ExportError(tr("une carte choroplèthe exige une classification"))
         counts = class_counts(classification.ranges, values)
         block.update(ranges=[list(r) for r in classification.ranges], counts=counts,
                      colors=palettes.colors(block["palette"], len(classification.ranges)),
@@ -450,10 +458,13 @@ def build_payload(dashboard: Dashboard, columns: Mapping[str, Sequence], count: 
     """Contenu de `data/dashboard.js`, `data/attributes.js` et `data/tables.js`.
     `tables` : colonnes lues de chaque table complémentaire, par identifiant de source."""
     if not dashboard.sources:
-        raise ExportError("aucune source")
+        raise ExportError(tr("aucune source"))
     for name, values in columns.items():
         if len(values) != count:
-            raise ExportError(f"colonne « {name} » : {len(values)} valeurs pour {count} entités")
+            raise ExportError(tr("colonne « {0} » : {1} valeurs pour {2} entités").format(
+                                  name,
+                                  len(values),
+                                  count))
     shared = shared_columns(dashboard, columns)
     images = image_files(dashboard)
     main_map = map_block(dashboard, columns, classification, style, own)
@@ -463,7 +474,8 @@ def build_payload(dashboard: Dashboard, columns: Mapping[str, Sequence], count: 
         "engine": ENGINE_VERSION,
         "title": dashboard.title,
         "count": count,
-        "locale": "fr-FR",
+        "locale": "fr-FR" if language() == "fr" else "en-GB",
+        **({"texts": web_texts()} if web_texts() else {}),
         "indicators": [_public_indicator(dashboard, i) for i in dashboard.indicators],
         "components": [{"id": c.id, "type": c.type, "options": _annotated(dashboard, c, images)}
                        for c in dashboard.components],
@@ -520,11 +532,13 @@ def shared_tables(dashboard: Dashboard, tables: Mapping[str, Mapping[str, Sequen
     for source in dashboard.sources[1:]:
         columns = tables.get(source.id)
         if columns is None:
-            raise ExportError(f"table « {source.layer_name} » non lue")
+            raise ExportError(tr("table « {0} » non lue").format(source.layer_name))
         wanted = required_fields(dashboard, source.id)
         missing = [n for n in wanted if n not in columns]
         if missing:
-            raise ExportError(f"table « {source.layer_name} » : champ(s) absent(s) : {', '.join(missing)}")
+            raise ExportError(tr("table « {0} » : champ(s) absent(s) : {1}").format(
+                                  source.layer_name,
+                                  ', '.join(missing)))
         count = len(next(iter(columns.values()))) if columns else 0
         out[source.id] = {"count": count,
                           "columns": {n: [_json_value(v) for v in columns[n]] for n in wanted}}

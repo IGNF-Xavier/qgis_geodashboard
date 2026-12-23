@@ -1,6 +1,6 @@
 # Compatibilité
 
-> **État au 22 décembre 2026 (version 1.0.6)** : la suite complète (699 tests) passe sur QGIS 3.44.16 et 4.4.0
+> **État au 23 décembre 2026 (version 1.0.7)** : la suite complète (704 tests) passe sur QGIS 3.44.16 et 4.4.0
 > sous Windows. Linux n'a pas été essayé ; aucune intégration continue ne lance QGIS.
 
 ## Versions

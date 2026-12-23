@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
+from .i18n import tr
 from .model import Dashboard, Frame, Page
 
 COLUMNS = 12
@@ -31,9 +32,9 @@ MIN_SIZE = {"map": (3, 4), "indicator": (1, 2), "chart": (2, 4), "table": (2, 3)
 
 def frame_problem(frame: Frame) -> str:
     if not 0 <= frame.x < COLUMNS or not 1 <= frame.w <= COLUMNS - frame.x:
-        return f"colonnes hors de la grille ({COLUMNS} colonnes)"
+        return tr("colonnes hors de la grille ({0} colonnes)").format(COLUMNS)
     if not 0 <= frame.y <= MAX_ROWS or not 1 <= frame.h <= MAX_HEIGHT:
-        return f"lignes hors limites (hauteur de 1 à {MAX_HEIGHT})"
+        return tr("lignes hors limites (hauteur de 1 à {0})").format(MAX_HEIGHT)
     return ""
 
 
@@ -121,9 +122,9 @@ def page_rows(frames: Mapping[str, Frame]) -> int:
     return max((f.y + f.h for f in frames.values()), default=0)
 
 
-ALIGNMENTS = {"left": "À gauche", "right": "À droite", "top": "En haut", "bottom": "En bas",
-              "width": "Même largeur", "height": "Même hauteur",
-              "spread_x": "Répartir horizontalement", "spread_y": "Répartir verticalement"}
+ALIGNMENTS = {"left": tr("À gauche"), "right": tr("À droite"), "top": tr("En haut"), "bottom": tr("En bas"),
+              "width": tr("Même largeur"), "height": tr("Même hauteur"),
+              "spread_x": tr("Répartir horizontalement"), "spread_y": tr("Répartir verticalement")}
 
 
 def align(frames: Mapping[str, Frame], how: str, anchor: str | None = None,

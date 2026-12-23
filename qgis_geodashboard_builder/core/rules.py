@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from .i18n import tr
 from .model import RECOMMENDED_TEMPLATES, Geometry, Role
 from .profiler import ColumnProfile
 
@@ -66,7 +67,8 @@ def _few_entities(rec: Recommendation, count: int) -> Recommendation:
     """Avec 1 ou 2 entités, aucune carte ne compare quoi que ce soit : déconseillée, jamais interdite."""
     if rec.verdict == IMPOSSIBLE:
         return rec
-    note = f"{count} entité(s) seulement : une carte n'a rien à comparer, un tableau suffit"
+    note = tr("{0} entité(s) seulement : une carte n'a rien à comparer, un tableau suffit").format(
+               count)
     return replace(rec, verdict=DISCOURAGED, why=f"{note}. {rec.why}")
 
 
@@ -86,21 +88,25 @@ class _Context:
     def _blocked(self, template: str) -> Recommendation | None:
         """Raisons qui rendent une carte impossible quel que soit le rôle."""
         if self.geometry is Geometry.LINE:
-            return self._no(template, "les couches de lignes sont hors du périmètre du MVP")
+            return self._no(template, tr("les couches de lignes sont hors du périmètre du MVP"))
         if self.p.non_null == 0:
-            return self._no(template, "aucune valeur renseignée")
+            return self._no(template, tr("aucune valeur renseignée"))
         return None
 
     def _data_limits(self) -> list[str]:
         limits = []
         if self.p.null_share > self.config.null_warning_share:
-            limits.append(f"{self.p.null_share:.0%} de valeurs manquantes, affichées « sans donnée »")
+            limits.append(tr("{0:.0%} de valeurs manquantes, affichées « sans donnée »").format(
+                              self.p.null_share))
         elif self.p.nulls:
-            limits.append(f"{self.p.nulls} valeur(s) manquante(s), affichées « sans donnée »")
+            limits.append(tr("{0} valeur(s) manquante(s), affichées « sans donnée »").format(
+                              self.p.nulls))
         if self.p.non_null and self.p.outliers / self.p.non_null > self.config.outlier_warning_share:
-            limits.append("valeurs extrêmes : préférer quantiles ou seuils saisis aux intervalles égaux")
+            limits.append(tr("valeurs extrêmes : préférer quantiles ou seuils saisis aux intervalles "
+                             "égaux"))
         if 1 < self.p.distinct < self.config.few_distinct_values:
-            limits.append(f"seulement {self.p.distinct} valeurs distinctes : des classes resteront vides")
+            limits.append(tr("seulement {0} valeurs distinctes : des classes resteront vides").format(
+                              self.p.distinct))
         return limits
 
     def _numeric_palette(self) -> str:
@@ -118,34 +124,37 @@ class _Context:
         if blocked := self._blocked(template):
             return blocked
         if self.role in (Role.NOMINAL,):
-            return self._no(template, "variable nominale : une palette continue suggérerait un ordre",
+            return self._no(template, tr("variable nominale : une palette continue suggérerait un ordre"),
                             "categorical")
         if self.role not in (Role.COUNT, Role.RATE, Role.MEASURE):
             return self._no(template, self._not_statistical(), "")
         if self.geometry is not Geometry.POLYGON:
-            return self._no(template, "une carte choroplèthe colore des surfaces",
+            return self._no(template, tr("une carte choroplèthe colore des surfaces"),
                             "proportional_symbols")
         if self._constant():
-            return self._no(template, "valeur constante : toutes les surfaces auraient la même couleur")
+            return self._no(template, tr("valeur constante : toutes les surfaces auraient la même "
+                                         "couleur"))
         limits = self._data_limits()
         if self.role is Role.COUNT:
             return Recommendation(
                 template, DISCOURAGED,
-                "un effectif brut dépend de la taille des unités : les grandes surfaces dominent",
+                tr("un effectif brut dépend de la taille des unités : les grandes surfaces dominent"),
                 self.variables, tuple(limits), ("proportional_symbols",),
-                ("diviser par la superficie ou par la population", "classer sur le taux obtenu"),
+                (tr("diviser par la superficie ou par la population"), tr("classer sur le taux obtenu")),
                 self._numeric_palette())
         if self.role is Role.RATE:
             if self.denominator is None:
-                limits.append("dénominateur non renseigné : un taux sur de petits effectifs est instable")
+                limits.append(tr("dénominateur non renseigné : un taux sur de petits effectifs est "
+                                 "instable"))
             return Recommendation(
                 template, RECOMMENDED,
-                "un taux est comparable d'une unité à l'autre, la couleur est adaptée",
+                tr("un taux est comparable d'une unité à l'autre, la couleur est adaptée"),
                 self.variables + ((self.denominator,) if self.denominator else ()),
                 tuple(limits), ("proportional_symbols",), (), self._numeric_palette())
-        limits.append("si ce champ est un total et non une moyenne, préférer les symboles proportionnels")
+        limits.append(tr("si ce champ est un total et non une moyenne, préférer les symboles "
+                         "proportionnels"))
         return Recommendation(
-            template, RECOMMENDED, "mesure continue rapportée à chaque unité",
+            template, RECOMMENDED, tr("mesure continue rapportée à chaque unité"),
             self.variables, tuple(limits), ("proportional_symbols",), (), self._numeric_palette())
 
     def _proportional_symbols(self) -> Recommendation:
@@ -153,31 +162,32 @@ class _Context:
         if blocked := self._blocked(template):
             return blocked
         if self.role not in (Role.COUNT, Role.RATE, Role.MEASURE):
-            reason = ("variable nominale : une taille n'a pas de sens" if self.role is Role.NOMINAL
+            reason = (tr("variable nominale : une taille n'a pas de sens") if self.role is Role.NOMINAL
                       else self._not_statistical())
             return self._no(template, reason, "categorical" if self.role is Role.NOMINAL else "")
         if self.p.minimum is not None and self.p.minimum < 0:
-            return self._no(template, "une taille proportionnelle exige des valeurs positives ou nulles",
+            return self._no(template, tr("une taille proportionnelle exige des valeurs positives ou "
+                                         "nulles"),
                             "choropleth")
         if self._constant():
-            return self._no(template, "valeur constante : tous les symboles auraient la même taille")
+            return self._no(template, tr("valeur constante : tous les symboles auraient la même taille"))
         limits = self._data_limits()
         if self.geometry is Geometry.POLYGON:
-            limits.append("les symboles sont placés au centre de chaque surface")
+            limits.append(tr("les symboles sont placés au centre de chaque surface"))
         if self.role is Role.COUNT:
             return Recommendation(
                 template, RECOMMENDED,
-                "un effectif s'additionne : la taille du symbole en rend bien le volume",
-                self.variables, tuple(limits), ("choropleth",), ("diviser par la superficie "
-                                                                  "pour obtenir une densité",))
+                tr("un effectif s'additionne : la taille du symbole en rend bien le volume"),
+                self.variables, tuple(limits), ("choropleth",), (tr("diviser par la superficie pour "
+                                                                    "obtenir une densité"),))
         if self.role is Role.RATE and self.geometry is Geometry.POLYGON:
             return Recommendation(
                 template, DISCOURAGED,
-                "un taux ne s'additionne pas : la taille suggérerait un volume",
+                tr("un taux ne s'additionne pas : la taille suggérerait un volume"),
                 self.variables, tuple(limits), ("choropleth",))
         verdict = RECOMMENDED if self.geometry is Geometry.POINT else POSSIBLE
         return Recommendation(
-            template, verdict, "la taille du symbole représente la valeur",
+            template, verdict, tr("la taille du symbole représente la valeur"),
             self.variables, tuple(limits), ("choropleth",))
 
     def _categorical(self) -> Recommendation:
@@ -185,31 +195,33 @@ class _Context:
         if blocked := self._blocked(template):
             return blocked
         if self.role in (Role.COUNT, Role.RATE, Role.MEASURE):
-            return self._no(template, "variable numérique : une carte par catégories la découperait "
-                            "arbitrairement", "choropleth")
+            return self._no(template, tr("variable numérique : une carte par catégories la découperait "
+                                         "arbitrairement"), "choropleth")
         if self.role is Role.CODE and self.p.distinct <= self.config.max_categories:
-            return Recommendation(template, POSSIBLE, "code à peu de modalités, à confirmer",
+            return Recommendation(template, POSSIBLE, tr("code à peu de modalités, à confirmer"),
                                   self.variables, tuple(self._data_limits()), (), (), QUALITATIVE)
         if self.role is not Role.NOMINAL:
             return self._no(template, self._not_statistical() if self.role is not Role.CODE
-                            else "code à trop de modalités pour des couleurs distinctes")
+                            else tr("code à trop de modalités pour des couleurs distinctes"))
         limits = self._data_limits()
         if self.p.distinct <= self.config.max_categories:
             return Recommendation(
-                template, RECOMMENDED, f"{self.p.distinct} modalités distinguables par la couleur",
+                template, RECOMMENDED, tr("{0} modalités distinguables par la couleur").format(
+                                           self.p.distinct),
                 self.variables, tuple(limits), (), (), QUALITATIVE)
-        limits.append(f"{self.p.distinct} modalités : au-delà de {self.config.max_categories}, "
-                      "les couleurs deviennent indiscernables")
+        limits.append(tr("{0} modalités : au-delà de {1}, les couleurs deviennent indiscernables").format(
+                          self.p.distinct,
+                          self.config.max_categories))
         return Recommendation(
-            template, POSSIBLE, "variable nominale à nombreuses modalités", self.variables,
-            tuple(limits), (), ("regrouper les modalités rares dans « autres »",), QUALITATIVE)
+            template, POSSIBLE, tr("variable nominale à nombreuses modalités"), self.variables,
+            tuple(limits), (), (tr("regrouper les modalités rares dans « autres »"),), QUALITATIVE)
 
     def _not_statistical(self) -> str:
         reasons = {
-            Role.IDENTIFIER: "un identifiant n'est pas une variable statistique",
-            Role.CODE: "un code n'est pas une mesure",
-            Role.NAME: "un libellé n'est pas une variable statistique",
-            Role.TEMPORAL: "les cartes temporelles ne font pas partie du MVP",
-            Role.UNKNOWN: "rôle du champ à confirmer avant toute carte",
+            Role.IDENTIFIER: tr("un identifiant n'est pas une variable statistique"),
+            Role.CODE: tr("un code n'est pas une mesure"),
+            Role.NAME: tr("un libellé n'est pas une variable statistique"),
+            Role.TEMPORAL: tr("les cartes temporelles ne font pas partie du MVP"),
+            Role.UNKNOWN: tr("rôle du champ à confirmer avant toute carte"),
         }
-        return reasons.get(self.role, "rôle non pris en charge")
+        return reasons.get(self.role, tr("rôle non pris en charge"))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .cleaning import Cleaning
+from .i18n import language, tr
 from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Overlay, Role, Source
 from .profiler import TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
@@ -39,7 +40,7 @@ class MapChoice:
     flannery: bool = False
 
 
-ABOUT_TITLE = "Accueil"
+ABOUT_TITLE = tr("Accueil")
 
 
 @dataclass
@@ -82,18 +83,20 @@ class Saved:
         return self.filter_fields[0] if self.filter_fields else None
 
 
-CARD_CALCS = {"count": "Nombre d'entités", "sum": "Somme", "mean": "Moyenne", "median": "Médiane",
-              "min": "Minimum", "max": "Maximum", "ratio": "Rapport somme / somme"}
+CARD_CALCS = {"count": tr("Nombre d'entités"), "sum": tr("Somme"), "mean": tr("Moyenne"), "median": tr(
+                                        "Médiane"),
+              "min": tr("Minimum"), "max": tr("Maximum"), "ratio": tr("Rapport somme / somme")}
 
 
 def default_cards(table: TableProfile, roles: dict[str, Role], variable: str | None = None,
                   denominator: str | None = None, labels: dict[str, str] | None = None) -> list[Indicator]:
     """Cartes proposées au départ : nombre d'entités, totaux des effectifs/mesures, rapport de la carte."""
     labels = labels or {}
-    cards = [Indicator("n", "Entités", "count")]
+    cards = [Indicator("n", tr("Entités"), "count")]
     names = [c.name for c in table.columns if roles.get(c.name) in (Role.COUNT, Role.MEASURE)]
     for name in names[:MAX_CARD_FIELDS]:
-        cards.append(Indicator(f"sum-{name}", f"{labels.get(name, name)} (total)", "sum", field=name))
+        cards.append(Indicator(f"sum-{name}", tr("{0} (total)").format(labels.get(name, name)), "sum",
+                               field=name))
     if variable and denominator:
         label = f"{labels.get(variable, variable)} / {labels.get(denominator, denominator)}"
         cards.append(Indicator("ratio", label, "ratio", numerator=variable, denominator=denominator))
@@ -103,19 +106,19 @@ def default_cards(table: TableProfile, roles: dict[str, Role], variable: str | N
 def card_problem(card: Indicator, table: TableProfile, roles: dict[str, Role]) -> str:
     """Pourquoi une carte est inutilisable (texte vide si elle l'est)."""
     if not card.label.strip():
-        return "titre manquant"
+        return tr("titre manquant")
     if card.type not in CARD_CALCS:
-        return f"calcul « {card.type} » inconnu"
+        return tr("calcul « {0} » inconnu").format(card.type)
     numeric = {c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES}
     if card.type == "count":
         return ""
     if card.type == "ratio":
-        for what, name in (("numérateur", card.numerator), ("dénominateur", card.denominator)):
+        for what, name in ((tr("numérateur"), card.numerator), (tr("dénominateur"), card.denominator)):
             if not name or name not in numeric:
-                return f"{what} « {name or '?'} » absent ou non numérique"
+                return tr("{0} « {1} » absent ou non numérique").format(what, name or '?')
         return ""
     if not card.field or card.field not in numeric:
-        return f"champ « {card.field or '?'} » absent ou non numérique"
+        return tr("champ « {0} » absent ou non numérique").format(card.field or '?')
     return ""
 
 
@@ -340,7 +343,7 @@ def build_dashboard(title: str, layer_name: str, table: TableProfile, roles: dic
     if chart_category and not chart_pool or any(
             c.get("kind", "bar") == "bar" and c.get("indicator") == "n" for c in charts or ()):
         if not any(i.id == "n" for i in indicators):
-            indicators.append(Indicator("n", "Entités", "count"))
+            indicators.append(Indicator("n", tr("Entités"), "count"))
     chart_indicator = chart_pool[0].id if chart_pool else "n"
     dashboard = territorial_dashboard(
         title, Source("s1", layer_name), spec, indicators, filter_field=filter_field,
@@ -368,25 +371,26 @@ def parse_thresholds(text: str) -> tuple[list[float] | None, str]:
     grand, et le minimum et le maximum des données ferment la première et la dernière classe."""
     parts = [p for p in text.replace(";", " ").split() if p]
     if not parts:
-        return None, "Saisissez au moins un seuil (par exemple « 10 ; 20 ; 30 »)."
+        return None, tr("Saisissez au moins un seuil (par exemple « 10 ; 20 ; 30 »).")
     values = []
     for part in parts:
         try:
             value = float(part.replace(",", "."))
         except ValueError:
-            return None, f"Seuil illisible : « {part} »."
+            return None, tr("Seuil illisible : « {0} ».").format(part)
         if value != value or value in (float("inf"), float("-inf")):
-            return None, f"Seuil illisible : « {part} »."
+            return None, tr("Seuil illisible : « {0} ».").format(part)
         values.append(value)
     if values != sorted(set(values)):
-        return None, "Les seuils doivent être strictement croissants."
+        return None, tr("Les seuils doivent être strictement croissants.")
     if len(values) > 8:
-        return None, "Huit seuils au plus (neuf classes)."
+        return None, tr("Huit seuils au plus (neuf classes).")
     return values, ""
 
 
 def format_thresholds(values: list[float] | None) -> str:
-    return " ; ".join(f"{v:g}".replace(".", ",") for v in values or [])
+    decimal = "," if language() == "fr" else "."
+    return " ; ".join(f"{v:g}".replace(".", decimal) for v in values or [])
 
 
 ABOUT_PAGE, ABOUT_TEXT, ABOUT_FACTS = "about", "about-text", "about-facts"

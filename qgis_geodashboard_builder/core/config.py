@@ -13,6 +13,7 @@ from .charts import check_options as check_chart
 from .decor import IMAGE_KEYS, TEXT_KEYS, check_image, check_text
 from .header import check_header
 from .hierarchy import check as check_hierarchy
+from .i18n import tr
 from .issues import ERROR, WARNING, Issue, errors
 from .layout import PLACEABLE, frame_problem
 from .maps import MAIN_MAP, MAP_OPTION_KEYS, check_map_options, check_thematic
@@ -73,7 +74,7 @@ class _Check:
     def mapping(self, value: object, where: str) -> dict | None:
         if isinstance(value, dict):
             return value
-        self.error("bad_type", where, "objet JSON attendu")
+        self.error("bad_type", where, tr("objet JSON attendu"))
         return None
 
     def sequence(self, value: object, where: str) -> list:
@@ -81,28 +82,30 @@ class _Check:
             return []
         if isinstance(value, list):
             return value
-        self.error("bad_type", where, "liste attendue")
+        self.error("bad_type", where, tr("liste attendue"))
         return []
 
     def text(self, obj: dict, key: str, where: str, *, required: bool = True) -> str | None:
         value = obj.get(key)
         if value is None:
             if required:
-                self.error("missing", f"{where}.{key}", "valeur obligatoire absente")
+                self.error("missing", f"{where}.{key}", tr("valeur obligatoire absente"))
             return None
         if not isinstance(value, str) or (required and not value.strip()):
-            self.error("bad_type", f"{where}.{key}", "texte non vide attendu")
+            self.error("bad_type", f"{where}.{key}", tr("texte non vide attendu"))
             return None
         return value
 
     def known_keys(self, obj: dict, allowed: set[str], where: str) -> None:
         for key in obj:
             if key not in allowed:
-                self.warn("unknown_key", f"{where}.{key}", "clé inconnue, ignorée")
+                self.warn("unknown_key", f"{where}.{key}", tr("clé inconnue, ignorée"))
 
     def choice(self, value: str | None, allowed: tuple[str, ...], where: str) -> None:
         if value is not None and value not in allowed:
-            self.error("bad_value", where, f"« {value} » invalide ; attendu : {', '.join(allowed)}")
+            self.error("bad_value", where, tr("« {0} » invalide ; attendu : {1}").format(
+                                               value,
+                                               ', '.join(allowed)))
 
 
 def _unique(check: _Check, ids: list[str | None], where: str) -> set[str]:
@@ -111,7 +114,8 @@ def _unique(check: _Check, ids: list[str | None], where: str) -> set[str]:
         if identifier is None:
             continue
         if identifier in seen:
-            check.error("duplicate_id", f"{where}[{index}].id", f"identifiant « {identifier} » en double")
+            check.error("duplicate_id", f"{where}[{index}].id", tr("identifiant « {0} » en double").format(
+                                                                    identifier))
         seen.add(identifier)
     return seen
 
@@ -134,16 +138,17 @@ def _check_overlays(check: _Check, raw: object) -> None:
         check.known_keys(obj, {"id", "layerName", "color", "label", "nameField", "fields"}, where)
         identifier = check.text(obj, "id", where)
         if identifier in seen:
-            check.error("bad_value", f"{where}.id", "identifiant déjà utilisé")
+            check.error("bad_value", f"{where}.id", tr("identifiant déjà utilisé"))
         seen.add(identifier)
         check.text(obj, "layerName", where)
         if not re.fullmatch("#[0-9A-Fa-f]{6}", str(obj.get("color", "#000000"))):
-            check.error("bad_value", f"{where}.color", "couleur #RRGGBB attendue")
+            check.error("bad_value", f"{where}.color", tr("couleur #RRGGBB attendue"))
         fields = obj.get("fields", [])
         if not isinstance(fields, list) or not all(isinstance(f, str) for f in fields):
-            check.error("bad_type", f"{where}.fields", "liste de noms de champs attendue")
+            check.error("bad_type", f"{where}.fields", tr("liste de noms de champs attendue"))
     if len(seen) > MAX_OVERLAYS:
-        check.error("bad_value", "$.overlays", f"au plus {MAX_OVERLAYS} couches superposées")
+        check.error("bad_value", "$.overlays", tr("au plus {0} couches superposées").format(
+                                                   MAX_OVERLAYS))
 
 
 def _check_pages(check: _Check, raw: object, known: set[str], types: dict[str | None, str | None]) -> None:
@@ -151,9 +156,9 @@ def _check_pages(check: _Check, raw: object, known: set[str], types: dict[str | 
         return
     pages = check.sequence(raw, "$.pages")
     if not pages:
-        check.error("bad_value", "$.pages", "au moins une page attendue")
+        check.error("bad_value", "$.pages", tr("au moins une page attendue"))
     if len(pages) > MAX_PAGES:
-        check.error("bad_value", "$.pages", f"{MAX_PAGES} pages au plus")
+        check.error("bad_value", "$.pages", tr("{0} pages au plus").format(MAX_PAGES))
     ids: list[str | None] = []
     placed: dict[str, int] = {}
     for i, item in enumerate(pages):
@@ -166,46 +171,53 @@ def _check_pages(check: _Check, raw: object, known: set[str], types: dict[str | 
         ids.append(check.text(obj, "id", where))
         title = check.text(obj, "title", where)
         if title is not None and len(title) > 60:
-            check.error("bad_value", f"{where}.title", "60 caractères au plus")
+            check.error("bad_value", f"{where}.title", tr("60 caractères au plus"))
         for j, ref in enumerate(check.sequence(obj.get("components"), f"{where}.components")):
             if not isinstance(ref, str) or ref not in known:
-                check.error("unknown_ref", f"{where}.components[{j}]", f"composant « {ref} » inconnu")
+                check.error("unknown_ref", f"{where}.components[{j}]", tr("composant « {0} » inconnu").format(
+                                                                           ref))
             elif ref in GLOBAL_COMPONENTS:
                 check.error("bad_value", f"{where}.components[{j}]",
-                            f"« {ref} » est commun à toutes les pages et ne se place pas")
+                            tr("« {0} » est commun à toutes les pages et ne se place pas").format(
+                                ref))
             elif ref in placed:
                 check.error("duplicate", f"{where}.components[{j}]",
-                            f"« {ref} » déjà placé sur la page {placed[ref]}")
+                            tr("« {0} » déjà placé sur la page {1}").format(ref, placed[ref]))
             else:
                 placed[ref] = i
         frames = obj.get("frames")
         if frames is not None:
             if not isinstance(frames, dict):
-                check.error("bad_type", f"{where}.frames", "objet attendu")
+                check.error("bad_type", f"{where}.frames", tr("objet attendu"))
                 continue
             listed = obj.get("components") if isinstance(obj.get("components"), list) else []
             for ref, frame in frames.items():
                 at = f"{where}.frames.{ref}"
                 if ref not in listed:
-                    check.error("unknown_ref", at, f"« {ref} » n'est pas sur cette page")
+                    check.error("unknown_ref", at, tr("« {0} » n'est pas sur cette page").format(
+                                                       ref))
                 elif types.get(ref) not in PLACEABLE:
-                    check.error("bad_value", at, f"« {ref} » ne se place pas sur la grille")
+                    check.error("bad_value", at, tr("« {0} » ne se place pas sur la grille").format(
+                                                     ref))
                 elif (not isinstance(frame, dict) or not {"x", "y", "w", "h"} <= set(frame)
                       or not set(frame) <= {"x", "y", "w", "h", "locked"}
                       or not all(isinstance(frame[k], int) and not isinstance(frame[k], bool) for k in "xywh")
                       or not isinstance(frame.get("locked", False), bool)):
-                    check.error("bad_value", at, "attendu : x, y, w, h entiers, locked booléen facultatif")
+                    check.error("bad_value", at, tr("attendu : x, y, w, h entiers, locked booléen "
+                                                    "facultatif"))
                 else:
                     problem = frame_problem(Frame(**frame))
                     if problem:
                         check.error("bad_value", at, problem)
     _unique(check, ids, "$.pages")
     for ref in sorted(k for k in known if k not in placed and k not in GLOBAL_COMPONENTS):
-        check.warn("unplaced_component", "$.pages", f"composant « {ref} » sur aucune page : non affiché")
+        check.warn("unplaced_component", "$.pages", tr(
+                                        "composant « {0} » sur aucune page : non affiché").format(
+                                                        ref))
 
 
-PRINT_SIZES = {"A4": "A4", "A3": "A3", "A5": "A5", "letter": "Lettre US"}
-PRINT_ORIENTATIONS = {"portrait": "Portrait", "landscape": "Paysage"}
+PRINT_SIZES = {"A4": "A4", "A3": "A3", "A5": "A5", "letter": tr("Lettre US")}
+PRINT_ORIENTATIONS = {"portrait": tr("Portrait"), "landscape": tr("Paysage")}
 
 
 def validate(raw: object) -> list[Issue]:
@@ -222,7 +234,7 @@ def validate(raw: object) -> list[Issue]:
         "$",
     )
     if root.get("format") != FORMAT_NAME:
-        check.error("bad_format", "$.format", f"« {FORMAT_NAME} » attendu")
+        check.error("bad_format", "$.format", tr("« {0} » attendu").format(FORMAT_NAME))
     check.text(root, "title", "$")
 
     sources = check.sequence(root.get("sources"), "$.sources")
@@ -237,23 +249,24 @@ def validate(raw: object) -> list[Issue]:
                                "joinField", "joinTo"}, where)
         join = (obj.get("joinField"), obj.get("joinTo"))
         if any(v is not None for v in join) and not all(isinstance(v, str) and v for v in join):
-            check.error("bad_value", f"{where}.joinField", "jointure : joinField et joinTo attendus ensemble")
+            check.error("bad_value", f"{where}.joinField", tr("jointure : joinField et joinTo attendus "
+                                                              "ensemble"))
         if i == 0 and any(v is not None for v in join):
-            check.error("bad_value", f"{where}.joinField", "la couche principale n'a pas de jointure")
+            check.error("bad_value", f"{where}.joinField", tr("la couche principale n'a pas de jointure"))
         notes = obj.get("notes")
         if notes is not None and not (isinstance(notes, list) and len(notes) <= MAX_NOTES
                                       and all(isinstance(n, str) and n.strip() for n in notes)):
             check.error("bad_value", f"{where}.notes",
-                        f"liste de textes non vides attendue ({MAX_NOTES} au plus)")
+                        tr("liste de textes non vides attendue ({0} au plus)").format(MAX_NOTES))
         citation = obj.get("citationField")
         if citation is not None and not (isinstance(citation, str) and citation):
-            check.error("bad_value", f"{where}.citationField", "nom de champ attendu")
+            check.error("bad_value", f"{where}.citationField", tr("nom de champ attendu"))
         source_ids.append(check.text(obj, "id", where))
         check.text(obj, "layerName", where)
         path = obj.get("path")
         if isinstance(path, str) and _CREDENTIALS.search(path):
             check.error("credentials_in_path", f"{where}.path",
-                        "identifiants de connexion interdits dans la configuration")
+                        tr("identifiants de connexion interdits dans la configuration"))
     known_sources = _unique(check, source_ids, "$.sources")
 
     for i, item in enumerate(check.sequence(root.get("fields"), "$.fields")):
@@ -264,16 +277,19 @@ def validate(raw: object) -> list[Issue]:
         check.known_keys(obj, {"source", "name", "role", "unit", "confirmedByUser", "label", "year"}, where)
         source = check.text(obj, "source", where)
         if source is not None and source not in known_sources:
-            check.error("unknown_ref", f"{where}.source", f"source « {source} » inconnue")
+            check.error("unknown_ref", f"{where}.source", tr("source « {0} » inconnue").format(
+                                                              source))
         check.text(obj, "name", where)
         check.choice(obj.get("role"), tuple(r.value for r in Role), f"{where}.role")
         if "confirmedByUser" in obj and not isinstance(obj["confirmedByUser"], bool):
-            check.error("bad_type", f"{where}.confirmedByUser", "booléen attendu")
+            check.error("bad_type", f"{where}.confirmedByUser", tr("booléen attendu"))
         if "label" in obj and (not isinstance(obj["label"], str) or len(obj["label"]) > 1000):
-            check.error("bad_type", f"{where}.label", "texte de 1000 caractères au plus attendu")
+            check.error("bad_type", f"{where}.label", tr("texte de 1000 caractères au plus attendu"))
         for key, limit in (("unit", MAX_UNIT), ("year", MAX_YEAR)):
             if key in obj and (not isinstance(obj[key], str) or len(obj[key]) > limit):
-                check.error("bad_type", f"{where}.{key}", f"texte de {limit} caractères au plus attendu")
+                check.error("bad_type", f"{where}.{key}", tr(
+                                        "texte de {0} caractères au plus attendu").format(
+                                                              limit))
 
     indicator_ids: list[str | None] = []
     for i, item in enumerate(check.sequence(root.get("indicators"), "$.indicators")):
@@ -287,14 +303,16 @@ def validate(raw: object) -> list[Issue]:
                   "decimals", "subtitle", "source", "dataset", "year"}, where)
         dataset = obj.get("dataset")
         if dataset is not None and dataset not in known_sources:
-            check.error("unknown_ref", f"{where}.dataset", f"source « {dataset} » inconnue")
+            check.error("unknown_ref", f"{where}.dataset", tr("source « {0} » inconnue").format(
+                                                               dataset))
         decimals = obj.get("decimals")
         if decimals is not None and (not isinstance(decimals, int) or isinstance(decimals, bool)
                                      or not 0 <= decimals <= MAX_DECIMALS):
-            check.error("bad_value", f"{where}.decimals", f"entier de 0 à {MAX_DECIMALS} attendu")
+            check.error("bad_value", f"{where}.decimals", tr("entier de 0 à {0} attendu").format(
+                                                              MAX_DECIMALS))
         for key in ("subtitle", "source", "year"):
             if key in obj and not isinstance(obj[key], str):
-                check.error("bad_type", f"{where}.{key}", "texte attendu")
+                check.error("bad_type", f"{where}.{key}", tr("texte attendu"))
         indicator_ids.append(check.text(obj, "id", where))
         check.text(obj, "label", where)
         kind = check.text(obj, "type", where)
@@ -321,25 +339,26 @@ def validate(raw: object) -> list[Issue]:
             check.choice(template, MAP_TEMPLATES, f"{where}.template")
             indicator = obj.get("indicator")
             if indicator is not None and indicator not in known_indicators:
-                check.error("unknown_ref", f"{where}.indicator", f"indicateur « {indicator} » inconnu")
+                check.error("unknown_ref", f"{where}.indicator", tr("indicateur « {0} » inconnu").format(
+                                                                     indicator))
             if template == "categorical" and not obj.get("field"):
-                check.error("missing", f"{where}.field", "une carte catégorielle exige un champ")
+                check.error("missing", f"{where}.field", tr("une carte catégorielle exige un champ"))
             if template in ("choropleth", "proportional_symbols") and not (
                     indicator or obj.get("field")):
-                check.error("missing", f"{where}.indicator", "indicateur ou champ obligatoire")
+                check.error("missing", f"{where}.indicator", tr("indicateur ou champ obligatoire"))
             check.choice(obj.get("classification"), CLASSIFICATIONS, f"{where}.classification")
             check.choice(obj.get("palette"), PALETTES, f"{where}.palette")
             thresholds = obj.get("thresholds")
             if thresholds is not None and not (
                     isinstance(thresholds, list) and thresholds and all(
                         isinstance(t, (int, float)) and not isinstance(t, bool) for t in thresholds)):
-                check.error("bad_value", f"{where}.thresholds", "liste de nombres attendue")
+                check.error("bad_value", f"{where}.thresholds", tr("liste de nombres attendue"))
             if obj.get("classification") == "manual" and not thresholds:
-                check.error("missing", f"{where}.thresholds", "seuils obligatoires en mode manuel")
+                check.error("missing", f"{where}.thresholds", tr("seuils obligatoires en mode manuel"))
             classes = obj.get("classes")
             if classes is not None and (
                     isinstance(classes, bool) or not isinstance(classes, int) or not 2 <= classes <= 9):
-                check.error("bad_value", f"{where}.classes", "entier entre 2 et 9 attendu")
+                check.error("bad_value", f"{where}.classes", tr("entier entre 2 et 9 attendu"))
 
     component_ids: list[str | None] = []
     component_types: list[str | None] = []
@@ -365,31 +384,35 @@ def validate(raw: object) -> list[Issue]:
             unknown = set(options) - keys
             if unknown:
                 names = ", ".join(sorted(unknown))
-                check.warn("unknown_key", f"{where}.options", f"clé(s) inconnue(s) : {names}")
+                check.warn("unknown_key", f"{where}.options", tr("clé(s) inconnue(s) : {0}").format(
+                                                                  names))
         if component_type == "map" and options and obj.get("id") != MAIN_MAP:
             for key, message in check_map_options(options):
                 check.error("bad_value", f"{where}.options.{key}", message)
             unknown = set(options) - MAP_OPTION_KEYS
             if unknown:
                 names = ", ".join(sorted(unknown))
-                check.warn("unknown_key", f"{where}.options", f"clé(s) inconnue(s) : {names}")
+                check.warn("unknown_key", f"{where}.options", tr("clé(s) inconnue(s) : {0}").format(
+                                                                  names))
         if component_type == "group" and options is not None:
             title = options.get("title", "")
             if not isinstance(title, str) or len(title) > 120:
-                check.error("bad_value", f"{where}.options.title", "texte de 120 caractères au plus attendu")
+                check.error("bad_value", f"{where}.options.title", tr("texte de 120 caractères au plus "
+                                                                      "attendu"))
             if set(options) - {"title"}:
                 check.warn("unknown_key", f"{where}.options",
-                           f"clé(s) inconnue(s) : {', '.join(sorted(set(options) - {'title'}))}")
+                           tr("clé(s) inconnue(s) : {0}").format(
+                               ', '.join(sorted(set(options) - {'title'}))))
         if component_type in ("filter", "table") and options is not None and \
                 options.get("dataset") is not None and options["dataset"] not in known_sources:
             check.error("unknown_ref", f"{where}.options.dataset",
-                        f"source « {options['dataset']} » inconnue")
+                        tr("source « {0} » inconnue").format(options['dataset']))
         if component_type == "filter" and options is not None:
             fields = options.get("fields", [options.get("field")] if options.get("field") else None)
             if (not isinstance(fields, list) or not 1 <= len(fields) <= MAX_FILTERS
                     or not all(isinstance(f, str) and f for f in fields)):
                 check.error("bad_value", f"{where}.options.fields",
-                            f"de 1 à {MAX_FILTERS} noms de champs attendus")
+                            tr("de 1 à {0} noms de champs attendus").format(MAX_FILTERS))
             if "targets" in options:
                 filter_targets.append((f"{where}.options.targets", options["targets"]))
         if component_type == "chart" and options is not None:
@@ -397,19 +420,20 @@ def validate(raw: object) -> list[Issue]:
                 check.error("bad_value", f"{where}.options.{key}", message)
             if options.get("dataset") is not None and options["dataset"] not in known_sources:
                 check.error("unknown_ref", f"{where}.options.dataset",
-                            f"source « {options['dataset']} » inconnue")
+                            tr("source « {0} » inconnue").format(options['dataset']))
             unknown = set(options) - OPTION_KEYS
             if unknown:
                 names = ", ".join(sorted(unknown))
-                check.warn("unknown_key", f"{where}.options", f"clé(s) inconnue(s) : {names}")
+                check.warn("unknown_key", f"{where}.options", tr("clé(s) inconnue(s) : {0}").format(
+                                                                  names))
     known_components = _unique(check, component_ids, "$.components")
     for where, targets in filter_targets:          # filtre d'onglet limité à des éléments choisis
         if not isinstance(targets, list) or not all(isinstance(x, str) for x in targets):
-            check.error("bad_value", where, "liste d'identifiants de composants attendue")
+            check.error("bad_value", where, tr("liste d'identifiants de composants attendue"))
             continue
         for target in targets:
             if target not in known_components:
-                check.error("unknown_ref", where, f"composant « {target} » inconnu")
+                check.error("unknown_ref", where, tr("composant « {0} » inconnu").format(target))
 
     for i, item in enumerate(check.sequence(root.get("interactions"), "$.interactions")):
         where = f"$.interactions[{i}]"
@@ -419,11 +443,13 @@ def validate(raw: object) -> list[Issue]:
         check.known_keys(obj, {"from", "event", "to"}, where)
         origin = check.text(obj, "from", where)
         if origin is not None and origin not in known_components:
-            check.error("unknown_ref", f"{where}.from", f"composant « {origin} » inconnu")
+            check.error("unknown_ref", f"{where}.from", tr("composant « {0} » inconnu").format(
+                                                            origin))
         check.choice(check.text(obj, "event", where), INTERACTION_EVENTS, f"{where}.event")
         for j, target in enumerate(check.sequence(obj.get("to"), f"{where}.to")):
             if target not in known_components:
-                check.error("unknown_ref", f"{where}.to[{j}]", f"composant « {target} » inconnu")
+                check.error("unknown_ref", f"{where}.to[{j}]", tr("composant « {0} » inconnu").format(
+                                                                   target))
 
     _check_pages(check, root.get("pages"), known_components,
                  {cid: ctype for cid, ctype in zip_strict(component_ids, component_types)})
@@ -432,24 +458,24 @@ def validate(raw: object) -> list[Issue]:
     if missing is not None and not (isinstance(missing, list) and all(
             isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
             for v in missing)):
-        check.error("bad_value", "$.missingValues", "liste de nombres attendue")
+        check.error("bad_value", "$.missingValues", tr("liste de nombres attendue"))
     numeric_text = root.get("numericText")
     if numeric_text is not None and not (isinstance(numeric_text, list)
                                          and all(isinstance(v, str) and v for v in numeric_text)):
-        check.error("bad_value", "$.numericText", "liste de noms de champs attendue")
+        check.error("bad_value", "$.numericText", tr("liste de noms de champs attendue"))
     humanize = root.get("humanizeLabels")
     if humanize is not None and not (isinstance(humanize, list)
                                      and all(isinstance(v, str) and v for v in humanize)):
-        check.error("bad_value", "$.humanizeLabels", "liste de noms de champs attendue")
+        check.error("bad_value", "$.humanizeLabels", tr("liste de noms de champs attendue"))
     texts = root.get("missingTexts")
     if texts is not None and not (isinstance(texts, list)
                                   and all(isinstance(v, str) and v.strip() for v in texts)):
-        check.error("bad_value", "$.missingTexts", "liste de textes non vides attendue")
+        check.error("bad_value", "$.missingTexts", tr("liste de textes non vides attendue"))
     labels = root.get("valueLabels")
     if labels is not None and not (isinstance(labels, dict) and all(
             isinstance(pairs, dict) and all(isinstance(v, str) for v in pairs.values())
             for pairs in labels.values())):
-        check.error("bad_value", "$.valueLabels", "objet « champ : {code : libellé} » attendu")
+        check.error("bad_value", "$.valueLabels", tr("objet « champ : {code : libellé} » attendu"))
     _check_overlays(check, root.get("overlays"))
     if root.get("hierarchy") is not None:
         for where, message in check_hierarchy(root["hierarchy"]):
@@ -461,8 +487,9 @@ def validate(raw: object) -> list[Issue]:
             if not isinstance(printing, dict) or printing.get("size", "A4") not in PRINT_SIZES \
                     or printing.get("orientation", "portrait") not in PRINT_ORIENTATIONS:
                 check.error("bad_value", "$.metadata.print",
-                            f"format attendu : size parmi {', '.join(PRINT_SIZES)}, "
-                            f"orientation parmi {', '.join(PRINT_ORIENTATIONS)}")
+                            tr("format attendu : size parmi {0}, orientation parmi {1}").format(
+                                ', '.join(PRINT_SIZES),
+                                ', '.join(PRINT_ORIENTATIONS)))
         header = root["metadata"].get("header") if isinstance(root["metadata"], dict) else None
         if header is not None:
             for key, message in check_header(header):
@@ -478,11 +505,12 @@ def migrate(raw: dict, migrations: Mapping[int, Migration] | None = None,
     """Amène `raw` à la version `target`. Ne modifie pas l'objet reçu."""
     version = raw.get("formatVersion")
     if isinstance(version, bool) or not isinstance(version, int) or version < 0:
-        raise ConfigError([Issue("bad_version", ERROR, "formatVersion entier attendu", "$.formatVersion")])
+        raise ConfigError([Issue("bad_version", ERROR, tr("formatVersion entier attendu"),
+                                 "$.formatVersion")])
     if version > target:
         raise ConfigError([Issue(
             "future_version", ERROR,
-            f"version {version} plus récente que celle prise en charge ({target})",
+            tr("version {0} plus récente que celle prise en charge ({1})").format(version, target),
             "$.formatVersion")])
     steps = migrations or {}
     result = copy.deepcopy(raw)
@@ -490,7 +518,8 @@ def migrate(raw: dict, migrations: Mapping[int, Migration] | None = None,
         step = steps.get(version)
         if step is None:
             raise ConfigError([Issue(
-                "missing_migration", ERROR, f"aucune migration depuis la version {version}",
+                "missing_migration", ERROR, tr("aucune migration depuis la version {0}").format(
+                                                version),
                 "$.formatVersion")])
         result = step(result)
         version += 1
@@ -619,9 +648,9 @@ def loads(text: str, migrations: Mapping[int, Migration] | None = None) -> Dashb
     try:
         raw = json.loads(text)
     except json.JSONDecodeError as error:
-        raise ConfigError([Issue("bad_json", ERROR, f"JSON invalide : {error}", "$")]) from error
+        raise ConfigError([Issue("bad_json", ERROR, tr("JSON invalide : {0}").format(error), "$")]) from error
     if not isinstance(raw, dict):
-        raise ConfigError([Issue("bad_type", ERROR, "objet JSON attendu", "$")])
+        raise ConfigError([Issue("bad_type", ERROR, tr("objet JSON attendu"), "$")])
     raw = migrate(raw, migrations)
     issues = validate(raw)
     if errors(issues):

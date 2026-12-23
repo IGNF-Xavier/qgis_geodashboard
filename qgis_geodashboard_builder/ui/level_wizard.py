@@ -26,6 +26,7 @@ from qgis.PyQt.QtWidgets import (
 
 from ..core.hierarchy import FINEST as FROM_FINEST
 from ..core.hierarchy import GEOMETRY, MAX_LEVELS, check, finest_field
+from ..core.i18n import tr
 from ..core.level_guess import (
     guess_code,
     guess_finest_parent,
@@ -37,10 +38,10 @@ from ..core.level_guess import (
 from ..qgis_io.layer_reader import feature_source, read_features_from
 from ..qgis_io.spatial_parents import parent_codes
 
-GEOMETRY_TEXT = "(d'après la géométrie)"
-FINEST_TEXT = "{} (de la couche lue)"
+GEOMETRY_TEXT = tr("(d'après la géométrie)")
+FINEST_TEXT = tr("{} (de la couche lue)")
 FINEST = "finest"
-PATHS = ("Principal", "Second chemin")
+PATHS = (tr("Principal"), tr("Second chemin"))
 LAYERS, LINKS, VALUES, CHECK = range(4)
 
 
@@ -84,15 +85,15 @@ def _table(headers: tuple[str, ...]) -> QTableWidget:
 class LevelWizard(QWizard):
     def __init__(self, dialog) -> None:
         super().__init__(dialog)
-        self.setWindowTitle("Assistant des niveaux géographiques")
+        self.setWindowTitle(tr("Assistant des niveaux géographiques"))
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.resize(860, 520)
         self.dialog, self.project, self.main = dialog, dialog.project, dialog.layer
         self._data: dict[str, tuple[dict, list]] = {}       # couche -> (colonnes, contours)
         self._spatial: dict[tuple, int] = {}                # (enfant, parent, code) -> unités retrouvées
         self.links: dict = {}                               # couche, ou (FINEST, chemin) -> champs
-        for name, text in (("BackButton", "‹ Précédent"), ("NextButton", "Suivant ›"),
-                           ("FinishButton", "Appliquer"), ("CancelButton", "Annuler")):
+        for name, text in (("BackButton", tr("‹ Précédent")), ("NextButton", tr("Suivant ›")),
+                           ("FinishButton", tr("Appliquer")), ("CancelButton", tr("Annuler"))):
             self.setButtonText(getattr(QWizard.WizardButton, name), text)
         self._start_choices()
         self._build_pages()
@@ -142,23 +143,26 @@ class LevelWizard(QWizard):
                 self.links[(FINEST, k)] = {"parent": self.dialog.finest_parents[k].currentData()}
 
     def _build_pages(self) -> None:
-        page = _Page("1. Les couches", "Cochez une couche par niveau au-dessus de « "
-                     f"{self.main.name()} », puis rangez-les du plus grand au plus petit. Le « second "
-                     "chemin » sert à un autre découpage des mêmes unités (intercommunalités, par exemple).")
-        self.layer_table = _table(("Niveau", "Couche", "Entités", "Découpage", "Nom du niveau"))
+        page = _Page(tr("1. Les couches"), tr("Cochez une couche par niveau au-dessus de « {0} », puis "
+                                          "rangez-les du plus grand au plus petit. Le « second chemin » "
+                                          "sert à un autre découpage des mêmes unités "
+                                          "(intercommunalités, par exemple).").format(
+                                           self.main.name()))
+        self.layer_table = _table((tr("Niveau"), tr("Couche"), tr("Entités"), tr("Découpage"), tr(
+                                        "Nom du niveau")))
         page.layout_.addWidget(self.layer_table)
         row = QHBoxLayout()
-        self.up, self.down = QPushButton("Monter"), QPushButton("Descendre")
+        self.up, self.down = QPushButton(tr("Monter")), QPushButton(tr("Descendre"))
         row.addWidget(self.up)
         row.addWidget(self.down)
         row.addStretch(1)
         page.layout_.addLayout(row)
         self.root_edit = QLineEdit(self.dialog.root_label.text())
-        self.root_edit.setPlaceholderText("Nom du pays, de la région…")
+        self.root_edit.setPlaceholderText(tr("Nom du pays, de la région…"))
         self.finest_edit = QLineEdit(self.dialog.finest_label.text()
                                      or self.main.name()[:1].upper() + self.main.name()[1:])
-        for label, edit in (("Nom de l'ensemble", self.root_edit),
-                            (f"Nom du niveau de « {self.main.name()} »", self.finest_edit)):
+        for label, edit in ((tr("Nom de l'ensemble"), self.root_edit),
+                            (tr("Nom du niveau de « {0} »").format(self.main.name()), self.finest_edit)):
             line = QHBoxLayout()
             line.addWidget(QLabel(label))
             line.addWidget(edit, 1)
@@ -169,12 +173,15 @@ class LevelWizard(QWizard):
         self.setPage(LAYERS, page)
         self._fill_layers()
 
-        page = _Page("2. Les rattachements", "Pour chaque niveau : le champ qui l'identifie, celui qui le "
-                     "nomme, et le champ qui désigne le niveau au-dessus. Les champs sont proposés d'après "
-                     "leurs valeurs, dans la couche du niveau ou dans la couche lue ; "
-                     "à défaut, le rattachement se fait par la géométrie.")
-        self.link_table = _table(("Niveau", "Champ code", "Champ nom", "Rattaché à", "Par le champ",
-                                  "Retrouvées"))
+        page = _Page(tr("2. Les rattachements"), tr("Pour chaque niveau : le champ qui l'identifie, celui "
+                                                "qui le nomme, et le champ qui désigne le niveau "
+                                                "au-dessus. Les champs sont proposés d'après leurs "
+                                                "valeurs, dans la couche du niveau ou dans la couche "
+                                                "lue ; à défaut, le rattachement se fait par la "
+                                                "géométrie."))
+        self.link_table = _table((tr("Niveau"), tr("Champ code"), tr("Champ nom"), tr("Rattaché à"), tr(
+                                        "Par le champ"),
+                                  tr("Retrouvées")))
         page.layout_.addWidget(self.link_table)
         self.link_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         page.complete = lambda: all(self.links.get(c["id"], {}).get("code")
@@ -182,17 +189,20 @@ class LevelWizard(QWizard):
             self.links.get((FINEST, 0), {}).get("name"))
         self.setPage(LINKS, page)
 
-        page = _Page("3. Les valeurs à ne pas additionner", "Cochez les médianes, taux et indices : leur "
-                     "valeur à un niveau supérieur ne se calcule pas depuis les unités. Elle est lue dans la "
-                     "couche du niveau, sous le même nom de champ, sinon laissée vide. Les comptes "
-                     "(population, logements…) restent décochés.")
+        page = _Page(tr("3. Les valeurs à ne pas additionner"), tr("Cochez les médianes, taux et indices : "
+                                                               "leur valeur à un niveau supérieur ne se "
+                                                               "calcule pas depuis les unités. Elle est "
+                                                               "lue dans la couche du niveau, sous le "
+                                                               "même nom de champ, sinon laissée vide. "
+                                                               "Les comptes (population, logements…) "
+                                                               "restent décochés."))
         self.value_list = QListWidget()
         page.layout_.addWidget(self.value_list)
         self.setPage(VALUES, page)
         self._fill_values()
 
-        page = _Page("4. Vérification", "Les codes sont lus dans les couches. « Appliquer » remplit la "
-                     "déclaration ; rien n'est modifié dans vos couches.")
+        page = _Page(tr("4. Vérification"), tr("Les codes sont lus dans les couches. « Appliquer » remplit "
+                                           "la déclaration ; rien n'est modifié dans vos couches."))
         self.report = QLabel()
         self.report.setWordWrap(True)
         self.report.setTextFormat(Qt.TextFormat.RichText)
@@ -214,7 +224,7 @@ class LevelWizard(QWizard):
         table.setRowCount(len(self.choices))
         for row, choice in enumerate(self.choices):
             layer = self.layer(choice["id"])
-            use = QTableWidgetItem(f"Niveau {self._rank(choice)}" if choice["use"] else "non")
+            use = QTableWidgetItem(tr("Niveau {0}").format(self._rank(choice)) if choice["use"] else "non")
             use.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
                          | Qt.ItemFlag.ItemIsSelectable)
             use.setCheckState(Qt.CheckState.Checked if choice["use"] else Qt.CheckState.Unchecked)
@@ -320,7 +330,7 @@ class LevelWizard(QWizard):
         total = int(self.layer(child).featureCount())
         if finest_field(field):                             # compté sur les unités fines
             values = self.columns(self.main.id()).get(finest_field(field), [])
-            return f"{match(values, codes)} / {len(values)} « {self.finest_edit.text() or 'Unité'} »"
+            return f"{match(values, codes)} / {len(values)} « {self.finest_edit.text() or tr('Unité')} »"
         if field == GEOMETRY:
             key = (child, above, code)
             if key not in self._spatial:
@@ -332,7 +342,7 @@ class LevelWizard(QWizard):
 
     def _combo(self, fields: list[str], value: str, key, what: str, geometry: bool = False) -> QComboBox:
         box = QComboBox()
-        box.addItem("(aucun)", "")
+        box.addItem(tr("(aucun)"), "")
         if geometry:
             box.addItem(GEOMETRY_TEXT, GEOMETRY)
         for name in fields:
@@ -355,7 +365,8 @@ class LevelWizard(QWizard):
             for k, choice in enumerate(chain):
                 rows.append((choice["id"], choice["id"], choice["label"], chain[k - 1] if k else None, path))
             if chain:
-                rows.append(((FINEST, path), self.main.id(), self.finest_edit.text() or "Unité", chain[-1],
+                rows.append(((FINEST, path), self.main.id(), self.finest_edit.text() or tr("Unité"),
+                             chain[-1],
                              path))
         table = self.link_table
         table.setRowCount(0)
@@ -364,13 +375,13 @@ class LevelWizard(QWizard):
             fields = _field_names(self.layer(identifier))
             entry = self.links.get(key, {})
             finest = isinstance(key, tuple)
-            text = label if path == 0 else f"{label} (second chemin)"
+            text = label if path == 0 else tr("{0} (second chemin)").format(label)
             table.setItem(row, 0, QTableWidgetItem(text))
             if not finest:
                 table.setCellWidget(row, 1, self._combo(fields, entry.get("code", ""), key, "code"))
             if not finest or path == 0:
                 table.setCellWidget(row, 2, self._combo(fields, entry.get("name", ""), key, "name"))
-            table.setItem(row, 3, QTableWidgetItem(above["label"] if above else "(premier niveau)"))
+            table.setItem(row, 3, QTableWidgetItem(above["label"] if above else tr("(premier niveau)")))
             if above:
                 table.setCellWidget(row, 4, self._combo(fields, entry.get("parent", ""), key, "parent", True))
                 parent = entry.get("parent")
@@ -418,8 +429,8 @@ class LevelWizard(QWizard):
                 paths.append({"id": f"p{path + 1}", "label": " > ".join(labels[s["level"]] for s in steps),
                               "steps": steps,
                               "finestParent": self.links.get((FINEST, path), {}).get("parent")})
-        spec = {"rootLabel": self.root_edit.text().strip() or "Ensemble",
-                "finest": {"label": self.finest_edit.text().strip() or "Unité",
+        spec = {"rootLabel": self.root_edit.text().strip() or tr("Ensemble"),
+                "finest": {"label": self.finest_edit.text().strip() or tr("Unité"),
                            "name": self.links.get((FINEST, 0), {}).get("name")},
                 "levels": levels, "paths": paths}
         if self.not_aggregable():
@@ -429,17 +440,17 @@ class LevelWizard(QWizard):
     def verify(self) -> None:
         spec, layers = self.spec()
         if check(spec):
-            self.ok, text = False, ("<b>Déclaration incomplète.</b> Revenez à l'écran 2 : chaque niveau "
-                                    "demande un champ code, un champ nom et un rattachement.")
+            self.ok, text = False, (tr("<b>Déclaration incomplète.</b> Revenez à l'écran 2 : chaque "
+                                       "niveau demande un champ code, un champ nom et un rattachement."))
         else:
             tree = self.dialog.level_tree(spec, layers)
             self.ok = not tree.errors
             if tree.errors:
-                text = "<b>À corriger avant d'appliquer</b> :<br>" + "<br>".join(tree.errors)
+                text = tr("<b>À corriger avant d'appliquer</b> :<br>") + "<br>".join(tree.errors)
             else:
-                text = "<b>Les niveaux se lisent.</b><br>" + "<br>".join(self.example(spec, tree))
+                text = tr("<b>Les niveaux se lisent.</b><br>") + "<br>".join(self.example(spec, tree))
             if tree.warnings:
-                text += "<br><br><b>À savoir</b> :<br>" + "<br>".join(tree.warnings)
+                text += tr("<br><br><b>À savoir</b> :<br>") + "<br>".join(tree.warnings)
         self.report.setText(text)
         self.page(CHECK).completeChanged.emit()
 
@@ -462,7 +473,10 @@ class LevelWizard(QWizard):
                 unit = rows[k][chosen[0]]
                 names.append(tree.levels[level].names[unit])
                 chosen = [i for i in chosen if rows[k][i] == unit]
-            lines.append(f"<br>{counts}, {len(rows[0])} × {finest}.<br>Exemple : "
+            lines.append(tr("<br>{0}, {1} × {2}.<br>Exemple : ").format(
+                             counts,
+                             len(rows[0]),
+                             finest)
                          + " › ".join(names) + f" › {len(chosen)} × {finest}")
         return lines
 

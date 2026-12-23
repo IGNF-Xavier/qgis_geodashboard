@@ -94,13 +94,21 @@ La page exportée a été contrôlée sur les points mesurables du RGAA 4.1 : co
 et des graphiques, titre et en-têtes des tableaux, hiérarchie des titres, ordre de lecture identique à l'ordre à
 l'écran, focus visible, lien « Aller au contenu », affichage à 320 px de large et espacement du texte augmenté.
 
+Deux aides évitent de dépendre de la couleur ou de la souris :
+
+- le bouton **Motifs** de l'en-tête ajoute motifs et contours aux classes et aux séries, sur les cartes, les
+  légendes et les graphiques ; il est actif d'office quand le système demande plus de contraste ;
+- les listes **Lire l'infobulle** ouvrent sans survol l'infobulle d'une entité de couche superposée, ou d'une
+  unité d'un niveau géographique.
+
 Ce n'est **pas un audit de conformité** : aucun essai avec un lecteur d'écran n'a été fait, et il reste des
 manques connus :
 
-- les infobulles des couches superposées et des unités de niveau n'apparaissent qu'au survol de la souris ;
-- sur les cartes et certains graphiques, les classes et les séries ne se distinguent que par la couleur (les
-  valeurs sont lisibles dans les tableaux) ;
-- certaines couleurs claires des palettes ont un contraste inférieur à 3:1 sur fond blanc.
+- les groupes d'un nuage de points ne se distinguent encore que par la couleur (les valeurs sont lisibles dans
+  le tableau) ;
+- les images de carte exportées en SVG n'ont pas de motifs ;
+- certaines couleurs claires des palettes ont un contraste inférieur à 3:1 sur fond blanc ; le bouton
+  **Motifs** ajoute alors un contour sombre.
 
 ## Imprimer
 

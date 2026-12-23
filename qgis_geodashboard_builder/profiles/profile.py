@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from ..core.i18n import colon, tr
+
 PROFILES_DIR = Path(__file__).with_name("builtin")
 DEFAULT_PATH = PROFILES_DIR / "example-statistics.json"
 DEFAULT_ID = "example-statistics"
@@ -37,8 +39,8 @@ class Pair:
 
     left: str = r"^(male|men)\s+(.*)$"
     right: str = r"^(female|women)\s+(.*)$"
-    left_label: str = "Hommes"
-    right_label: str = "Femmes"
+    left_label: str = tr("Hommes")
+    right_label: str = tr("Femmes")
     strip: str = r"\s*years?\s*old\s*$"
 
 
@@ -89,8 +91,8 @@ class Registry:
 class Profile:
     id: str = DEFAULT_ID
     description: str = ""
-    source_name: str = "livraison de données"  # nom de la source principale (onglet Accueil)
-    delivery_note: str = "Diffusion non établie : ne pas publier."  # première note de l'onglet Sources
+    source_name: str = tr("livraison de données")  # nom de la source principale (onglet Accueil)
+    delivery_note: str = tr("Diffusion non établie : ne pas publier.")  # première note de l'onglet Sources
     layout: str = "slots"
     slot_prefix: str = "ITEM"
     suffixes: tuple[tuple[str, str], ...] = (
@@ -233,7 +235,7 @@ def _regexes(value: object) -> tuple[str, ...] | None:
 def _read(path: Path) -> dict:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        raise ValueError("objet JSON attendu")
+        raise ValueError(tr("objet JSON attendu"))
     return data
 
 
@@ -253,8 +255,8 @@ def _pairs(value: object) -> tuple[Pair, ...] | None:
             Pair(
                 item["left"],
                 item["right"],
-                str(item.get("leftLabel", "Hommes")),
-                str(item.get("rightLabel", "Femmes")),
+                str(item.get("leftLabel", tr("Hommes"))),
+                str(item.get("rightLabel", tr("Femmes"))),
                 strip,
             )
         )
@@ -272,12 +274,12 @@ def _section(value: object, name: str, base, spec: dict, problems: list[str]):
     values: dict = {}
     for key, item in value.items():
         if key not in spec:
-            problems.append(f"« {name}.{key} » inconnu, ignoré")
+            problems.append(tr("« {0}.{1} » inconnu, ignoré").format(name, key))
             continue
         target, convert = spec[key]
         converted = convert(item)
         if converted is None:
-            problems.append(f"« {name}.{key} » ignoré : valeur invalide")
+            problems.append(tr("« {0}.{1} » ignoré : valeur invalide").format(name, key))
         else:
             values[target] = converted
     return type(base)(**{**base.__dict__, **values})
@@ -322,7 +324,7 @@ def build(data: dict, base: Profile | None = None) -> tuple[Profile, list[str]]:
             return
         converted = convert(data[key])
         if converted is None:
-            problems.append(f"« {key} » ignoré : valeur invalide")
+            problems.append(tr("« {0} » ignoré : valeur invalide").format(key))
         else:
             values[name] = converted
 
@@ -381,7 +383,7 @@ def build(data: dict, base: Profile | None = None) -> tuple[Profile, list[str]]:
         if key in data:
             section = _section(data[key], name, current, spec, problems)
             if section is None:
-                problems.append(f"« {key} » ignoré : objet attendu")
+                problems.append(tr("« {0} » ignoré : objet attendu").format(key))
             else:
                 values["registry" if key == "sources" else key] = section
     known = {
@@ -409,7 +411,7 @@ def build(data: dict, base: Profile | None = None) -> tuple[Profile, list[str]]:
         "columns",
         "sources",
     }
-    problems += [f"« {k} » inconnu, ignoré" for k in sorted(set(data) - known)]
+    problems += [tr("« {0} » inconnu, ignoré").format(k) for k in sorted(set(data) - known)]
     return Profile(**{**base.__dict__, **values}), problems
 
 
@@ -419,9 +421,11 @@ def load_profile(user_path: Path | None = None) -> tuple[Profile, list[str]]:
     if user_path is not None and Path(user_path).is_file():
         try:
             profile, extra = build(_read(Path(user_path)), profile)
-            problems += [f"{Path(user_path).name} : {p}" for p in extra]
+            problems += [f"{Path(user_path).name}{colon()}{p}" for p in extra]
         except (OSError, ValueError) as error:
-            problems.append(f"{Path(user_path).name} illisible, profil livré utilisé ({error})")
+            problems.append(tr("{0} illisible, profil livré utilisé ({1})").format(
+                                Path(user_path).name,
+                                error))
     return profile, problems
 
 
@@ -438,16 +442,18 @@ def load_profiles(
         try:
             profile, extra = build(_read(path))
         except (OSError, ValueError) as error:
-            problems.append(f"{path.name} illisible ({error})")
+            problems.append(tr("{0} illisible ({1})").format(path.name, error))
             continue
         profiles[profile.id] = profile
-        problems += [f"{path.name} : {p}" for p in extra]
+        problems += [f"{path.name}{colon()}{p}" for p in extra]
     if legacy_user is not None and Path(legacy_user).is_file():
         try:
             profiles[DEFAULT_ID], extra = build(_read(Path(legacy_user)), profiles[DEFAULT_ID])
-            problems += [f"{Path(legacy_user).name} : {p}" for p in extra]
+            problems += [f"{Path(legacy_user).name}{colon()}{p}" for p in extra]
         except (OSError, ValueError) as error:
-            problems.append(f"{Path(legacy_user).name} illisible, profil livré utilisé ({error})")
+            problems.append(tr("{0} illisible, profil livré utilisé ({1})").format(
+                                Path(legacy_user).name,
+                                error))
     files = sorted(Path(user_dir).glob("*.json")) if user_dir is not None and Path(user_dir).is_dir() else []
     if files or extra_files:
         for path in [*files, *extra_files]:          # ensuite, les règles des profils nommés
@@ -456,10 +462,10 @@ def load_profiles(
                 identifier = data["id"] if isinstance(data.get("id"), str) and data["id"] else path.stem
                 profile, extra = build({**data, "id": identifier}, profiles.get(identifier))
             except (OSError, ValueError) as error:
-                problems.append(f"{path.name} illisible ({error})")
+                problems.append(tr("{0} illisible ({1})").format(path.name, error))
                 continue
             profiles[profile.id] = profile
-            problems += [f"{path.name} : {p}" for p in extra]
+            problems += [f"{path.name}{colon()}{p}" for p in extra]
     return profiles, problems
 
 

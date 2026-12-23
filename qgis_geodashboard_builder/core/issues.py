@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .i18n import colon
+
 ERROR = "error"
 WARNING = "warning"
 INFO = "info"
@@ -17,7 +19,7 @@ class Issue:
     where: str = ""
 
     def __str__(self) -> str:
-        place = f"{self.where} : " if self.where else ""
+        place = f"{self.where}{colon()}" if self.where else ""
         return f"[{self.severity}] {place}{self.message}"
 
 

@@ -10,6 +10,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 
+from .i18n import tr
 from .model import Component, Dashboard
 from .thematic import MAX_PARTS, MAX_SIZE, MIN_SIZE, SERIES_TEMPLATES, SIZE_COLOR, min_series
 
@@ -26,15 +27,15 @@ def extra_maps(dashboard: Dashboard) -> list[Component]:
 def check_map_options(options: Mapping) -> list[tuple[str, str]]:
     problems = []
     if not isinstance(options.get("field"), str) or not options.get("field"):
-        problems.append(("field", "champ à cartographier obligatoire"))
+        problems.append(("field", tr("champ à cartographier obligatoire")))
     for key in ("denominator", "title"):
         value = options.get(key)
         if value is not None and (not isinstance(value, str) or len(value) > 120):
-            problems.append((key, "texte de 120 caractères au plus attendu"))
+            problems.append((key, tr("texte de 120 caractères au plus attendu")))
     if not isinstance(options.get("shared", True), bool):
-        problems.append(("shared", "vrai ou faux attendu"))
+        problems.append(("shared", tr("vrai ou faux attendu")))
     if options.get("palette") not in (None, *MAP_PALETTES):
-        problems.append(("palette", "« sequential » ou « diverging » attendu"))
+        problems.append(("palette", tr("« sequential » ou « diverging » attendu")))
     return problems
 
 
@@ -89,25 +90,27 @@ def check_thematic(spec: Mapping) -> list[tuple[str, str]]:
     template, problems = spec.get("template"), []
     if template in (*SIZE_COLOR, "dots", "bivariate") and not (spec.get("field")
                                                                     or spec.get("indicator")):
-        problems.append(("field", "variable à cartographier obligatoire"))
+        problems.append(("field", tr("variable à cartographier obligatoire")))
     if template in (*SIZE_COLOR, "bivariate") and not isinstance(spec.get("color"), str):
-        problems.append(("color", "seconde variable obligatoire"))
+        problems.append(("color", tr("seconde variable obligatoire")))
     series = spec.get("series")
     if series is not None and not (isinstance(series, list) and all(isinstance(x, str) for x in series)):
-        problems.append(("series", "liste de noms de champs attendue"))
+        problems.append(("series", tr("liste de noms de champs attendue")))
     elif template in SERIES_TEMPLATES and not min_series(template) <= len(series or []) <= MAX_PARTS:
-        problems.append(("series", f"de {min_series(template)} à {MAX_PARTS} champs attendus"))
+        problems.append(("series", tr("de {0} à {1} champs attendus").format(
+                                       min_series(template),
+                                       MAX_PARTS)))
     colors = spec.get("seriesColors")
     if colors is not None and not (isinstance(colors, list) and all(
             isinstance(c, str) and re.fullmatch("#[0-9A-Fa-f]{6}", c) for c in colors)):
-        problems.append(("seriesColors", "liste de couleurs #RRGGBB attendue"))
+        problems.append(("seriesColors", tr("liste de couleurs #RRGGBB attendue")))
     size = spec.get("symbolSize")
     if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float))
                              or not MIN_SIZE <= size <= MAX_SIZE):
-        problems.append(("symbolSize", f"nombre de {MIN_SIZE} à {MAX_SIZE} attendu"))
+        problems.append(("symbolSize", tr("nombre de {0} à {1} attendu").format(MIN_SIZE, MAX_SIZE)))
     if not isinstance(spec.get("flannery", False), (bool, type(None))):
-        problems.append(("flannery", "vrai ou faux attendu"))
+        problems.append(("flannery", tr("vrai ou faux attendu")))
     value = spec.get("dotValue")
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
-        problems.append(("dotValue", "nombre positif attendu"))
+        problems.append(("dotValue", tr("nombre positif attendu")))
     return problems

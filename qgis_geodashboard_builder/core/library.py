@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
+from .i18n import tr
 from .model import Dashboard
 
 SUFFIX = ".geodashboard.json"
@@ -37,7 +38,7 @@ class ModelInfo:
 def slug(name: str) -> str:
     text = re.sub(r"[^\w\- ]+", "", name.strip(), flags=re.UNICODE).strip().replace(" ", "-")
     if not text:
-        raise LibraryError("nom de modèle vide")
+        raise LibraryError(tr("nom de modèle vide"))
     return text[:80]
 
 
@@ -69,7 +70,7 @@ def save(dashboard: Dashboard, folder: str | Path, name: str, description: str =
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{slug(name)}{SUFFIX}"
     if target.exists() and not replace:
-        raise LibraryError(f"un modèle « {name} » existe déjà")
+        raise LibraryError(tr("un modèle « {0} » existe déjà").format(name))
     dashboard.metadata = {**dashboard.metadata, "model_name": name.strip(),
                           "model_description": description.strip()[:MAX_DESCRIPTION]}
     config.save(dashboard, target)
@@ -80,5 +81,5 @@ def remove(path: str | Path, folder: str | Path) -> None:
     """Supprime un modèle de la bibliothèque (jamais un fichier hors du dossier)."""
     path, folder = Path(path).resolve(), Path(folder).resolve()
     if path.parent != folder or not path.name.endswith(SUFFIX):
-        raise LibraryError("ce fichier n'est pas dans la bibliothèque")
+        raise LibraryError(tr("ce fichier n'est pas dans la bibliothèque"))
     path.unlink()

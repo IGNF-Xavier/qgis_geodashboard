@@ -79,6 +79,9 @@ def test_fictional_statistics_open_a_proposal():
             break
         dialog.extra_tasks[-1].waitForFinished(20000)
     assert dialog.screens.currentIndex() == EDITOR and dialog.table is not None
+    # l'aperçu et la structure sont dessinés une fois les tables complémentaires lues
+    assert not dialog.map_problem() and dialog.layout_canvas.content is not None
+    assert dialog.structure.tree.topLevelItemCount() > 1
 
 
 def test_statistics_screen_says_what_it_understood(project):

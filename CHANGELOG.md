@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 1.0.7 — version expérimentale
+
+- **Anglais** : l'interface, l'aide intégrée, les messages et les dashboards exportés sont en anglais quand QGIS
+  n'est pas en français ; la liste « Langue » de l'accueil impose l'une ou l'autre (effet au redémarrage de
+  QGIS). La documentation en ligne reste en français.
+- Accessibilité : bouton « Motifs » (motifs et contours en plus de la couleur) et listes « Lire l'infobulle »
+  pour les couches superposées et les niveaux géographiques.
+- Correction : les boutons d'une carte à comparer ne s'étirent plus quand son titre passe à la ligne.
+- Correction : « Essayer : statistiques fictives » et la reprise d'un dashboard à plusieurs tables
+  n'affichaient ni la structure ni l'aperçu ; ils sont dessinés une fois les tables lues.
+
 ## 1.0.6 — version expérimentale
 
 - Description des données, facultative : projet QGIS (alias, listes de valeurs, domaines, relations et

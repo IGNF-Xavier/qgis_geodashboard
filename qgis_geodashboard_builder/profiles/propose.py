@@ -19,6 +19,7 @@ from qgis.core import QgsFeature, QgsField, QgsVectorLayer, QgsWkbTypes
 from qgis.PyQt.QtCore import QMetaType
 
 from ..core.forms import PIE_MAX, display_for, is_years
+from ..core.i18n import colon, tr
 from .curation import Curation
 from .normalise import Result, save
 from .profile import Profile, Themes, load_profile
@@ -177,7 +178,9 @@ def merge_territories(
             columns.append((name, position, f.name()))
     notes = []
     if len(columns) > limit:
-        notes.append(f"{len(columns) - limit} champ(s) non repris (limite de {limit}).")
+        notes.append(tr("{0} champ(s) non repris (limite de {1}).").format(
+                         len(columns) - limit,
+                         limit))
         columns = columns[:limit]
     head = members[0].layer
     by_entity = [{feature["Entite"]: feature for feature in t.layer.getFeatures()} for t in members]
@@ -292,35 +295,41 @@ def _about(
     """Onglet d'accueil : faits clés et texte mis en forme, déduits de ce que contient la proposition."""
     years = sorted({int(y) for t in tables for y in YEAR.findall(t.title)})
     count = main.layer.featureCount()
-    facts = [f"Territoire : {count} entités", f"Couches statistiques normalisées : {len(tables)}"]
+    facts = [tr("Territoire : {0} entités").format(count), tr(
+                                        "Couches statistiques normalisées : {0}").format(
+                                                  len(tables))]
     if years:
         facts.append(
-            f"Périodes : {years[0]} à {years[-1]}" if years[0] != years[-1] else f"Année : {years[0]}"
+            tr("Périodes : {0} à {1}").format(years[0], years[-1]) if years[0] != years[-1] else tr(
+                                        "Année : {0}").format(
+                                                                                     years[0])
         )
-    facts.append(f"Source principale : {profile.source_name}")
+    facts.append(tr("Source principale : {0}").format(profile.source_name))
     intro = curation.intro or (
-        "Dashboard proposé automatiquement à partir des couches statistiques de la "
-        "livraison : les couches de territoires sont réunies, les années comparées, "
-        "les tableaux nationaux rangés par thème."
+        tr("Dashboard proposé automatiquement à partir des couches statistiques de la livraison : les "
+           "couches de territoires sont réunies, les années comparées, les tableaux nationaux rangés "
+           "par thème.")
     )
     lines = [f"## {title}", intro, "### Thèmes"]
-    lines += [f"- **{name}**" for name in page_titles[:12]] or ["- **Territoires**"]
+    lines += [f"- **{name}**" for name in page_titles[:12]] or [tr("- **Territoires**")]
     lines += [
         "### Lecture",
-        "Les cartes et graphiques par entité suivent le filtre ; les chiffres nationaux ne dépendent pas "
-        "de la sélection. Les graphiques à deux séries comparent les années.",
+        tr("Les cartes et graphiques par entité suivent le filtre ; les chiffres nationaux ne dépendent "
+           "pas de la sélection. Les graphiques à deux séries comparent les années."),
         "### Limites",
     ]
     if not curation.glossary and not curation.words:
         lines.append(
-            "- Proposition automatique : libellés d'origine (anglais), thèmes déduits du début des libellés"
+            tr("- Proposition automatique : libellés d'origine (anglais), thèmes déduits du début des "
+               "libellés")
         )
-    lines.append("- Les totaux sont rassemblés dans l'onglet **Repères nationaux**")
+    if tr("Repères nationaux") in page_titles:
+        lines.append(tr("- Les totaux sont rassemblés dans l'onglet **Repères nationaux**"))
     lines += [f"- {note}" for note in [*curation.limits, *notes]]
-    lines.append("- Sources et citations : voir l'onglet **Sources**")
+    lines.append(tr("- Sources et citations : voir l'onglet **Sources**"))
     return (
         "about",
-        "Accueil",
+        tr("Accueil"),
         [
             (
                 "about-facts",
@@ -341,7 +350,7 @@ def _about(
 def build(
     tables: list[Table],
     path: Path,
-    title: str = "Dashboard statistique",
+    title: str = tr("Dashboard statistique"),
     profile: Profile | None = None,
     curation: Curation | None = None,
 ) -> Proposal:
@@ -362,7 +371,7 @@ def build(
 
     profile = profile or load_profile()[0]
     rules, cur = profile.themes, curation or Curation()
-    tr = cur.translate
+    translated = cur.translate
 
     def short(text: str) -> str:
         return cur.translate(text, record=False)  # mots du glossaire, sans noter le texte tronqué
@@ -374,14 +383,14 @@ def build(
         if not sep:
             head, tail = "", row["Libelle"]
         name = cur.exact(tail.strip()) or short(row["Court"])
-        return f"{name} ({tr(head.strip())})" if head and not grouped else name
+        return f"{name} ({translated(head.strip())})" if head and not grouped else name
 
     title = cur.title or title
     notes: list[str] = []
     wides = [t for t in tables if t.kind == "large"]
     if not wides:
         raise ValueError(
-            "Il faut au moins une couche de territoires (avec géométrie) parmi les couches choisies."
+            tr("Il faut au moins une couche de territoires (avec géométrie) parmi les couches choisies.")
         )
     groups: dict[frozenset, list[Table]] = {}
     for table in wides:
@@ -397,7 +406,7 @@ def build(
     )
     notes += extra
     if len(members) > 1:
-        notes.append(f"{len(members)} couches de territoires réunies par nom d'entité.")
+        notes.append(tr("{0} couches de territoires réunies par nom d'entité.").format(len(members)))
     consumed = {t.key for t in members}
     layers: dict[str, QgsVectorLayer] = {"s1": main.layer}
     first = [False]
@@ -453,7 +462,7 @@ def build(
         unit = {
             "key": fam_key,
             "title": cur.layer_title(*(n for t in members_ for n in (t.title, t.raw)))
-            or short_label(tr(YEAR.sub("", latest.title).strip(" -_") or latest.title)),
+            or short_label(translated(YEAR.sub("", latest.title).strip(" -_") or latest.title)),
             "names": [n for t in members_ for n in (t.title, t.raw) if n],
             "items": items,
             "dataset": None,
@@ -484,9 +493,9 @@ def build(
             if pairs:
                 key = derive(
                     f"{dataset}_age",
-                    [("Age", False), ("Hommes", True), ("Femmes", True)],
+                    [("Age", False), (tr("Hommes"), True), (tr("Femmes"), True)],
                     [[short(a), m, f] for a, m, f in pairs],
-                    f"{unit['title']} : par âge ({year})",
+                    tr("{0} : par âge ({1})").format(unit['title'], year),
                 )
                 label = f" ({year})" if len(per_year) > 1 and year else ""
                 items.append(
@@ -495,11 +504,11 @@ def build(
                             "kind": "pyramid",
                             "dataset": key,
                             "category": "Age",
-                            "left": "Hommes",
-                            "right": "Femmes",
+                            "left": tr("Hommes"),
+                            "right": tr("Femmes"),
                             "leftLabel": pair.left_label,
                             "rightLabel": pair.right_label,
-                            "title": f"{unit['title']} : par âge{label}",
+                            "title": tr("{0} : par âge{1}").format(unit['title'], label),
                         },
                         len(pairs),
                     )
@@ -551,7 +560,7 @@ def build(
                     ]
         for (measure, _norm), theme in found.items():
             suffix = " (%)" if measure == "Pourcentage" else ""
-            head = tr(theme["head"]) if theme["head"] else unit["title"]  # déjà traduit
+            head = translated(theme["head"]) if theme["head"] else unit["title"]  # déjà traduit
             years = sorted(theme["years"])
             if len(years) >= 2:  # comparaison entre années
                 nk = _key
@@ -580,7 +589,7 @@ def build(
                         f"c{index}_{len(items)}",
                         [("Annee", False), *[(f"S{n}", True) for n in range(len(followed))]],
                         [[y, *[values[y].get(c) for c in followed]] for y in years],
-                        f"{title_} : {years[0]} à {years[-1]}",
+                        f"{title_}{colon()}{years[0]} à {years[-1]}",
                     )
                     index += 1
                     items.append(
@@ -615,7 +624,7 @@ def build(
                         f"c{index}_{len(items)}",
                         [("Court", False), *[(f"A_{y}", True) for y in shown]],
                         [[clean[c], *[values[y].get(c) for y in shown]] for c in order],
-                        YEAR.sub("", head).strip(" ,:-") + suffix + " : " + " / ".join(shown),
+                        YEAR.sub("", head).strip(" ,:-") + suffix + colon() + " / ".join(shown),
                     )
                     index += 1
                     items.append(
@@ -663,7 +672,9 @@ def build(
             found_name = cur.pick(wanted, [*values, *percents])
             if found_name is None:
                 notes.append(
-                    f"Carte : aucun champ ne correspond à « {wanted} » ({setting}), choix automatique."
+                    tr("Carte : aucun champ ne correspond à « {0} » ({1}), choix automatique.").format(
+                        wanted,
+                        setting)
                 )
             elif setting == "size":
                 big = found_name
@@ -687,7 +698,7 @@ def build(
         Indicator(f"ind{i}", short_label(n), "sum", field=n, decimals=0)
         for i, n in enumerate(sorted(values, key=lambda n: -abs(totals_of[n]))[:3])
     ]
-    indicators.append(Indicator("n", "Entités", "count"))
+    indicators.append(Indicator("n", tr("Entités"), "count"))
     dashboard = territorial_dashboard(
         title,
         Source("s1", main.title),
@@ -728,7 +739,7 @@ def build(
                 {
                     "kind": "grouped",
                     "category": "Entite",
-                    "title": f"{name} : les premières entités" if many else name,
+                    "title": tr("{0} : les premières entités").format(name) if many else name,
                     "series": [{"label": short_label(name), "field": name}],
                 },
                 min(main.layer.featureCount(), 15) if many else main.layer.featureCount(),
@@ -737,7 +748,8 @@ def build(
     main_limit = cur.main_charts or cur.max_charts
     if len(main_items) > main_limit:
         notes.append(
-            f"Territoires : {len(main_items) - main_limit} graphique(s) par entité au-delà de la limite."
+            tr("Territoires : {0} graphique(s) par entité au-delà de la limite.").format(
+                len(main_items) - main_limit)
         )
     main_items = main_items[:main_limit]
 
@@ -745,7 +757,7 @@ def build(
     pages: list[dict] = [
         {
             "id": "main",
-            "title": cur.layer_title("Territoires") or "Territoires",
+            "title": cur.layer_title(tr("Territoires")) or tr("Territoires"),
             "head": [("filter", {"fields": ["Entite"]}, (0, 0, 3, 2))],
             "items": main_items,
             "cards": True,
@@ -780,8 +792,9 @@ def build(
     for page in pages:
         if page["id"] != "main" and len(page["items"]) > cur.max_charts:
             notes.append(
-                f"Onglet « {page['title']} » : {len(page['items']) - cur.max_charts} graphique(s) "
-                "au-delà de la limite, non repris."
+                tr("Onglet « {0} » : {1} graphique(s) au-delà de la limite, non repris.").format(
+                    page['title'],
+                    len(page['items']) - cur.max_charts)
             )
             page["items"] = page["items"][: cur.max_charts]
     pages = [p for i, p in enumerate(pages) if i < MAX_PAGES - 5]
@@ -818,7 +831,7 @@ def build(
                         decimals=0 if abs(value) >= 100 or float(value).is_integer() else 1,
                     )
                 )
-            derive(key, fields, [values_row], page["title"] + " : chiffres clés")
+            derive(key, fields, [values_row], page["title"] + tr(" : chiffres clés"))
             dashboard.indicators += inds
             for n, ind in enumerate(inds):
                 tiles.append(
@@ -856,7 +869,7 @@ def build(
     if landmarks:
         landmarks = landmarks[:MAX_LANDMARKS]
         fields = [(f"R{n + 1}", True) for n in range(len(landmarks))]
-        derive("reperes", fields, [[v for _l, v in landmarks]], "Repères nationaux")
+        derive("reperes", fields, [[v for _l, v in landmarks]], tr("Repères nationaux"))
         for number, (label, _v) in enumerate(landmarks):
             reperes.append(
                 Indicator(f"rep{number}", label, "sum", field=f"R{number + 1}", decimals=0, dataset="reperes")
@@ -864,8 +877,8 @@ def build(
         places = [(x, y, 4, 2) for y in range(0, 12, 2) for x in (0, 4, 8)]
         final_pages.append(
             (
-                "repères",
-                "Repères nationaux",
+                tr("repères"),
+                tr("Repères nationaux"),
                 [
                     (f"indicator-{5 + i}", "indicator", {"indicator": ind.id}, places[i])
                     for i, ind in enumerate(reperes)
@@ -882,8 +895,8 @@ def build(
         0,
         _about(title, main, tables, [t for pid, t, _x in final_pages if pid != "main"], notes, cur, profile),
     )
-    final_pages.append(("table", "Tableau", [("table", None, None, (0, 0, 12, 14))]))
-    final_pages.append(("sources", "Sources", [("sources", None, None, (0, 0, 12, 15))]))
+    final_pages.append(("table", tr("Tableau"), [("table", None, None, (0, 0, 12, 14))]))
+    final_pages.append(("sources", tr("Sources"), [("sources", None, None, (0, 0, 12, 15))]))
 
     # -- assemblage
     for key in layers:

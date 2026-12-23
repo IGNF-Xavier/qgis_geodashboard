@@ -6,24 +6,26 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
+from .i18n import tr
+
 # (motif sans accents, en minuscules ; nom affiché), du plus précis au plus général
 TERRITORIES = (
-    (r"sous[- ]?districts?|subdistricts?", "Sous-district"),
-    (r"gouvernorats?|governorates?", "Gouvernorat"),
-    (r"districts?|raions?|rayons?", "District"),
-    (r"departements?|departments?", "Département"),
-    (r"arrondissements?", "Arrondissement"),
-    (r"intercommunalites?|epci", "Intercommunalité"),
-    (r"communes?|municipalit(?:es?|ies|y)", "Commune"),
-    (r"prefectures?", "Préfecture"),
-    (r"provinces?", "Province"),
-    (r"cantons?", "Canton"),
-    (r"quartiers?|neighbou?rhoods?", "Quartier"),
-    (r"regions?|oblasts?", "Région"),
-    (r"pays|countr(?:y|ies)", "Pays"),
+    (r"sous[- ]?districts?|subdistricts?", tr("Sous-district")),
+    (r"gouvernorats?|governorates?", tr("Gouvernorat")),
+    (r"districts?|raions?|rayons?", tr("District")),
+    (r"departements?|departments?", tr("Département")),
+    (r"arrondissements?", tr("Arrondissement")),
+    (r"intercommunalites?|epci", tr("Intercommunalité")),
+    (r"communes?|municipalit(?:es?|ies|y)", tr("Commune")),
+    (r"prefectures?", tr("Préfecture")),
+    (r"provinces?", tr("Province")),
+    (r"cantons?", tr("Canton")),
+    (r"quartiers?|neighbou?rhoods?", tr("Quartier")),
+    (r"regions?|oblasts?", tr("Région")),
+    (r"pays|countr(?:y|ies)", tr("Pays")),
 )
 ENTITY_FIELD = "Entite"       # champ technique des couches normalisées
-ENTITY_LABEL = "Entité"
+ENTITY_LABEL = tr("Entité")
 
 
 def territory_label(names: Iterable[str]) -> str:

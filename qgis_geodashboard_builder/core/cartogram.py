@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
+from .i18n import tr
 from .seq import zip_strict
 from .thematic import CARTOGRAM_TEMPLATES  # noqa: F401 - réexporté
 
@@ -83,7 +84,9 @@ def dorling(entities: Sequence, values: Sequence) -> list:
     l'entité n'a pas de géométrie ou pas de valeur positive."""
     keep = [i for i, (e, v) in enumerate(zip_strict(entities, values)) if e and _positive(v)]
     if len(keep) > MAX_CARTOGRAM_ENTITIES:
-        raise CartogramError(f"{len(keep)} entités : au plus {MAX_CARTOGRAM_ENTITIES} en anamorphose")
+        raise CartogramError(tr("{0} entités : au plus {1} en anamorphose").format(
+                                 len(keep),
+                                 MAX_CARTOGRAM_ENTITIES))
     out: list = [None] * len(values)
     if not keep:
         return out
@@ -136,11 +139,13 @@ def contiguous(entities: Sequence, values: Sequence, iterations: int = ITERATION
     Une entité sans valeur positive garde une surface neutre. Rend (entités, erreur moyenne de surface)."""
     present = [i for i, e in enumerate(entities) if e]
     if len(present) > MAX_CARTOGRAM_ENTITIES:
-        raise CartogramError(f"{len(present)} entités : au plus {MAX_CARTOGRAM_ENTITIES} en anamorphose")
+        raise CartogramError(tr("{0} entités : au plus {1} en anamorphose").format(
+                                 len(present),
+                                 MAX_CARTOGRAM_ENTITIES))
     areas = {i: sum(polygon_area_centroid(p)[0] for p in entities[i]) for i in present}
     valued = [i for i in present if _positive(values[i]) and areas[i] > 0]
     if len(valued) < 2:
-        raise CartogramError("au moins deux surfaces avec une valeur positive sont nécessaires")
+        raise CartogramError(tr("au moins deux surfaces avec une valeur positive sont nécessaires"))
     density = sum(values[i] for i in valued) / sum(areas[i] for i in valued)
     weight = {i: float(values[i]) if i in valued else areas[i] * density for i in present}
 
@@ -243,16 +248,18 @@ def distort(kind: str, entities: Sequence, values: Sequence) -> tuple[list, list
     if kind == "dorling":
         out = dorling(entities, values)
         if missing:
-            notes.append(f"{missing} entité(s) sans valeur positive, sans cercle sur la carte")
+            notes.append(tr("{0} entité(s) sans valeur positive, sans cercle sur la carte").format(
+                             missing))
     else:
         if any(e and len(e[0][0]) < 3 for e in entities):
-            raise CartogramError("l'anamorphose contiguë demande des polygones")
+            raise CartogramError(tr("l'anamorphose contiguë demande des polygones"))
         out, error = contiguous(entities, values)
         if error > 1.2:
-            notes.append(f"anamorphose approchée : écart moyen de surface de {round((error - 1) * 100)} % "
-                         "par rapport aux valeurs (forts contrastes entre voisins)")
+            notes.append(tr("anamorphose approchée : écart moyen de surface de {0} % par rapport aux "
+                            "valeurs (forts contrastes entre voisins)").format(
+                             round((error - 1) * 100)))
         if missing:
-            notes.append(f"{missing} entité(s) sans valeur positive, de surface neutre")
+            notes.append(tr("{0} entité(s) sans valeur positive, de surface neutre").format(missing))
     return out, notes
 
 

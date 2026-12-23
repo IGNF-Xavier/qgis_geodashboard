@@ -14,6 +14,7 @@ from qgis.core import (
     QgsGeometry,
 )
 
+from ..core.i18n import tr
 from ..core.seq import zip_strict
 from ..exporters.manifest import ExportCancelled
 
@@ -76,7 +77,8 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
                        decimals: int = DECIMALS, is_canceled: Callable[[], bool] = lambda: False,
                        progress: Callable[[int], None] | None = None) -> GeometryResult:
     if not crs.isValid():
-        raise GeometryExportError("système de coordonnées de la couche inconnu : reprojection impossible")
+        raise GeometryExportError(tr("système de coordonnées de la couche inconnu : reprojection "
+                                     "impossible"))
     warnings: list[str] = []
     items: list[QgsGeometry | None] = []
     empty = repaired = 0
@@ -98,9 +100,11 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
                 continue
         items.append(geometry)
     if empty:
-        warnings.append(f"{empty} entité(s) sans géométrie utilisable, absentes de la carte")
+        warnings.append(tr("{0} entité(s) sans géométrie utilisable, absentes de la carte").format(
+                            empty))
     if repaired:
-        warnings.append(f"{repaired} géométrie(s) invalide(s) réparée(s) dans l'export seulement")
+        warnings.append(tr("{0} géométrie(s) invalide(s) réparée(s) dans l'export seulement").format(
+                            repaired))
 
     simplified = False
     is_polygon = any(g.type() == Qgis.GeometryType.Polygon for g in items if g)
@@ -116,7 +120,7 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
             collection = QgsGeometry.collectGeometry([part for group in pieces for part in group])
             parts = collection.simplifyCoverageVW(tolerance, False).asGeometryCollection()
             if len(parts) != sum(len(group) for group in pieces):
-                raise RuntimeError("nombre de parties inattendu")
+                raise RuntimeError(tr("nombre de parties inattendu"))
             start = 0
             for i, group in zip_strict(present, pieces):
                 part = parts[start:start + len(group)]
@@ -124,7 +128,8 @@ def prepare_geometries(geometries: Sequence[QgsGeometry | None], crs: QgsCoordin
                 start += len(group)
             simplified = True
         except Exception as error:  # noqa: BLE001 - repli sans simplification
-            warnings.append(f"simplification impossible ({error}) : géométries exportées telles quelles")
+            warnings.append(tr("simplification impossible ({0}) : géométries exportées telles "
+                               "quelles").format(error))
 
     transform = QgsCoordinateTransform(crs, QgsCoordinateReferenceSystem("EPSG:4326"),
                                        QgsCoordinateTransformContext())

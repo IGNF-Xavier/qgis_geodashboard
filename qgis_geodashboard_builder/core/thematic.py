@@ -13,6 +13,7 @@ import math
 import random
 from collections.abc import Callable
 
+from .i18n import tr
 from .seq import zip_strict
 
 THEMATIC_TEMPLATES = ("colored_symbols", "pie", "bars", "stacked", "text", "dots", "bivariate",
@@ -22,11 +23,12 @@ CARTOGRAM_TEMPLATES = ("dorling", "cartogram")    # géométries remplacées à 
 SIZE_COLOR = ("colored_symbols", *CARTOGRAM_TEMPLATES)
 SERIES_TEMPLATES = ("pie", "bars", "stacked", "text")   # plusieurs champs par entité
 ANCHORED = ("colored_symbols", *SERIES_TEMPLATES)      # un symbole posé à un point de l'entité
-THEMATIC_LABELS = {"dorling": "Cercles de Dorling", "cartogram": "Anamorphose contiguë",
-                   "colored_symbols": "Cercles proportionnels colorés par un taux", "pie": "Camemberts",
-                   "bars": "Barres sur la carte", "stacked": "Barres empilées sur la carte",
-                   "text": "Diagramme texte", "dots": "Densité de points",
-                   "bivariate": "Aplats bivariés (deux variables)"}
+THEMATIC_LABELS = {"dorling": tr("Cercles de Dorling"), "cartogram": tr("Anamorphose contiguë"),
+                   "colored_symbols": tr("Cercles proportionnels colorés par un taux"), "pie": tr(
+                                        "Camemberts"),
+                   "bars": tr("Barres sur la carte"), "stacked": tr("Barres empilées sur la carte"),
+                   "text": tr("Diagramme texte"), "dots": tr("Densité de points"),
+                   "bivariate": tr("Aplats bivariés (deux variables)")}
 MAX_PARTS = 8
 MAX_DOTS = 20000
 TARGET_DOTS = 2000

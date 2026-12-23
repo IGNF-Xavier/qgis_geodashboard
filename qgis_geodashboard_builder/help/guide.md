@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.0.6, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.0.7, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -28,6 +28,10 @@ en ligne intégrée. Une seule couche porte la carte ; d'autres tables peuvent l
 
 Versions visées : QGIS 3.44 LTR et QGIS 4.4. Si l'extension n'apparaît pas, vérifiez dans les paramètres du
 gestionnaire d'extensions l'affichage des extensions expérimentales.
+
+**Langue.** L'interface, cette aide et les dashboards exportés sont en français quand QGIS est en français, en
+anglais sinon. La liste « Langue » de l'accueil impose l'une ou l'autre ; le changement s'applique au prochain
+démarrage de QGIS. Les titres déjà saisis ou enregistrés dans un projet ne sont jamais traduits.
 
 ## Utilisation
 
@@ -571,6 +575,12 @@ et pour un graphique « Données (CSV, tableur) », « Image vectorielle (SVG) �
 « Unité » d'une carte de chiffres ou d'un graphique. La légende est posée sur la carte. « Imprimer » produit une
 version papier sans filtres ni boutons.
 
+**Lire sans la couleur ni la souris.** Le bouton « Motifs » de l'en-tête ajoute motifs et contours aux classes
+et aux séries, sur les cartes, les légendes et les graphiques ; il est actif d'office quand le système demande
+plus de contraste. Les listes « Lire l'infobulle » ouvrent sans survol l'infobulle d'une entité de couche
+superposée, ou d'une unité d'un niveau géographique. Limites : les groupes d'un nuage de points ne se
+distinguent encore que par la couleur, et les images de carte exportées en SVG n'ont pas de motifs.
+
 Pour partager, copiez le dossier entier (ou le ZIP) : tout est dedans. Le fichier
 `geodashboard-export.json` liste chaque fichier avec son empreinte SHA-256.
 
@@ -595,7 +605,7 @@ plus celui de la source.
   arrière pendant l'export, et sa fermeture annule l'export.
 - Mesures de performance faites sur données synthétiques (10 000 entités : interface prête en
   moins de 2 s sur Edge), pas sur vos données.
-- Chaînes en français uniquement.
+- Deux langues : français et anglais. La documentation en ligne est en français.
 
 ## En cas de problème
 

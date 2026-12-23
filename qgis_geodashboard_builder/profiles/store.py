@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core import config, library
+from ..core.i18n import colon, tr
 from .install import classify
 from .profile import PROFILES_DIR
 from .profile import build as build_reading
@@ -28,7 +29,8 @@ META = "profil.json"
 READING, CURATION, LABELS, PRESENTATION = ("lecture.json", "curation.json", "libelles.csv",
                                            "presentation.geodashboard.json")
 PARTS = {"reading": READING, "curation": CURATION, "labels": LABELS, "presentation": PRESENTATION}
-PART_LABELS = {"reading": "lecture des données", "presentation": "présentation", "curation": "curation",
+PART_LABELS = {"reading": tr("lecture des données"), "presentation": tr("présentation"),
+               "curation": "curation",
                "labels": "traductions"}
 MAX_ARCHIVE_BYTES = 20_000_000
 MAX_DESCRIPTION = 500
@@ -95,7 +97,7 @@ class ProfileStore:
                                  builtin=builtin))
         curation, labels = self.user_dir / CURATION, self.user_dir / "curation_libelles.csv"
         if curation.is_file() or labels.is_file():
-            out.append(Entry("curation", "Curation déposée", "Appliquée par défaut à la proposition.",
+            out.append(Entry("curation", tr("Curation déposée"), tr("Appliquée par défaut à la proposition."),
                              curation=curation if curation.is_file() else None,
                              labels=labels if labels.is_file() else None))
         if self.library_dir is not None:
@@ -122,7 +124,7 @@ class ProfileStore:
         try:
             return self.root / library.slug(name)
         except library.LibraryError as error:
-            raise StoreError("donnez un nom au profil") from error
+            raise StoreError(tr("donnez un nom au profil")) from error
 
     def save(self, name: str, description: str = "", *, dashboard=None,
              files: dict[str, Path] | None = None, replace: bool = False) -> Entry:
@@ -130,7 +132,7 @@ class ProfileStore:
         présentation tirée de l'éditeur."""
         folder = self._folder(name)
         if folder.exists() and not replace:
-            raise StoreError(f"un profil « {name.strip()} » existe déjà")
+            raise StoreError(tr("un profil « {0} » existe déjà").format(name.strip()))
         folder.mkdir(parents=True, exist_ok=True)
         (folder / META).write_text(json.dumps(
             {"name": name.strip(), "description": description.strip()[:MAX_DESCRIPTION]},
@@ -157,7 +159,9 @@ class ProfileStore:
             if data.get("format") == "geodashboard-config":
                 problems = [p for p in config.validate(data) if p.severity == "error"]
                 if problems:
-                    messages.append(f"{path.name} : modèle invalide ({problems[0].message})")
+                    messages.append(tr("{0} : modèle invalide ({1})").format(
+                                        path.name,
+                                        problems[0].message))
                     continue
                 files["presentation"] = path
                 label = label or str(data.get("metadata", {}).get("model_name")
@@ -165,12 +169,12 @@ class ProfileStore:
                 continue
             kind, content, error = classify(path)
             if not kind:
-                messages.append(f"{path.name} : {error}")
+                messages.append(f"{path.name}{colon()}{error}")
                 continue
             part = {"profile": "reading", "curation": "curation", "labels": "labels"}[kind]
             if part == "reading":
                 _profile, problems = build_reading(content)
-                messages += [f"{path.name} : {p}" for p in problems]
+                messages += [f"{path.name}{colon()}{p}" for p in problems]
                 label = label or str(content.get("id") or path.stem)
             files[part] = path
         if not files:
@@ -184,9 +188,9 @@ class ProfileStore:
             with zipfile.ZipFile(archive) as zipped:
                 infos = [i for i in zipped.infolist() if i.filename in allowed]   # aucun chemin accepté
                 if not any(i.filename != META for i in infos):
-                    return None, [f"{archive.name} : ce n'est pas un profil exporté"]
+                    return None, [tr("{0} : ce n'est pas un profil exporté").format(archive.name)]
                 if sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
-                    return None, [f"{archive.name} : archive trop volumineuse"]
+                    return None, [tr("{0} : archive trop volumineuse").format(archive.name)]
                 meta = json.loads(zipped.read(META)) if META in zipped.namelist() else {}
                 name = self.free_name(str(meta.get("name") or archive.stem))
                 folder = self._folder(name)
@@ -195,7 +199,7 @@ class ProfileStore:
                     (folder / info.filename).write_bytes(zipped.read(info))
                 entry = self.save(name, str(meta.get("description", "")), replace=True)
         except (OSError, ValueError, zipfile.BadZipFile) as error:
-            return None, [f"{archive.name} : illisible ({error})"]
+            return None, [tr("{0} : illisible ({1})").format(archive.name, error)]
         return entry, []
 
     def export(self, entry: Entry, target: Path) -> Path:
@@ -209,16 +213,17 @@ class ProfileStore:
 
     def duplicate(self, entry: Entry, name: str = "") -> Entry:
         files = {part: getattr(entry, part) for part in PARTS if getattr(entry, part) is not None}
-        return self.save(name or self.free_name(f"{entry.name} (copie)"), entry.description, files=files)
+        return self.save(name or self.free_name(tr("{0} (copie)").format(entry.name)),
+                         entry.description, files=files)
 
     def delete(self, entry: Entry) -> None:
         """Supprime un profil de l'utilisateur ; jamais un profil livré, ni hors de ses dossiers."""
         if entry.builtin:
-            raise StoreError("un profil livré avec l'extension ne se supprime pas")
+            raise StoreError(tr("un profil livré avec l'extension ne se supprime pas"))
         if entry.key.startswith("profil:"):
             folder = (self.root / entry.key.split(":", 1)[1]).resolve()
             if folder.parent != self.root.resolve():
-                raise StoreError("ce dossier n'est pas un profil")
+                raise StoreError(tr("ce dossier n'est pas un profil"))
             shutil.rmtree(folder)
             return
         for part in PARTS:

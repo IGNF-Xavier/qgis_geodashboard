@@ -80,9 +80,11 @@ from ..core.cleaning import (
 )
 from ..core.config import MAX_NOTES, PRINT_ORIENTATIONS, PRINT_SIZES, ConfigError
 from ..core.header import LOGO_TYPES, MAX_ALT, MAX_BRAND, logo_problem
+from ..core.i18n import colon, tr
 from ..core.indicators import compute
 from ..core.maps import MAIN_MAP
 from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
+from ..core.present import format_number
 from ..core.profiler import profile_table
 from ..core.quality import Table as QualityTable
 from ..core.quality import report as quality_report
@@ -135,39 +137,44 @@ from .structure_panel import StructurePanel
 TITLE = "GeoDashboard Builder"
 MAX_FIELDS = 60
 ROLE_LABELS = {
-    Role.IDENTIFIER: "Identifiant", Role.CODE: "Code", Role.NAME: "Nom", Role.NOMINAL: "Catégorie",
-    Role.COUNT: "Effectif", Role.RATE: "Taux", Role.MEASURE: "Mesure", Role.TEMPORAL: "Date",
-    Role.UNKNOWN: "Ignorer",
+    Role.IDENTIFIER: tr("Identifiant"), Role.CODE: "Code", Role.NAME: tr("Nom"), Role.NOMINAL: tr(
+                                        "Catégorie"),
+    Role.COUNT: tr("Effectif"), Role.RATE: tr("Taux"), Role.MEASURE: tr("Mesure"), Role.TEMPORAL: tr("Date"),
+    Role.UNKNOWN: tr("Ignorer"),
 }
-TEMPLATE_LABELS = {"choropleth": "Carte choroplèthe", "proportional_symbols": "Symboles proportionnels",
-                   "categorical": "Carte par catégories",
-                   "qgis": "Style de la couche QGIS", "qgis_diagram": "Diagrammes de la couche QGIS"}
+TEMPLATE_LABELS = {"choropleth": tr("Carte choroplèthe"), "proportional_symbols": tr(
+                                        "Symboles proportionnels"),
+                   "categorical": tr("Carte par catégories"),
+                   "qgis": tr("Style de la couche QGIS"), "qgis_diagram": tr("Diagrammes de la couche QGIS")}
 THEMATIC_ADVICE = {
-    "dorling": "chaque territoire devient un cercle dont la surface suit la variable ; les cercles "
-               "s'écartent sans se chevaucher. Compare bien les poids, mais perd les formes.",
-    "cartogram": "les territoires sont déformés pour que leur surface suive la variable, en restant "
-                 "voisins. Le résultat est approché quand les contrastes sont forts.",
-    "colored_symbols": "la surface du cercle montre un effectif, sa couleur les classes d'un taux.",
-    "pie": "la répartition entre plusieurs champs par entité ; au-delà de quelques secteurs, les "
-           "angles se comparent mal.",
-    "stacked": "les champs empilés par entité : la hauteur montre le total, les tranches la répartition.",
-    "text": "les valeurs elles-mêmes, écrites sur la carte ; lisible avec peu d'entités et peu de champs.",
-    "bars": "les champs côte à côte par entité, plus faciles à comparer que des secteurs.",
-    "dots": "un point pour une quantité donnée, placé au hasard dans l'entité : la position d'un "
-            "point n'a pas de sens.",
-    "bivariate": "deux variables croisées en trois classes chacune (neuf couleurs).",
+    "dorling": tr("chaque territoire devient un cercle dont la surface suit la variable ; les cercles "
+                  "s'écartent sans se chevaucher. Compare bien les poids, mais perd les formes."),
+    "cartogram": tr("les territoires sont déformés pour que leur surface suive la variable, en restant "
+                    "voisins. Le résultat est approché quand les contrastes sont forts."),
+    "colored_symbols": tr("la surface du cercle montre un effectif, sa couleur les classes d'un taux."),
+    "pie": tr("la répartition entre plusieurs champs par entité ; au-delà de quelques secteurs, les "
+              "angles se comparent mal."),
+    "stacked": tr("les champs empilés par entité : la hauteur montre le total, les tranches la "
+                  "répartition."),
+    "text": tr("les valeurs elles-mêmes, écrites sur la carte ; lisible avec peu d'entités et peu de "
+               "champs."),
+    "bars": tr("les champs côte à côte par entité, plus faciles à comparer que des secteurs."),
+    "dots": tr("un point pour une quantité donnée, placé au hasard dans l'entité : la position d'un "
+               "point n'a pas de sens."),
+    "bivariate": tr("deux variables croisées en trois classes chacune (neuf couleurs)."),
 }
-VERDICT_LABELS = {"recommended": "recommandé", "possible": "possible", "discouraged": "déconseillé",
+VERDICT_LABELS = {"recommended": tr("recommandé"), "possible": "possible", "discouraged": tr("déconseillé"),
                   "impossible": "impossible"}
-CLASSIFICATION_LABELS = {"quantile": "Quantiles", "equal_interval": "Intervalles égaux",
-                         "jenks": "Seuils naturels (Jenks)", "manual": "Seuils saisis à la main"}
-SECTIONS = ("Données", "Champs et nettoyage", "Composer le dashboard", "Exporter")
+CLASSIFICATION_LABELS = {"quantile": tr("Quantiles"), "equal_interval": tr("Intervalles égaux"),
+                         "jenks": tr("Seuils naturels (Jenks)"), "manual": tr("Seuils saisis à la main")}
+SECTIONS = (tr("Données"), tr("Champs et nettoyage"), tr("Composer le dashboard"), tr("Exporter"))
 SIDEBAR_PAGES = (0, 1, 5, 6)             # page ouverte par chaque étape
 CANVAS_SECTIONS = (2, 3, 4, 5, 7)       # structure à gauche, aperçu au centre, réglages à droite
 PANEL_WIDTH = 430
 THUMBS = Path(__file__).resolve().parent / "thumbs"
-PANEL_TITLES = ("Les données", "Les champs", "Réglages de la carte", "Réglages du chiffre",
-                "Réglages du graphique", "Réglages du dashboard entier", "Export", "Réglages de l'élément")
+PANEL_TITLES = (tr("Les données"), tr("Les champs"), tr("Réglages de la carte"), tr("Réglages du chiffre"),
+                tr("Réglages du graphique"), tr("Réglages du dashboard entier"), tr("Export"), tr(
+                                        "Réglages de l'élément"))
 # Deux niveaux bien distincts : le bandeau du projet de dashboard, et les zones de travail encadrées.
 LOOK = """
 QFrame#projectBar {{ background: palette(base); border: 1px solid palette(mid); border-radius: 6px; }}
@@ -179,7 +186,7 @@ QFrame#dashboardHeader QLabel {{ color: white; font-weight: bold; }}
 QPushButton, QToolButton, QComboBox, QLabel, QLineEdit, QCheckBox, QGroupBox, QListWidget, QTableWidget,
 QPlainTextEdit, QSpinBox, QDoubleSpinBox, QHeaderView {{ font-size: {size}pt; }}
 """
-SHORT_LABELS = {"qgis": "Style QGIS", "qgis_diagram": "Diagrammes QGIS", "no_map": "Sans carte"}
+SHORT_LABELS = {"qgis": tr("Style QGIS"), "qgis_diagram": tr("Diagrammes QGIS"), "no_map": tr("Sans carte")}
 MAX_PREVIEW_DISTORTED = 500
 CHARTS = 4
 LAYOUT = 5
@@ -290,16 +297,16 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setVisible(False)
-        self.cancel_button = QPushButton("Annuler l'export")
+        self.cancel_button = QPushButton(tr("Annuler l'export"))
         self.cancel_button.setVisible(False)
         for build in (self._page_data, self._page_fields, self._page_map, self._page_cards,
                       self._page_charts, self._page_layout, self._page_export, self._page_element):
             self.pages.addWidget(self._scrolling(build()))
-        for row in (*self.dashboard_rows, self.thematic_rows["Filtres du dashboard"], self.card_reset,
+        for row in (*self.dashboard_rows, self.thematic_rows[tr("Filtres du dashboard")], self.card_reset,
                     self.print_row):                            # réglages du dashboard entier
             self.dashboard_layout.addWidget(row)
         self.dashboard_layout.addStretch(1)
-        self.canvas_box, _title = self._zone("Aperçu — cliquez un élément pour le régler à droite",
+        self.canvas_box, _title = self._zone(tr("Aperçu — cliquez un élément pour le régler à droite"),
                                              self.layout_canvas)
         self.panel_box, self.panel_title = self._zone(PANEL_TITLES[0], self.pages)
         for box in self.pages.findChildren(QComboBox):       # un libellé long ne doit pas élargir le panneau
@@ -329,11 +336,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.status_label.setWordWrap(True)
         body.addWidget(self.status_label)
         buttons = QHBoxLayout()
-        self.home_button = QPushButton("Accueil")
-        self.preview_button = QPushButton("Aperçu")
-        self.preview_button.setToolTip("Ouvre le dashboard dans le navigateur, sans l'enregistrer")
-        self.back_button, self.next_button = QPushButton("Précédent"), QPushButton("Suivant")
-        self.close_button = QPushButton("Fermer")
+        self.home_button = QPushButton(tr("Accueil"))
+        self.preview_button = QPushButton(tr("Aperçu"))
+        self.preview_button.setToolTip(tr("Ouvre le dashboard dans le navigateur, sans l'enregistrer"))
+        self.back_button, self.next_button = QPushButton(tr("Précédent")), QPushButton(tr("Suivant"))
+        self.close_button = QPushButton(tr("Fermer"))
         buttons.addWidget(self.progress, 1)
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
@@ -341,8 +348,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             buttons.addWidget(button)
         body.addLayout(buttons)
         self.help_button = QPushButton()
-        self.help_button.setToolTip("Aide : le guide, au chapitre de la section ouverte (F1).")
-        self.export_go_button = QPushButton("Exporter…")
+        self.help_button.setToolTip(tr("Aide : le guide, au chapitre de la section ouverte (F1)."))
+        self.export_go_button = QPushButton(tr("Exporter…"))
         self.export_go_button.clicked.connect(lambda: self.go(EXPORT))
         for button in (self.preview_button, self.export_go_button, self.help_button, self.home_button):
             self.top_row.addWidget(button)
@@ -356,7 +363,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.help_handle.setAutoRaise(True)
         self.help_handle.setFixedWidth(24)
         self.help_handle.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
-        self.help_handle.setToolTip("Déplier ou replier l'aide (F1)")
+        self.help_handle.setToolTip(tr("Déplier ou replier l'aide (F1)"))
         outer.addWidget(self.help_handle)
         self.help_handle.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
         self.help_button.clicked.connect(lambda: self.show_help(self.help_panel.isHidden()))
@@ -425,7 +432,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.profile_bar = QFrame()
         self.profile_bar.setObjectName("projectBar")
         row = self.top_row = QHBoxLayout(self.profile_bar)
-        caption = QLabel("Projet")
+        caption = QLabel(tr("Projet"))
         caption.setObjectName("projectCaption")
         row.addWidget(caption)
         self.heading = QLabel()
@@ -436,14 +443,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.heading.setMinimumWidth(40)     # un titre long se tronque au lieu d'élargir la fenêtre
         row.addWidget(self.heading)
         row.addSpacing(16)
-        row.addWidget(QLabel("Profil"))
+        row.addWidget(QLabel(tr("Profil")))
         self.profile_box = _combo()
-        self.profile_box.setToolTip("Reprend la présentation enregistrée dans un profil ; ceux qui "
-                                    "correspondent à vos données sont en tête.")
+        self.profile_box.setToolTip(tr("Reprend la présentation enregistrée dans un profil ; ceux qui "
+                                       "correspondent à vos données sont en tête."))
         row.addWidget(self.profile_box, 1)
-        self.profile_save_button = QPushButton("Enregistrer")
-        self.profile_save_as_button = QPushButton("Enregistrer sous…")
-        self.profile_manage_button = QPushButton("Gérer…")
+        self.profile_save_button = QPushButton(tr("Enregistrer"))
+        self.profile_save_as_button = QPushButton(tr("Enregistrer sous…"))
+        self.profile_manage_button = QPushButton(tr("Gérer…"))
         for button in (self.profile_save_button, self.profile_save_as_button, self.profile_manage_button):
             row.addWidget(button)
         self.profile_box.activated.connect(self.choose_profile)
@@ -464,9 +471,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                         entries.append((not fit, entry.name.casefold(), entry))
         self.profile_box.blockSignals(True)
         self.profile_box.clear()
-        self.profile_box.addItem("(aucun)", "")
+        self.profile_box.addItem(tr("(aucun)"), "")
         for partial, _name, entry in sorted(entries, key=lambda item: item[:2]):
-            self.profile_box.addItem(entry.name + ("" if partial else "  ✓ reconnu"), entry.key)
+            self.profile_box.addItem(entry.name + ("" if partial else tr("  ✓ reconnu")), entry.key)
         self.profile_box.setCurrentIndex(max(0, self.profile_box.findData(keep or "")))
         self.profile_box.blockSignals(False)
         ready = self.table is not None
@@ -498,8 +505,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if entry is None or entry.presentation is None:
             return
         if self.current_state() != self.snapshot and QMessageBox.question(
-                self, "Appliquer le profil",
-                f"Appliquer « {entry.name} » remplacera vos réglages en cours. Continuer ?"
+                self, tr("Appliquer le profil"),
+                tr("Appliquer « {0} » remplacera vos réglages en cours. Continuer ?").format(
+                    entry.name)
         ) != QMessageBox.StandardButton.Yes:
             self.profile_box.setCurrentIndex(0)
             return
@@ -522,13 +530,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         store = self.profile_actions.store(library_folder())
         base = store.get(self.profile_box.currentData() or "")
         if name is None:
-            name, ok = QInputDialog.getText(self, "Enregistrer le profil", "Nom du profil :",
+            name, ok = QInputDialog.getText(self, tr("Enregistrer le profil"), tr("Nom du profil :"),
                                             text=self.title_edit.text())
             if not ok or not name.strip():
                 return
             if name.strip().casefold() in store.names():
-                if QMessageBox.question(self, "Profil existant", f"« {name.strip()} » existe déjà. "
-                                        "Le remplacer ?") != QMessageBox.StandardButton.Yes:
+                question = tr("« {0} » existe déjà. Le remplacer ?").format(name.strip())
+                answer = QMessageBox.question(self, tr("Profil existant"), question)
+                if answer != QMessageBox.StandardButton.Yes:
                     return
                 replace_it = True
         parts = ("reading", "curation", "labels")
@@ -540,32 +549,32 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             entry = store.save(name, base.description if base else "", dashboard=dashboard, files=files,
                                replace=replace_it)
         except (*FAILURES, ConfigError, StoreError, library.LibraryError, OSError) as error:
-            self.status_label.setText(f"Profil non enregistré : {error}")
+            self.status_label.setText(tr("Profil non enregistré : {0}").format(error))
             return
         self.snapshot = self.current_state()
         if entry.reading is not None:
             self.profile_actions.register()
         self.fill_profiles(entry.key)
-        self.status_label.setText(f"Profil « {entry.name} » enregistré.")
+        self.status_label.setText(tr("Profil « {0} » enregistré.").format(entry.name))
 
     def prepare_statistics(self, layers: list, folder: str) -> None:
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
             done = self.profile_actions.normalise_into(Path(folder), layers, self.project)
         except OSError as error:
-            self.statistics.message.setText(f"Préparation impossible : {error}")
+            self.statistics.message.setText(tr("Préparation impossible : {0}").format(error))
             return
         self.fill_layers()
         self.statistics.message.setText("<br>".join(done.lines))
 
     def propose_statistics(self, layers: list, folder: str, entry=None) -> None:
-        self.statistics.message.setText("Proposition en cours…")
+        self.statistics.message.setText(tr("Proposition en cours…"))
         QApplication.processEvents()
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
             done = self.profile_actions.propose_into(Path(folder), layers, entry)
         except (OSError, ValueError) as error:
-            self.statistics.message.setText(f"Proposition impossible : {error}")
+            self.statistics.message.setText(tr("Proposition impossible : {0}").format(error))
             return
         self.then_show = LAYOUT
         self.open_workspace(done.manifest)
@@ -581,14 +590,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             else:
                 self.open_statistical_example(folder)
         except (OSError, ValueError) as error:
-            self.home.message.setText(f"Exemple impossible à ouvrir : {error}")
+            self.home.message.setText(tr("Exemple impossible à ouvrir : {0}").format(error))
 
     def open_simple_example(self, folder: Path) -> None:
         source = folder / SIMPLE_EXAMPLE.name
         shutil.copy2(SIMPLE_EXAMPLE, source)
-        layer = QgsVectorLayer(f"{source}|layername=communes_exemple", "Communes (exemple fictif)", "ogr")
+        layer = QgsVectorLayer(f"{source}|layername=communes_exemple", tr("Communes (exemple fictif)"), "ogr")
         if not layer.isValid():
-            raise ValueError("couche d'exemple illisible")
+            raise ValueError(tr("couche d'exemple illisible"))
         self.project.addMapLayer(layer)
         self.fill_layers()
         self.layer_combo.setCurrentIndex(self.layer_combo.findData(layer.id()))
@@ -599,12 +608,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def show_example(self) -> None:
         """Après la lecture des communes fictives : variable choisie et confirmée, dashboard affiché."""
         self.go(2)
-        self.title_edit.setText("Communes fictives : emploi et population")
+        self.title_edit.setText(tr("Communes fictives : emploi et population"))
         self.variable_box.setCurrentIndex(max(0, self.variable_box.findData("TAUX_CHOMAGE")))
         if "TAUX_CHOMAGE" in self.confirm_boxes:
             self.confirm_boxes["TAUX_CHOMAGE"].setChecked(True)
         self.go(LAYOUT)
-        self.status_label.setText("Exemple fictif prêt : essayez, rien de réel n'est en jeu.")
+        self.status_label.setText(tr("Exemple fictif prêt : essayez, rien de réel n'est en jeu."))
 
     def open_statistical_example(self, folder: Path) -> None:
         export_example_set(folder)
@@ -618,7 +627,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         profiles = self.profile_actions.profiles()
         pairs = [(layer, rule) for layer in layers if (rule := pick_profile(layer, profiles)) is not None]
         if not pairs:
-            raise ValueError("aucune couche d'exemple reconnue")
+            raise ValueError(tr("aucune couche d'exemple reconnue"))
         done = self.profile_actions.propose_into(folder, pairs)
         self.then_show = LAYOUT
         self.open_workspace(done.manifest)
@@ -734,20 +743,23 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def section_summaries(self) -> list[str]:
         if self.table is None:
-            return ["aucune donnée lue", "", "", ""]
+            return [tr("aucune donnée lue"), "", "", ""]
         total = len(self.table.columns)
-        fields = f"{len(self.confirmed)} champ(s) confirmé(s) sur {total}"
+        fields = tr("{0} champ(s) confirmé(s) sur {1}").format(len(self.confirmed), total)
         if self.cleaning is not None and not self.cleaning.is_empty:
-            fields += ", nettoyage actif"
+            fields += tr(", nettoyage actif")
         problem = self.map_problem()
-        composed = f"{len(self.current_cards())} chiffre(s), {len(self.charts)} graphique(s)"
+        composed = tr("{0} chiffre(s), {1} graphique(s)").format(
+                       len(self.current_cards()),
+                       len(self.charts))
         if self.cards_problem() or self.charts_problem():
-            composed += " · à corriger"
+            composed += tr(" · à corriger")
         if self.layout_frames:
-            composed += " · disposition personnalisée"
-        exported = "exporté" if self.exported is not None else "prêt à exporter"
-        return [f"{self.layer.name()} · {self.layer.featureCount()} entité(s)", fields, composed,
-                exported if not problem else "à corriger avant l'export"]
+            composed += tr(" · disposition personnalisée")
+        exported = tr("exporté") if self.exported is not None else tr("prêt à exporter")
+        return [tr("{0} · {1} entité(s)").format(self.layer.name(), self.layer.featureCount()), fields,
+                composed,
+                exported if not problem else tr("à corriger avant l'export")]
 
     def update_sidebar(self) -> None:
         """Résumé de chaque étape ; une étape dont les prérequis manquent est grisée, avec la raison."""
@@ -756,7 +768,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.live.start()
         if hasattr(self, "structure"):
             self.structure.setEnabled(ready)
-        problem = self.map_problem() if ready else "Lisez d'abord les données."
+        problem = self.map_problem() if ready else tr("Lisez d'abord les données.")
         later = ready and problem in ("", self.cards_problem(), self.charts_problem())
         enabled = (True, ready, later, ready and problem == "")
         summaries = self.section_summaries()
@@ -792,14 +804,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def _page_data(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel("Choisissez la couche à présenter (polygones ou points)."))
+        layout.addWidget(QLabel(tr("Choisissez la couche à présenter (polygones ou points).")))
         self.layer_combo = _combo()
         layout.addWidget(self.layer_combo)
         self.layer_info = QLabel()
         self.layer_info.setWordWrap(True)
         layout.addWidget(self.layer_info)
         layout.addWidget(self._description_box())
-        self.read_button = QPushButton("Lire les données")
+        self.read_button = QPushButton(tr("Lire les données"))
         layout.addWidget(self.read_button)
         self.read_status = QLabel()
         self.read_status.setWordWrap(True)
@@ -807,42 +819,47 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.saved_label = QLabel()
         self.saved_label.setWordWrap(True)
         layout.addWidget(self.saved_label)
-        self.resume_button = QPushButton("Reprendre le dashboard enregistré")
+        self.resume_button = QPushButton(tr("Reprendre le dashboard enregistré"))
         self.resume_button.setVisible(False)
         layout.addWidget(self.resume_button)
         self.resume_button.clicked.connect(self.resume)
-        self.workspace_open_button = QPushButton("Ouvrir un dashboard…")
-        self.workspace_open_button.setToolTip("Recharge les données et la configuration d'un dossier de "
-                                              "travail, pour revoir ou modifier un dashboard déjà fait.")
+        self.workspace_open_button = QPushButton(tr("Ouvrir un dashboard…"))
+        self.workspace_open_button.setToolTip(tr("Recharge les données et la configuration d'un dossier "
+                                                 "de travail, pour revoir ou modifier un dashboard déjà "
+                                                 "fait."))
         layout.addWidget(self.workspace_open_button)
         self.workspace_open_button.clicked.connect(lambda: self.open_workspace())
         self.model_report = QLabel()
         self.model_report.setWordWrap(True)
         layout.addWidget(self.model_report)
-        extra_title = QLabel("<b>Tables complémentaires</b> (facultatif) : une table sans carte, par exemple "
-                             "une pyramide des âges par région, lue à côté de la couche principale. Avec une "
-                             "jointure, ses graphiques suivent le filtre et la sélection de la carte.")
+        extra_title = QLabel(tr("<b>Tables complémentaires</b> (facultatif) : une table sans carte, par "
+                                "exemple une pyramide des âges par région, lue à côté de la couche "
+                                "principale. Avec une jointure, ses graphiques suivent le filtre et la "
+                                "sélection de la carte."))
         extra_title.setWordWrap(True)
         layout.addWidget(extra_title)
         self.extra_list = QListWidget()
         self.extra_list.setMaximumHeight(80)
         layout.addWidget(self.extra_list)
         self.extra_layer, self.extra_join, self.extra_join_to = _combo(), _combo(), _combo()
-        for label, widget in (("Table", self.extra_layer), ("Champ de jointure de la table", self.extra_join),
-                              ("…correspond au champ de la couche", self.extra_join_to)):
+        for label, widget in ((tr("Table"), self.extra_layer), (tr("Champ de jointure de la table"),
+                                        self.extra_join),
+                              (tr("…correspond au champ de la couche"), self.extra_join_to)):
             row = QHBoxLayout()
             row.addWidget(QLabel(label), 1)
             row.addWidget(widget, 2)
             layout.addLayout(row)
         buttons = QHBoxLayout()
-        self.extra_add, self.extra_remove = QPushButton("Ajouter la table"), QPushButton("Retirer la table")
+        self.extra_add, self.extra_remove = QPushButton(tr("Ajouter la table")), QPushButton(tr(
+                                        "Retirer la table"))
         buttons.addWidget(self.extra_add)
         buttons.addWidget(self.extra_remove)
         layout.addLayout(buttons)
         self.extra_note = QLabel()
         self.extra_note.setWordWrap(True)
         layout.addWidget(self.extra_note)
-        layout.addWidget(QLabel("Sources de la table choisie (page « Sources », une mention par ligne) :"))
+        layout.addWidget(QLabel(tr("Sources de la table choisie (page « Sources », une mention par "
+                                   "ligne) :")))
         self.extra_notes_edit = QPlainTextEdit()
         self.extra_notes_edit.setMaximumHeight(70)
         self.extra_notes_edit.setEnabled(False)
@@ -877,7 +894,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 self.extra_layer.addItem(layer.name(), layer.id())
         self.extra_layer.blockSignals(False)
         self.extra_join_to.clear()
-        self.extra_join_to.addItem("(sans jointure)", "")
+        self.extra_join_to.addItem(tr("(sans jointure)"), "")
         if main is not None:
             for name in field_names(main):
                 self.extra_join_to.addItem(name, name)
@@ -887,7 +904,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def fill_extra_join(self) -> None:
         self.extra_join.clear()
-        self.extra_join.addItem("(sans jointure)", "")
+        self.extra_join.addItem(tr("(sans jointure)"), "")
         layer_id = self.extra_layer.currentData()
         layer = self.project.mapLayer(layer_id) if layer_id else None
         if layer is not None:
@@ -905,7 +922,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if layer is None:
             return
         if bool(join_field) != bool(join_to):
-            self.extra_note.setText("Jointure incomplète : choisissez les deux champs, ou aucun.")
+            self.extra_note.setText(tr("Jointure incomplète : choisissez les deux champs, ou aucun."))
             return
         used = {e["id"] for e in self.extra}
         sid = source_id or next(f"s{n}" for n in range(2, 100) if f"s{n}" not in used)
@@ -916,10 +933,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         names = field_names(layer)[:MAX_FIELDS]
         task = ReadColumnsTask(layer, names, on_done=lambda c, e=entry: self.extra_read(e, c),
                                on_error=lambda m, e=entry: self.extra_failed(e, m),
-                               description="Lecture d'une table complémentaire")
+                               description=tr("Lecture d'une table complémentaire"))
         self.extra_tasks.append(task)
         QgsApplication.taskManager().addTask(task)
-        self.extra_note.setText(f"Lecture de « {layer.name()} »…")
+        self.extra_note.setText(tr("Lecture de « {0} »…").format(layer.name()))
         self.fill_extra_list()
         self.fill_extra_choices()
 
@@ -931,18 +948,35 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.profile_extra(entry)
         cleaned = entry["columns"]
         rows = len(next(iter(cleaned.values()))) if cleaned else 0
-        self.extra_note.setText(f"« {entry['name']} » lue : {rows} ligne(s), {len(cleaned)} champ(s). "
-                                "Choisissez-la comme « Données » d'une carte de chiffres ou d'un graphique.")
+        self.extra_note.setText(tr("« {0} » lue : {1} ligne(s), {2} champ(s). Choisissez-la comme « "
+                                   "Données » d'une carte de chiffres ou d'un graphique.").format(
+                                    entry['name'],
+                                    rows,
+                                    len(cleaned)))
         self.refresh_description()
         self.fill_extra_list()
         self.refresh_extra_users()
+        self.redraw_when_tables_read()
 
     def extra_failed(self, entry: dict, message: str) -> None:
         if entry in self.extra:
             self.extra.remove(entry)
-        self.extra_note.setText(f"Échec de la lecture de « {entry['name']} » : {message}")
+        self.extra_note.setText(tr("Échec de la lecture de « {0} » : {1}").format(
+                                    entry['name'],
+                                    message))
         self.fill_extra_list()
         self.fill_extra_choices()
+        self.redraw_when_tables_read()
+
+    def redraw_when_tables_read(self) -> None:
+        """Un dashboard repris est dessiné avant la lecture de ses tables : on le redessine ensuite.
+
+        Le contenu du dashboard ne change pas à la lecture : ``refresh_if_changed`` ne suffit pas.
+        """
+        if any(e["table"] is None for e in self.extra):
+            return
+        self.rendered = None
+        self.refresh_if_changed()
 
     def remove_extra(self) -> None:
         row = self.extra_list.currentRow()
@@ -950,8 +984,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             row = len(self.extra) - 1
         if 0 <= row < len(self.extra):
             entry = self.extra.pop(row)
-            self.extra_note.setText(f"« {entry['name']} » retirée. Les graphiques et cartes qui "
-                                    "l'utilisaient sont à corriger.")
+            self.extra_note.setText(tr("« {0} » retirée. Les graphiques et cartes qui l'utilisaient "
+                                       "sont à corriger.").format(entry['name']))
         self.fill_extra_list()
         self.fill_extra_choices()
         self.refresh_description()
@@ -975,9 +1009,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.extra_list.blockSignals(True)
         self.extra_list.clear()
         for e in self.extra:
-            join = (f" · jointure {e['join_field']} = {e['join_to']}" if e["join_field"]
-                    else " · sans jointure")
-            state = "" if e["table"] is not None else " (lecture…)"
+            join = (tr(" · jointure {0} = {1}").format(e['join_field'], e['join_to']) if e["join_field"]
+                    else tr(" · sans jointure"))
+            state = "" if e["table"] is not None else tr(" (lecture…)")
             self.extra_list.addItem(f"{e['name']}{join}{state}")
         if 0 <= keep < self.extra_list.count():
             self.extra_list.setCurrentRow(keep)
@@ -991,7 +1025,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.update_buttons()
 
     def datasets(self) -> list[tuple[str | None, str]]:
-        names = [(None, self.layer.name() if self.layer else "Couche principale")]
+        names = [(None, self.layer.name() if self.layer else tr("Couche principale"))]
         return names + [(e["id"], e["name"]) for e in self.extra if e["table"] is not None]
 
     def data_of(self, dataset: str | None):
@@ -1011,7 +1045,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             dashboard = project_store.load_from_project(self.project)
         except ConfigError as error:
-            self.saved_label.setText(f"Le dashboard enregistré dans le projet est illisible : {error}")
+            self.saved_label.setText(tr("Le dashboard enregistré dans le projet est illisible : {0}").format(
+                                         error))
             self.home.set_saved(self.saved_label.text(), False, "")
             return
         if dashboard is None or not dashboard.sources:
@@ -1021,14 +1056,18 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         name = dashboard.sources[0].layer_name
         self.saved_dashboard = dashboard
         if match.status == project_store.MISSING:
-            self.saved_label.setText(f"Dashboard enregistré « {dashboard.title} » : sa couche « {name} » "
-                                     "est introuvable dans ce projet.")
+            self.saved_label.setText(tr("Dashboard enregistré « {0} » : sa couche « {1} » est "
+                                        "introuvable dans ce projet.").format(dashboard.title, name))
             self.home.set_saved(self.saved_label.text(), False, "")
             return
         self.saved_layer = match.layer
-        suffix = "" if match.layer is not None else " Plusieurs couches portent ce nom : choisissez la bonne."
-        self.saved_label.setText(f"Dashboard enregistré dans le projet : « {dashboard.title} » "
-                                 f"(couche « {name} »).{suffix}")
+        suffix = "" if match.layer is not None else tr(" Plusieurs couches portent ce nom : choisissez "
+                                                       "la bonne.")
+        self.saved_label.setText(tr(
+            "Dashboard enregistré dans le projet : « {0} » (couche « {1} »).{2}").format(
+            dashboard.title,
+                                     name,
+                                     suffix))
         self.resume_button.setVisible(True)
         folder = project_store.export_folder(self.project)
         folder = folder if folder and is_previous_export(Path(folder)) else ""
@@ -1056,16 +1095,19 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.read_button.setEnabled(False)
         self.read_status.setText("")
         if layer is None:
-            self.layer_info.setText("Aucune couche vectorielle dans le projet.")
+            self.layer_info.setText(tr("Aucune couche vectorielle dans le projet."))
             self.update_buttons()
             return
         info = describe_layer(layer)
         problems = check_layer(info)
-        crs = info.crs_authid or "SCR inconnu"
-        text = f"{info.feature_count} entité(s), {len(info.fields)} champ(s), {crs}."
+        crs = info.crs_authid or tr("SCR inconnu")
+        text = tr("{0} entité(s), {1} champ(s), {2}.").format(
+                   info.feature_count,
+                   len(info.fields),
+                   crs)
         if len(info.fields) > MAX_FIELDS:
-            text += f" Seuls les {MAX_FIELDS} premiers champs seront lus."
-        self.layer_info.setText(text + "".join(f"\n{p.severity} : {p.message}" for p in problems))
+            text += tr(" Seuls les {0} premiers champs seront lus.").format(MAX_FIELDS)
+        self.layer_info.setText(text + "".join(f"\n{p.severity}{colon()}{p.message}" for p in problems))
         self.read_button.setEnabled(not any(p.severity == "error" for p in problems))
         self.update_buttons()
 
@@ -1075,7 +1117,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             return
         names = field_names(layer)[:MAX_FIELDS]
         self.read_button.setEnabled(False)
-        self.read_status.setText("Lecture en cours…")
+        self.read_status.setText(tr("Lecture en cours…"))
         self.task = ReadColumnsTask(
             layer,
             names,
@@ -1098,12 +1140,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             layer.id()
         except RuntimeError:
-            (failed or self.read_failed)("la couche a été retirée du projet pendant la lecture.")
+            (failed or self.read_failed)(tr("la couche a été retirée du projet pendant la lecture."))
             return
         callback(layer, payload)
 
     def read_failed(self, message: str) -> None:
-        self.read_status.setText(f"Échec de la lecture : {message}")
+        self.read_status.setText(tr("Échec de la lecture : {0}").format(message))
         self.read_button.setEnabled(True)
 
     def data_read(self, layer: QgsVectorLayer, columns: dict) -> None:
@@ -1155,8 +1197,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.fill_overlays()
         self.fill_level_fields()
         self.read_status.setText(
-            f"{len(columns)} champ(s) analysé(s).{self.adapter_note} Les sections se consultent "
-            "dans l'ordre que vous voulez ; vos choix sont conservés.")
+            tr("{0} champ(s) analysé(s).{1} Les sections se consultent dans l'ordre que vous voulez ; "
+               "vos choix sont conservés.").format(len(columns), self.adapter_note))
         self.read_button.setEnabled(True)
         self.fill_cleaning()
         self.fill_fields_page()
@@ -1169,7 +1211,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.restore_tables(pending.tables)
             section, self.then_show = self.then_show, None
             self.go(2 if section is None else section)
-            self.status_label.setText(f"Dashboard « {pending.title} » repris : modifiez ce que vous voulez.")
+            self.status_label.setText(tr("Dashboard « {0} » repris : modifiez ce que vous voulez.").format(
+                                          pending.title))
             self.run_pending_export()
         elif self.propose_after_read:
             self.propose_after_read = False
@@ -1185,7 +1228,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         for table in tables:
             layer = self.table_layer(table)
             if layer is None:
-                self.extra_note.setText(f"Table « {table['name']} » introuvable dans le projet.")
+                self.extra_note.setText(tr("Table « {0} » introuvable dans le projet.").format(
+                                            table['name']))
                 continue
             self.add_extra(layer=layer, join_field=table.get("join_field"),
                            join_to=table.get("join_to"), source_id=table["id"],
@@ -1201,12 +1245,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def fill_about(self) -> None:
         """Pré-remplit le texte d'accueil d'après les métadonnées de la couche (sans rien écraser)."""
         if self.layer is None:
-            self.status_label.setText("Choisissez d'abord une couche.")
+            self.status_label.setText(tr("Choisissez d'abord une couche."))
             return
         abstract, facts = layer_metadata.parts(self.layer)
         abstract = abstract or self.data_plan.description
         if not abstract and not facts:
-            self.status_label.setText("Cette couche n'a pas de métadonnées à reprendre.")
+            self.status_label.setText(tr("Cette couche n'a pas de métadonnées à reprendre."))
             return
         current = self.about_edit.toPlainText().strip()
         if abstract and abstract not in current:
@@ -1220,7 +1264,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.table is None:
             return
         if path is None:
-            path = QFileDialog.getExistingDirectory(self, "Dossier de travail (vide ou déjà ouvert)")
+            path = QFileDialog.getExistingDirectory(self, tr("Dossier de travail (vide ou déjà ouvert)"))
             if not path:
                 return
         try:
@@ -1229,24 +1273,25 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                       **{f"level-{k}": v for k, v in self.level_layers().items()}}
             folder = workspace.save(dashboard, layers, path, self.project)
         except (*FAILURES, ConfigError, workspace.WorkspaceError) as error:
-            self.result_label.setText(f"Dossier de travail non enregistré : {error}")
+            self.result_label.setText(tr("Dossier de travail non enregistré : {0}").format(error))
             return
         self.result_label.setText(
-            f"Dossier de travail enregistré : {folder}. Rouvrez-le depuis l'accueil (« Ouvrir un dossier "
-            "de travail… »). Il contient toutes les données des couches, champs non diffusés compris : ne "
-            "le publiez pas.")
+            tr("Dossier de travail enregistré : {0}. Rouvrez-le depuis l'accueil (« Ouvrir un dossier "
+               "de travail… »). Il contient toutes les données des couches, champs non diffusés compris "
+               ": ne le publiez pas.").format(folder))
 
     def open_workspace(self, path: str | None = None) -> None:
         """Charge les couches d'un dossier de travail dans le projet et reprend sa configuration."""
         if path is None:
-            path, _ = QFileDialog.getOpenFileName(self, "Ouvrir un dashboard", "",
-                                                  f"Dossier de travail ({workspace.MANIFEST})")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Ouvrir un dashboard"), "",
+                                                  tr("Dossier de travail ({0})").format(
+                                                      workspace.MANIFEST))
             if not path:
                 return
         try:
             opened = workspace.load(path, self.project)
         except (workspace.WorkspaceError, ConfigError, OSError, ValueError) as error:
-            self.model_report.setText(f"Ouverture impossible : {error}")
+            self.model_report.setText(tr("Ouverture impossible : {0}").format(error))
             return
         saved = wizard.restore(opened.dashboard)
         decor, gaps = reuse.locate_images(saved.decor, str(opened.folder), os.path.isfile)
@@ -1258,8 +1303,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         header, missing = reuse.locate_logo(saved.header, str(opened.folder), os.path.isfile)
         gaps += missing
         self.pending_saved = replace(saved, decor=decor, header=header)
-        lost = [f"couche « {name} » illisible" for name in opened.missing] + [str(g) for g in gaps]
-        self.model_report.setText(f"Dossier de travail ouvert : {opened.folder}"
+        lost = [tr("couche « {0} » illisible").format(name) for name in opened.missing] + [str(
+                                        g) for g in gaps]
+        self.model_report.setText(tr("Dossier de travail ouvert : {0}").format(opened.folder)
                                   + "".join(f"<br>• {text}" for text in lost))
         self.read_data()
 
@@ -1269,8 +1315,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.table is None:
             return
         if path is None:
-            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer comme modèle", "",
-                                                  "Modèle GeoDashboard (*.geodashboard.json)")
+            path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer comme modèle"), "",
+                                                  tr("Modèle GeoDashboard (*.geodashboard.json)"))
             if not path:
                 return
             if not path.endswith(".json"):
@@ -1281,24 +1327,24 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                                   dashboard.metadata)
             config.save(dashboard, path)
         except (*FAILURES, ConfigError) as error:
-            self.result_label.setText(f"Enregistrement du modèle impossible : {error}")
+            self.result_label.setText(tr("Enregistrement du modèle impossible : {0}").format(error))
             return
-        self.result_label.setText(f"Modèle enregistré : {path}. Appliquez-le à d'autres données de même "
-                                  "structure depuis l'accueil.")
+        self.result_label.setText(tr("Modèle enregistré : {0}. Appliquez-le à d'autres données de même "
+                                     "structure depuis l'accueil.").format(path))
 
     def apply_model(self, path: str | None = None) -> None:
         """Applique un modèle aux données lues : ce qui manque est retiré et listé."""
         if self.table is None:
             return
         if path is None:
-            path, _ = QFileDialog.getOpenFileName(self, "Appliquer un modèle", "",
-                                                  "Modèle GeoDashboard (*.json)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Appliquer un modèle"), "",
+                                                  tr("Modèle GeoDashboard (*.json)"))
             if not path:
                 return
         try:
             saved = wizard.restore(config.load(path))
         except (ConfigError, OSError, ValueError) as error:
-            self.model_report.setText(f"Modèle illisible : {error}")
+            self.model_report.setText(tr("Modèle illisible : {0}").format(error))
             return
         available: dict = {None: set(self.raw_columns)}
         for table in saved.tables:
@@ -1317,7 +1363,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.apply_saved(adapted)
         self.restore_tables(adapted.tables)
         self.fill_extra_choices()
-        self.model_report.setText(f"<b>Modèle « {saved.title} » appliqué.</b> "
+        self.model_report.setText(tr("<b>Modèle « {0} » appliqué.</b> ").format(saved.title)
                                   + reuse.summary(gaps).replace("\n", "<br>"))
         self.update_buttons()
 
@@ -1379,9 +1425,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         lost = self.restore_overlays(saved.overlays)
         missing = self.restore_levels(saved.hierarchy)
         if missing:
-            self.map_notes.append("Niveau(x) géographique(s) introuvable(s) : " + ", ".join(missing) + ".")
+            self.map_notes.append(tr("Niveau(x) géographique(s) introuvable(s) : ") + ", ".join(
+                                        missing) + ".")
         if lost:
-            self.map_notes.append("Couche(s) superposée(s) introuvable(s) : " + ", ".join(lost) + ".")
+            self.map_notes.append(tr("Couche(s) superposée(s) introuvable(s) : ") + ", ".join(lost) + ".")
         self.layout_box.setCurrentIndex(max(0, self.layout_box.findData(saved.layout)))
         for key, edit in self.page_title_edits.items():
             edit.setText(saved.page_titles.get(key, ""))
@@ -1425,7 +1472,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.labels = {h.name: h.label for h in suggestion.hints if h.label}
             free = tuple(h for h in suggestion.hints if h.name not in kept)
             apply_hints(self.table, replace(suggestion, hints=free))
-            self.adapter_note = f" Rôles suggérés par l'adaptateur « {suggestion.adapter_id} », à confirmer."
+            self.adapter_note = tr(" Rôles suggérés par l'adaptateur « {0} », à confirmer.").format(
+                                    suggestion.adapter_id)
         self.roles = {name: proposal.role for name, proposal in self.table.roles.items()}
         self.totals_cache: dict = {}
         self.refresh_description()
@@ -1460,42 +1508,49 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 item.widget().deleteLater()
         self.cleaning_checks: dict[object, QCheckBox] = {}
         for finding in self.proposal.sentinels:
-            origin = {"official": " — code documenté par l'adaptateur",
-                      "suggested": " — possible, à vérifier"}.get(finding.origin, "")
+            origin = {"official": tr(" — code documenté par l'adaptateur"),
+                      "suggested": tr(" — possible, à vérifier")}.get(finding.origin, "")
             check = QCheckBox(
-                f"Traiter {finding.code:g} comme valeur manquante "
-                f"({finding.count} valeur(s) dans {len(finding.columns)} champ(s)){origin}")
+                tr("Traiter {0:g} comme valeur manquante ({1} valeur(s) dans {2} champ(s)){3}").format(
+                    finding.code,
+                    finding.count,
+                    len(finding.columns),
+                    origin))
             check.setChecked(finding.code in self.cleaning.missing_values)
             check.toggled.connect(self.cleaning_changed)
             self.cleaning_checks[finding.code] = check
             self.cleaning_layout.addWidget(check)
         for finding in self.proposal.texts:
-            origin = {"official": " — texte documenté par l'adaptateur",
-                      "suggested": " — possible, à vérifier"}.get(finding.origin, "")
+            origin = {"official": tr(" — texte documenté par l'adaptateur"),
+                      "suggested": tr(" — possible, à vérifier")}.get(finding.origin, "")
             check = QCheckBox(
-                f"Traiter « {finding.text} » comme valeur manquante "
-                f"({finding.count} valeur(s) dans {len(finding.columns)} champ(s)){origin}")
+                tr("Traiter « {0} » comme valeur manquante ({1} valeur(s) dans {2} champ(s)){3}").format(
+                    finding.text,
+                    finding.count,
+                    len(finding.columns),
+                    origin))
             check.setChecked(finding.text in self.cleaning.missing_texts)
             check.toggled.connect(self.cleaning_changed)
             self.cleaning_checks[("text", finding.text)] = check
             self.cleaning_layout.addWidget(check)
         if self.proposal.numeric_text:
-            check = QCheckBox(f"Convertir en nombres {len(self.proposal.numeric_text)} champ(s) "
-                              "texte qui ne contiennent que des nombres")
+            check = QCheckBox(tr("Convertir en nombres {0} champ(s) texte qui ne contiennent que des "
+                                 "nombres").format(len(self.proposal.numeric_text)))
             check.setChecked(bool(self.cleaning.numeric_text))
             check.toggled.connect(self.cleaning_changed)
             self.cleaning_checks["numeric_text"] = check
             self.cleaning_layout.addWidget(check)
         if self.proposal.humanize:
             examples = ", ".join(f"{v} → {label}" for v, label in self.proposal.humanize_examples)
-            check = QCheckBox(f"Rendre lisibles les libellés de {len(self.proposal.humanize)} champ(s) "
-                              f"(ex. {examples})")
+            check = QCheckBox(tr("Rendre lisibles les libellés de {0} champ(s) (ex. {1})").format(
+                                  len(self.proposal.humanize),
+                                  examples))
             check.setChecked(bool(self.cleaning.humanize))
             check.toggled.connect(self.cleaning_changed)
             self.cleaning_checks["humanize"] = check
             self.cleaning_layout.addWidget(check)
         if self.proposal.ambiguous:
-            note = QLabel("Laissés en texte (séparateur décimal ambigu) : "
+            note = QLabel(tr("Laissés en texte (séparateur décimal ambigu) : ")
                           + ", ".join(self.proposal.ambiguous[:5]))
             note.setWordWrap(True)
             self.cleaning_layout.addWidget(note)
@@ -1524,16 +1579,17 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def manual_changed(self) -> None:
         codes, refused = parse_codes(self.manual_edit.text())
         self.manual_codes = codes
-        self.manual_note.setText("Refusé (nombre attendu) : " + ", ".join(refused) if refused else "")
+        self.manual_note.setText(tr("Refusé (nombre attendu) : ") + ", ".join(refused) if refused else "")
         self.cleaning_changed()
 
     # ---- page 2 : champs
     def _page_fields(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel("Vérifiez le rôle de chaque champ. Les lignes « à confirmer » demandent "
-                                "votre avis. Aucune unité ni année n'est devinée : saisissez-les pour "
-                                "qu'elles s'affichent dans les titres, les chiffres et les tableaux."))
+        layout.addWidget(QLabel(tr("Vérifiez le rôle de chaque champ. Les lignes « à confirmer » "
+                                   "demandent votre avis. Aucune unité ni année n'est devinée : "
+                                   "saisissez-les pour qu'elles s'affichent dans les titres, les "
+                                   "chiffres et les tableaux.")))
         self.cleaning_box = QWidget()
         self.cleaning_layout = QVBoxLayout(self.cleaning_box)
         self.cleaning_layout.setContentsMargins(0, 0, 0, 0)
@@ -1541,12 +1597,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.cleaning_box.setVisible(False)
         self.manual_codes: tuple[float, ...] = ()
         self.manual_edit = QLineEdit()
-        self.manual_edit.setPlaceholderText("Autres codes à traiter comme manquants, ex. -9999, 99999")
+        self.manual_edit.setPlaceholderText(tr("Autres codes à traiter comme manquants, ex. -9999, 99999"))
         self.manual_edit.editingFinished.connect(self.manual_changed)
         self.manual_texts: tuple[str, ...] = ()
         self.manual_texts_edit = QLineEdit()
         self.manual_texts_edit.setPlaceholderText(
-            "Textes à traiter comme manquants, séparés par « ; », ex. inconnu; non renseigné")
+            tr("Textes à traiter comme manquants, séparés par « ; », ex. inconnu; non renseigné"))
         self.manual_texts_edit.editingFinished.connect(self.manual_texts_changed)
         self.manual_note = QLabel("")
         layout.addWidget(self.manual_edit)
@@ -1554,8 +1610,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         layout.addWidget(self.manual_note)
         self.fields_table = QTableWidget(0, 9)
         self.fields_table.setHorizontalHeaderLabels(
-            ["Champ", "Alias existant", "Libellé du dashboard", "Rôle", "Confirmé", "Pourquoi",
-             "Signalements", "Unité", "Année"])
+            [tr("Champ"), tr("Alias existant"), tr("Libellé du dashboard"), tr("Rôle"), tr("Confirmé"),
+                tr("Pourquoi"),
+             tr("Signalements"), tr("Unité"), tr("Année")])
         header = self.fields_table.horizontalHeader()
         header.moveSection(7, 3)                       # unité et année à côté du libellé
         header.moveSection(8, 4)
@@ -1566,9 +1623,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.fields_table.itemChanged.connect(self.label_edited)
         self.fields_table.verticalHeader().setVisible(False)
         layout.addWidget(self.fields_table)
-        self.quality_button = QPushButton("Rapport de qualité des données…")
-        self.quality_button.setToolTip("Valeurs manquantes, codes d'absence, totaux, pourcentages, doublons, "
-                                       "géométries, sources, unités et années ; exportable.")
+        self.quality_button = QPushButton(tr("Rapport de qualité des données…"))
+        self.quality_button.setToolTip(tr("Valeurs manquantes, codes d'absence, totaux, pourcentages, "
+                                          "doublons, géométries, sources, unités et années ; exportable."))
         self.quality_button.clicked.connect(lambda: self.show_quality_report())
         layout.addWidget(self.quality_button)
         return page
@@ -1653,7 +1710,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.fields_table.setCellWidget(row, 4, check)
             reason = "; ".join(proposal.reasons)
             if proposal.needs_confirmation:
-                reason = "à confirmer — " + reason
+                reason = tr("à confirmer — ") + reason
             self.fields_table.setItem(row, 5, QTableWidgetItem(reason))
             flagged = issues.get(column.name, []) + self.total_note(column.name)
             self.fields_table.setItem(row, 6, QTableWidgetItem(" ; ".join(flagged)))
@@ -1758,19 +1815,22 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.title_edit = QLineEdit()
         self.about_edit = QPlainTextEdit()
         self.about_edit.setMaximumHeight(120)
-        self.about_edit.setPlaceholderText("Le projet en quelques mots : contexte, objectifs, méthode, "
-                                           "chiffres clés… (onglet d'accueil, texte affiché tel quel)")
+        self.about_edit.setPlaceholderText(tr("Le projet en quelques mots : contexte, objectifs, "
+                                              "méthode, chiffres clés… (onglet d'accueil, texte affiché "
+                                              "tel quel)"))
         self.about_facts_edit = QPlainTextEdit()
         self.about_facts_edit.setMaximumHeight(90)
         self.about_facts_edit.setPlaceholderText(
-            "Informations clés, une par ligne : « Territoire : 129 districts », « Période : 2009-2024 »…")
+            tr("Informations clés, une par ligne : « Territoire : 129 districts », « Période : "
+               "2009-2024 »…"))
         self.about_facts_edit.textChanged.connect(self.update_sidebar)
         self.about_title_edit = QLineEdit()
         self.about_title_edit.setPlaceholderText(wizard.ABOUT_TITLE)
         self.about_title_edit.textChanged.connect(self.update_sidebar)
-        self.about_fill_button = QPushButton("Pré-remplir d'après les métadonnées de la couche")
-        self.about_fill_button.setToolTip("Reprend le résumé, les mots-clés, le producteur, la licence, la "
-                                          "date et le nombre d'entités de la couche ; à retoucher ensuite.")
+        self.about_fill_button = QPushButton(tr("Pré-remplir d'après les métadonnées de la couche"))
+        self.about_fill_button.setToolTip(tr("Reprend le résumé, les mots-clés, le producteur, la "
+                                             "licence, la date et le nombre d'entités de la couche ; à "
+                                             "retoucher ensuite."))
         self.about_fill_button.clicked.connect(self.fill_about)
         self.about_edit.textChanged.connect(self.update_sidebar)
         self.variable_box, self.denominator_box = _combo(), _combo()
@@ -1779,16 +1839,17 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.classes_spin.setRange(2, 9)
         self.classes_spin.setValue(5)
         self.thresholds_edit = QLineEdit()
-        self.thresholds_edit.setPlaceholderText("ex. 10 ; 20 ; 30 — limites entre les classes")
-        self.thresholds_edit.setToolTip("Limites entre les classes, du plus petit au plus grand ; la "
-                                        "première classe part du minimum des données, la dernière va "
-                                        "jusqu'au maximum.")
+        self.thresholds_edit.setPlaceholderText(tr("ex. 10 ; 20 ; 30 — limites entre les classes"))
+        self.thresholds_edit.setToolTip(tr("Limites entre les classes, du plus petit au plus grand ; la "
+                                           "première classe part du minimum des données, la dernière va "
+                                           "jusqu'au maximum."))
         self.thresholds_edit.textChanged.connect(lambda _t: self.thresholds_changed())
         self.method_box.currentIndexChanged.connect(lambda _i: self.thresholds_changed())
         self.filter_list = QListWidget()
         self.filter_list.setMaximumHeight(96)
-        self.filter_list.setToolTip("Cochez les champs proposés en filtre dans le dashboard (5 au plus) : "
-                                    "liste à cocher pour une catégorie, curseur pour un nombre.")
+        self.filter_list.setToolTip(tr("Cochez les champs proposés en filtre dans le dashboard (5 au "
+                                       "plus) : liste à cocher pour une catégorie, curseur pour un "
+                                       "nombre."))
         self.filter_list.itemChanged.connect(self.filters_changed)
         self.color_box, self.color_denom_box = _combo(), _combo()
         self.series_list = QListWidget()
@@ -1796,19 +1857,19 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.dot_spin = QDoubleSpinBox()
         self.dot_spin.setRange(0, 1e9)
         self.dot_spin.setDecimals(0)
-        self.dot_spin.setSpecialValueText("Automatique")
-        self.fixed_check = QCheckBox("Symboles de même taille")
-        self.flannery_check = QCheckBox("Compensation de Flannery (tailles perçues)")
+        self.dot_spin.setSpecialValueText(tr("Automatique"))
+        self.fixed_check = QCheckBox(tr("Symboles de même taille"))
+        self.flannery_check = QCheckBox(tr("Compensation de Flannery (tailles perçues)"))
         self.thematic_rows: dict[str, QWidget] = {}
         self.dashboard_rows: list[QWidget] = []
-        self.advanced_box = QgsCollapsibleGroupBox("Réglages avancés")
+        self.advanced_box = QgsCollapsibleGroupBox(tr("Réglages avancés"))
         self.advanced_box.setSaveCollapsedState(False)
         self.advanced_box.setCollapsed(True)
         advanced = QVBoxLayout(self.advanced_box)
-        for label, widget in (("Titre", self.title_edit),
-                              ("Onglet d'accueil : intitulé", self.about_title_edit),
-                              ("Onglet d'accueil : informations clés", self.about_facts_edit),
-                              ("Onglet d'accueil : texte (mise en forme : # titre, **gras**, - liste)",
+        for label, widget in ((tr("Titre"), self.title_edit),
+                              (tr("Onglet d'accueil : intitulé"), self.about_title_edit),
+                              (tr("Onglet d'accueil : informations clés"), self.about_facts_edit),
+                              (tr("Onglet d'accueil : texte (mise en forme : # titre, **gras**, - liste)"),
                                self.about_edit),
                               ("", self.about_fill_button)):
             self.dashboard_rows.append(self._row(label, widget))
@@ -1817,27 +1878,27 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.confirm_variable_button.setVisible(False)
         self.confirm_variable_button.clicked.connect(self.confirm_variable)
         for label, widget, fine in (
-                ("Variable à cartographier", self.variable_box, False),
-                ("Représentation", self.template_box, False),
-                ("Couleur selon (seconde variable)", self.color_box, False),
-                ("Champs représentés (8 au plus)", self.series_list, False),
-                ("Rapporter à (dénominateur)", self.denominator_box, True),
-                ("Classification", self.method_box, True),
-                ("Nombre de classes", self.classes_spin, True),
-                ("Seuils (saisie manuelle)", self.thresholds_edit, True),
-                ("Couleur : rapporter à", self.color_denom_box, True),
-                ("Un point représente", self.dot_spin, True), ("", self.fixed_check, True),
-                ("Cercles", self.flannery_check, True),
-                ("Filtres du dashboard", self.filter_list, False)):
+                (tr("Variable à cartographier"), self.variable_box, False),
+                (tr("Représentation"), self.template_box, False),
+                (tr("Couleur selon (seconde variable)"), self.color_box, False),
+                (tr("Champs représentés (8 au plus)"), self.series_list, False),
+                (tr("Rapporter à (dénominateur)"), self.denominator_box, True),
+                (tr("Classification"), self.method_box, True),
+                (tr("Nombre de classes"), self.classes_spin, True),
+                (tr("Seuils (saisie manuelle)"), self.thresholds_edit, True),
+                (tr("Couleur : rapporter à"), self.color_denom_box, True),
+                (tr("Un point représente"), self.dot_spin, True), ("", self.fixed_check, True),
+                (tr("Cercles"), self.flannery_check, True),
+                (tr("Filtres du dashboard"), self.filter_list, False)):
             holder = self._row(label, widget)
             (advanced if fine else layout).addWidget(holder)
             self.thematic_rows[label] = holder
             if widget is self.template_box:
                 holder.layout().addWidget(self.template_grid)
                 self.template_box.setVisible(False)          # les vignettes le remplacent à l'écran
-        layout.insertWidget(layout.indexOf(self.thematic_rows["Représentation"]) + 1,
+        layout.insertWidget(layout.indexOf(self.thematic_rows[tr("Représentation")]) + 1,
                             self.confirm_variable_button)
-        layout.addWidget(self._row("Couches superposées (camps, sites…)", self._overlay_widget()))
+        layout.addWidget(self._row(tr("Couches superposées (camps, sites…)"), self._overlay_widget()))
         layout.addWidget(self.advanced_box)
         self.color_box.activated.connect(self.show_advice)
         self.color_denom_box.activated.connect(self.show_advice)
@@ -1845,23 +1906,23 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.flannery_check.toggled.connect(self.show_advice)
         for key, label in CLASSIFICATION_LABELS.items():
             self.method_box.addItem(label, key)
-        self.dashboard_rows.insert(1, self._row("En-tête : logo et marque", self._header_widget()))
+        self.dashboard_rows.insert(1, self._row(tr("En-tête : logo et marque"), self._header_widget()))
         self.layout_box = _combo()
-        self.layout_box.addItem("Une seule page, plus l'onglet Sources", "single")
-        self.layout_box.addItem("Onglets : Carte, Analyse, Sources", "tabs")
-        self.dashboard_rows.append(self._row("Disposition", self.layout_box))
+        self.layout_box.addItem(tr("Une seule page, plus l'onglet Sources"), "single")
+        self.layout_box.addItem(tr("Onglets : Carte, Analyse, Sources"), "tabs")
+        self.dashboard_rows.append(self._row(tr("Disposition"), self.layout_box))
         self.page_title_edits: dict[str, QLineEdit] = {}
         self.page_title_rows: dict[str, QWidget] = {}
         for key, default in DEFAULT_PAGE_TITLES.items():
             edit = QLineEdit()
             edit.setPlaceholderText(default)
             edit.setMaxLength(60)
-            holder = self._row(f"Nom de l'onglet « {default} »", edit)
+            holder = self._row(tr("Nom de l'onglet « {0} »").format(default), edit)
             self.page_title_edits[key], self.page_title_rows[key] = edit, holder
         self.layout_box.currentIndexChanged.connect(self.layout_changed)
         self.layout_box.activated.connect(self.reset_tabs)
-        self.layout_box.setToolTip("Onglets de départ ; la structure, à gauche, permet d'en ajouter, "
-                                   "de les renommer et d'y ranger les éléments.")
+        self.layout_box.setToolTip(tr("Onglets de départ ; la structure, à gauche, permet d'en ajouter, "
+                                      "de les renommer et d'y ranger les éléments."))
         self.layout_changed()
         self.advice = QLabel()
         self.advice.setWordWrap(True)
@@ -1877,9 +1938,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
-        self.logo_button = QPushButton("Choisir un logo…")
-        self.logo_button.setToolTip("PNG, JPG ou SVG, 500 Ko au plus. Copié dans le dashboard exporté.")
-        self.logo_remove = QPushButton("Retirer")
+        self.logo_button = QPushButton(tr("Choisir un logo…"))
+        self.logo_button.setToolTip(tr("PNG, JPG ou SVG, 500 Ko au plus. Copié dans le dashboard "
+                                       "exporté."))
+        self.logo_remove = QPushButton(tr("Retirer"))
         row.addWidget(self.logo_button, 1)
         row.addWidget(self.logo_remove)
         layout.addLayout(row)
@@ -1887,9 +1949,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.logo_label.setWordWrap(True)
         layout.addWidget(self.logo_label)
         self.logo_alt, self.brand_edit = QLineEdit(), QLineEdit()
-        self.logo_alt.setPlaceholderText("Texte alternatif du logo (lu par les lecteurs d'écran)")
+        self.logo_alt.setPlaceholderText(tr("Texte alternatif du logo (lu par les lecteurs d'écran)"))
         self.logo_alt.setMaxLength(MAX_ALT)
-        self.brand_edit.setPlaceholderText("Nom de marque affiché à côté (facultatif)")
+        self.brand_edit.setPlaceholderText(tr("Nom de marque affiché à côté (facultatif)"))
         self.brand_edit.setMaxLength(MAX_BRAND)
         layout.addWidget(self.logo_alt)
         layout.addWidget(self.brand_edit)
@@ -1904,13 +1966,14 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def choose_logo(self, file: str | None = None) -> None:
         if file is None:
-            file, _ = QFileDialog.getOpenFileName(self, "Logo de l'en-tête", "",
-                                                  "Images (" + " ".join(f"*{e}" for e in LOGO_TYPES) + ")")
+            patterns = " ".join(f"*{e}" for e in LOGO_TYPES)
+            filter_ = tr("Images (") + patterns + ")"
+            file, _ = QFileDialog.getOpenFileName(self, tr("Logo de l'en-tête"), "", filter_)
             if not file:
                 return
         problem = logo_problem(file)
         if problem:
-            self.logo_label.setText(f"Logo refusé : {problem}.")
+            self.logo_label.setText(tr("Logo refusé : {0}.").format(problem))
             return
         self.set_header(dict(self.header_settings(), logo=file))
 
@@ -1949,11 +2012,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.fill_thematic()
         candidates = wizard.filter_candidates(self.table, self.roles)
         self.set_filter_choices(candidates, filters_before)
-        notes = [f"Le filtre « {name} » n'est plus possible (rôle ou données modifiés)."
+        notes = [tr("Le filtre « {0} » n'est plus possible (rôle ou données modifiés).").format(
+                     name)
                  for name in filters_before if name not in candidates]
-        notes += [f"Graphique « {self.chart_label(c)} » : {problem}." for c in self.charts
+        notes += [tr("Graphique « {0} » : {1}.").format(self.chart_label(c), problem) for c in self.charts
                   if (problem := self.chart_problem(c))]
-        for box, what in ((self.variable_box, "La variable"),):
+        for box, what in ((self.variable_box, tr("La variable")),):
             wanted = previous[box]
             if not wanted:
                 continue
@@ -1961,8 +2025,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             if index >= 0:
                 box.setCurrentIndex(index)
             else:
-                notes.append(f"{what} « {wanted} » n'est plus possible (rôle ou données modifiés) : "
-                             "choisissez-en un autre.")
+                notes.append(tr("{0} « {1} » n'est plus possible (rôle ou données modifiés) : "
+                                "choisissez-en un autre.").format(what, wanted))
         for box in boxes:
             box.blockSignals(False)
         self.map_notes = notes
@@ -1976,7 +2040,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         series = self.checked_series() if series is None else series
         numeric = wizard.numeric_fields(self.table, self.roles)
         for box, wanted, empty in ((self.color_box, color, None),
-                                   (self.color_denom_box, denominator, "(aucun)")):
+                                   (self.color_denom_box, denominator, tr("(aucun)"))):
             box.blockSignals(True)
             self._fill_combo(box, numeric, wanted, empty)
             box.blockSignals(False)
@@ -2003,13 +2067,13 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if template in SERIES_TEMPLATES:
             least = min_series(template)
             if not least <= len(self.checked_series()) <= MAX_PARTS:
-                return f"Cochez de {least} à {MAX_PARTS} champs à représenter."
+                return tr("Cochez de {0} à {1} champs à représenter.").format(least, MAX_PARTS)
         elif not self.variable_box.currentData():
-            return "Choisissez la variable à cartographier."
+            return tr("Choisissez la variable à cartographier.")
         elif self.variable_box.currentData() not in wizard.numeric_fields(self.table, self.roles):
-            return "Choisissez une variable numérique à cartographier."
+            return tr("Choisissez une variable numérique à cartographier.")
         elif template in (*SIZE_COLOR, "bivariate") and not self.color_box.currentData():
-            return "Choisissez la seconde variable."
+            return tr("Choisissez la seconde variable.")
         return ""
 
     def checked_filters(self) -> list[str]:
@@ -2033,12 +2097,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.filter_list.blockSignals(True)
             item.setCheckState(Qt.CheckState.Unchecked)
             self.filter_list.blockSignals(False)
-            self.status_label.setText(f"Au plus {MAX_FILTERS} filtres.")
+            self.status_label.setText(tr("Au plus {0} filtres.").format(MAX_FILTERS))
 
     def on_variable_changed(self) -> None:
         self.denominator_box.blockSignals(True)
         self.denominator_box.clear()
-        self.denominator_box.addItem("(aucun)", "")
+        self.denominator_box.addItem(tr("(aucun)"), "")
         variable = self.variable_box.currentData()
         if variable:
             for name in wizard.denominator_candidates(self.table, self.roles, variable):
@@ -2087,7 +2151,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 if (key not in ("dots", "bivariate", "cartogram") or geometry is Geometry.POLYGON) and (
                         key != "dorling" or geometry is not Geometry.LINE):
                     self.template_box.addItem(THEMATIC_LABELS[key], key)
-        self.template_box.addItem("Pas de carte (chiffres, graphiques, tableau)", wizard.NO_MAP)
+        self.template_box.addItem(tr("Pas de carte (chiffres, graphiques, tableau)"), wizard.NO_MAP)
         self.template_box.setCurrentIndex(0)
         if self._keep and self._keep.get("template"):
             index = self.template_box.findData(self._keep["template"])
@@ -2109,8 +2173,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.template_grid.setCurrentRow(self.template_box.currentIndex())
         self.template_grid.blockSignals(False)
         unconfirmed = bool(variable) and self.needs_confirmation(variable)
-        self.confirm_variable_button.setText(f"Confirmer « {variable} » comme mesure")
-        self.confirm_variable_button.setVisible(unconfirmed and "Confirmez" in self.map_problem())
+        self.confirm_variable_button.setText(tr("Confirmer « {0} » comme mesure").format(variable))
+        self.confirm_variable_button.setVisible(unconfirmed and tr("Confirmez") in self.map_problem())
         lines = list(self.map_notes)
         problem = self.map_problem()
         if problem:
@@ -2118,38 +2182,41 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         item = self.selected_recommendation()
         if item is not None:
             lines.append(f"<b>{TEMPLATE_LABELS[item.template]}</b> : {item.why}.")
-            lines += [f"Limite : {x}." for x in item.limits]
+            lines += [tr("Limite : {0}.").format(x) for x in item.limits]
             if item.alternatives:
                 names = [TEMPLATE_LABELS.get(a, a) for a in item.alternatives if a]
                 if names:
-                    lines.append("Alternatives : " + ", ".join(names))
-            lines += [f"Piste : {x}." for x in item.transformations]
+                    lines.append(tr("Alternatives : ") + ", ".join(names))
+            lines += [tr("Piste : {0}.").format(x) for x in item.transformations]
         elif self.qgis_style():
-            lines.append("<b>Style de la couche QGIS</b> : les classes, couleurs, contours et libellés "
-                         "réglés dans QGIS sont repris tels quels (relus à chaque export).")
-            lines.append("Limite : motifs, dégradés et symboles composés sont réduits à une couleur "
-                         "de remplissage et un contour.")
+            lines.append(tr("<b>Style de la couche QGIS</b> : les classes, couleurs, contours et "
+                            "libellés réglés dans QGIS sont repris tels quels (relus à chaque export)."))
+            lines.append(tr("Limite : motifs, dégradés et symboles composés sont réduits à une couleur "
+                            "de remplissage et un contour."))
         elif self.qgis_diagram():
             problem = diagram_problem(self.layer)
             if not problem:
                 diagram = read_layer_diagram(self.layer)
                 kind = THEMATIC_LABELS[diagram.template].lower()
-                lines.append(f"<b>Diagrammes de la couche</b> : {kind} ; "
-                             f"champs : {', '.join(self.display(n) for n in diagram.fields)}. Champs, "
-                             "couleurs et taille sont relus dans la couche à chaque export.")
+                lines.append(tr("<b>Diagrammes de la couche</b> : {0} ; champs : {1}. Champs, couleurs "
+                                "et taille sont relus dans la couche à chaque export.").format(
+                                 kind,
+                                 ', '.join(self.display(n) for n in diagram.fields)))
         elif self.thematic_template():
             lines.append(f"<b>{THEMATIC_LABELS[self.thematic_template()]}</b> : "
                          f"{THEMATIC_ADVICE[self.thematic_template()]}")
         elif self.no_map():
-            lines.append("<b>Pas de carte</b> : le dashboard montre les chiffres, graphiques et tableau ; "
-                         "aucune géométrie n'est exportée.")
+            lines.append(tr("<b>Pas de carte</b> : le dashboard montre les chiffres, graphiques et "
+                            "tableau ; aucune géométrie n'est exportée."))
             if self.geometry() is None:
-                lines.append("La couche n'a pas de géométrie : c'est la seule possibilité.")
+                lines.append(tr("La couche n'a pas de géométrie : c'est la seule possibilité."))
         elif variable:
-            lines.append("Aucune représentation possible pour cette variable.")
+            lines.append(tr("Aucune représentation possible pour cette variable."))
         for item in self.recommendation_items:
             if item.verdict == "impossible" and item is not self.selected_recommendation():
-                lines.append(f"{TEMPLATE_LABELS[item.template]} impossible : {item.why}.")
+                lines.append(tr("{0} impossible : {1}.").format(
+                                 TEMPLATE_LABELS[item.template],
+                                 item.why))
         self.advice.setText("<br>".join(lines))
         template = self.thematic_template()
         classified = self.template_box.currentData() == "choropleth" or \
@@ -2158,11 +2225,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.denominator_box.setEnabled(not self.no_map() and not from_layer
                                         and template in (None, "bivariate"))
         self.method_box.setEnabled(classified)
-        shown = {"Couleur selon (seconde variable)": template in (*SIZE_COLOR, "bivariate"),
-                 "Couleur : rapporter à": template in (*SIZE_COLOR, "bivariate"),
-                 "Champs représentés (8 au plus)": template in SERIES_TEMPLATES,
-                 "Un point représente": template == "dots", "": template in ("pie", "stacked"),
-                 "Cercles": self.template_box.currentData() in CIRCLE_TEMPLATES}
+        shown = {tr("Couleur selon (seconde variable)"): template in (*SIZE_COLOR, "bivariate"),
+                 tr("Couleur : rapporter à"): template in (*SIZE_COLOR, "bivariate"),
+                 tr("Champs représentés (8 au plus)"): template in SERIES_TEMPLATES,
+                 tr("Un point représente"): template == "dots", "": template in ("pie", "stacked"),
+                 tr("Cercles"): self.template_box.currentData() in CIRCLE_TEMPLATES}
         for label, visible in shown.items():
             self.thematic_rows[label].setVisible(visible)
         self.thresholds_changed()
@@ -2179,7 +2246,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def map_problem(self) -> str:
         if self.table is None:
-            return "Lisez d'abord les données."
+            return tr("Lisez d'abord les données.")
         if self.hierarchy_problem():
             return self.hierarchy_problem()
         variable = self.variable_box.currentData()
@@ -2188,19 +2255,21 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.qgis_diagram():
             problem = diagram_problem(self.layer)
             if problem:
-                problem = f"Diagramme de la couche non repris : {problem}."
+                problem = tr("Diagramme de la couche non repris : {0}.").format(problem)
             return problem or self.cards_problem() or self.charts_problem()
         if self.thematic_template():
             problem = self.thematic_problem()
             if not problem and self.method_box.currentData() == "manual":
-                problem = "Seuils manuels : réservés à la carte choroplèthe ; choisissez une méthode."
+                problem = tr("Seuils manuels : réservés à la carte choroplèthe ; choisissez une méthode.")
             return problem or self.cards_problem() or self.charts_problem()
         if not variable:
-            return "Aucun champ cartographiable : confirmez au moins un champ numérique (section Champs)."
+            return tr("Aucun champ cartographiable : confirmez au moins un champ numérique (section "
+                      "Champs).")
         if self.needs_confirmation(variable):
-            return f"Confirmez d'abord le rôle de « {variable} » (bouton ci-dessous ou section Champs)."
+            return tr("Confirmez d'abord le rôle de « {0} » (bouton ci-dessous ou section Champs).").format(
+                       variable)
         if self.template_box.currentData() is None:
-            return "Aucune représentation possible."
+            return tr("Aucune représentation possible.")
         if self.template_box.currentData() == "choropleth" and self.method_box.currentData() == "manual":
             problem = wizard.parse_thresholds(self.thresholds_edit.text())[1]
             if problem:
@@ -2223,7 +2292,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         for card in self.current_cards():
             problem = self.card_problem(card)
             if problem:
-                return f"Carte « {card.label or '?'} » : {problem} (section Chiffres)."
+                return tr("Carte « {0} » : {1} (section Chiffres).").format(
+                           card.label or '?',
+                           problem)
         return ""
 
     # ---- page : cartes d'indicateurs
@@ -2235,40 +2306,41 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.card_list = QListWidget()               # chiffre réglé ; choisi dans la structure
         self.card_list.setVisible(False)
         left.addWidget(self.card_list)
-        self.card_add, self.card_remove = QPushButton("Ajouter une carte"), QPushButton("Supprimer")
-        self.card_reset = QPushButton("Revenir aux cartes proposées")
-        self.card_catalogue = QPushButton("Catalogue d'indicateurs…")
-        self.card_keep = QPushButton("Garder cette carte dans mon catalogue")
+        self.card_add, self.card_remove = QPushButton(tr("Ajouter une carte")), QPushButton(tr("Supprimer"))
+        self.card_reset = QPushButton(tr("Revenir aux cartes proposées"))
+        self.card_catalogue = QPushButton(tr("Catalogue d'indicateurs…"))
+        self.card_keep = QPushButton(tr("Garder cette carte dans mon catalogue"))
         for button in (self.card_add, self.card_catalogue, self.card_remove):
             button.setVisible(False)                 # « Ajouter » et « Supprimer » de la structure
             left.addWidget(button)
         form = QVBoxLayout()
         outer.addLayout(form, 1)
-        intro = QLabel("Un chiffre du tableau de bord, recalculé quand on filtre ou qu'on sélectionne une "
-                       "entité. Les valeurs absentes sont écartées du calcul.")
+        intro = QLabel(tr("Un chiffre du tableau de bord, recalculé quand on filtre ou qu'on "
+                          "sélectionne une entité. Les valeurs absentes sont écartées du calcul."))
         intro.setWordWrap(True)
         form.addWidget(intro)
         self.card_title, self.card_unit = QLineEdit(), QLineEdit()
         self.card_subtitle, self.card_source = QLineEdit(), QLineEdit()
         self.card_year = QLineEdit()
         self.card_year.setMaxLength(MAX_YEAR)
-        self.card_year.setPlaceholderText("celle du champ")
+        self.card_year.setPlaceholderText(tr("celle du champ"))
         self.card_calc, self.card_field, self.card_denominator = _combo(), _combo(), _combo()
         self.card_dataset = _combo()
         self.card_decimals = _combo()
-        self.card_decimals.addItem("Automatique", None)
+        self.card_decimals.addItem(tr("Automatique"), None)
         for digits in range(0, 5):
-            self.card_decimals.addItem(f"{digits} décimale(s)", digits)
+            self.card_decimals.addItem(tr("{0} décimale(s)").format(digits), digits)
         for key, label in wizard.CARD_CALCS.items():
             self.card_calc.addItem(label, key)
-        self.card_field_label, self.card_denominator_label = QLabel("Champ"), QLabel("Divisé par")
-        for label, widget in (("Titre", self.card_title), ("Données", self.card_dataset),
-                              ("Calcul", self.card_calc),
+        self.card_field_label, self.card_denominator_label = QLabel(tr("Champ")), QLabel(tr("Divisé par"))
+        for label, widget in ((tr("Titre"), self.card_title), (tr("Données"), self.card_dataset),
+                              (tr("Calcul"), self.card_calc),
                               (self.card_field_label, self.card_field),
                               (self.card_denominator_label, self.card_denominator),
-                              ("Unité", self.card_unit), ("Année ou période", self.card_year),
-                              ("Décimales", self.card_decimals),
-                              ("Sous-titre", self.card_subtitle), ("Source affichée", self.card_source)):
+                              (tr("Unité"), self.card_unit), (tr("Année ou période"), self.card_year),
+                              (tr("Décimales"), self.card_decimals),
+                              (tr("Sous-titre"), self.card_subtitle), (tr("Source affichée"),
+                                        self.card_source)):
             row = QHBoxLayout()
             row.addWidget(label if isinstance(label, QLabel) else QLabel(label))
             row.addWidget(widget)
@@ -2294,12 +2366,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def card_problem(self, card: Indicator) -> str:
         table, roles, _columns = self.data_of(card.dataset)
         if table is None:
-            return "table complémentaire retirée ou pas encore lue"
+            return tr("table complémentaire retirée ou pas encore lue")
         return wizard.card_problem(card, table, roles)
 
     def card_label(self, card: Indicator) -> str:
         problem = self.card_problem(card) if self.table is not None else ""
-        return f"⚠ {card.label or '(sans titre)'}" if problem else card.label
+        return f"⚠ {card.label or tr('(sans titre)')}" if problem else card.label
 
     def fill_cards(self, select: int = 0) -> None:
         if self.table is None:
@@ -2331,7 +2403,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         for key, name in self.datasets():
             self.card_dataset.addItem(name, key or "")
         if dataset and self.card_dataset.findData(dataset) < 0:
-            self.card_dataset.addItem(f"(table retirée : {dataset})", dataset)
+            self.card_dataset.addItem(tr("(table retirée : {0})").format(dataset), dataset)
         self.card_dataset.setCurrentIndex(max(0, self.card_dataset.findData(dataset or "")))
         table, roles, _columns = self.data_of(dataset)
         numeric = wizard.numeric_fields(table, roles) if table is not None else []
@@ -2360,7 +2432,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         kind = self.card_calc.currentData()
         self.card_field.setVisible(kind != "count")
         self.card_field_label.setVisible(kind != "count")
-        self.card_field_label.setText("Numérateur" if kind == "ratio" else "Champ")
+        self.card_field_label.setText(tr("Numérateur") if kind == "ratio" else tr("Champ"))
         self.card_denominator.setVisible(kind == "ratio")
         self.card_denominator_label.setVisible(kind == "ratio")
 
@@ -2403,23 +2475,22 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         card = cards[row]
         problem = self.card_problem(card)
         if problem:
-            self.card_value.setText(f"<b>À corriger</b> : {problem}.")
+            self.card_value.setText(tr("<b>À corriger</b> : {0}.").format(problem))
             return
         value = compute(card, self.data_of(card.dataset)[2]).value
         if value is None:
-            self.card_value.setText("Valeur actuelle : aucune valeur utilisable.")
+            self.card_value.setText(tr("Valeur actuelle : aucune valeur utilisable."))
             return
         digits = card.decimals if card.decimals is not None else (0 if float(value).is_integer() else 1)
-        unit = f" {card.unit}" if card.unit else ""
-        self.card_value.setText(f"Valeur actuelle sur toutes les entités : <b>{value:,.{digits}f}{unit}</b>"
-                                .replace(",", " "))
+        self.card_value.setText(tr("Valeur actuelle sur toutes les entités : <b>{0}</b>").format(
+                                    format_number(value, card.unit, digits)))
 
     def add_card(self) -> None:
         if self.table is None:
             return
         cards = list(self.current_cards())
         if len(cards) >= MAX_CARDS:
-            self.status_label.setText(f"Au plus {MAX_CARDS} cartes.")
+            self.status_label.setText(tr("Au plus {0} cartes.").format(MAX_CARDS))
             return
         used = {c.id for c in cards}
         number = next(n for n in range(1, 100) if f"card-{n}" not in used)
@@ -2454,7 +2525,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         added = 0
         for entry in dialog.chosen():
             if len(cards) >= MAX_CARDS:
-                self.status_label.setText(f"Au plus {MAX_CARDS} cartes.")
+                self.status_label.setText(tr("Au plus {0} cartes.").format(MAX_CARDS))
                 break
             cards.append(replace(catalogue.to_card(entry, {c.id for c in cards}), dataset=dataset))
             added += 1
@@ -2462,7 +2533,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.cards = cards
             self.fill_cards(len(cards) - 1)
             self.update_buttons()
-            self.status_label.setText(f"{added} carte(s) ajoutée(s) depuis le catalogue.")
+            self.status_label.setText(tr("{0} carte(s) ajoutée(s) depuis le catalogue.").format(
+                                          added))
 
     def keep_card(self) -> None:
         """Enregistre la carte choisie dans le catalogue personnel, pour les prochains dashboards."""
@@ -2477,9 +2549,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             entries = [e for e in entries if e.key != entry.key] + [entry]
             catalogue.save_file(path, entries)
         except (catalogue.CatalogueError, OSError) as error:
-            self.status_label.setText(f"Catalogue personnel inchangé : {error}")
+            self.status_label.setText(tr("Catalogue personnel inchangé : {0}").format(error))
             return
-        self.status_label.setText(f"« {entry.label} » est gardée dans votre catalogue ({path}).")
+        self.status_label.setText(tr("« {0} » est gardée dans votre catalogue ({1}).").format(
+                                      entry.label,
+                                      path))
 
     def reset_cards(self) -> None:
         self.cards = None
@@ -2525,15 +2599,16 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_list = QListWidget()              # graphique réglé ; choisi dans la structure
         self.chart_list.setVisible(False)
         left.addWidget(self.chart_list)
-        self.chart_add, self.chart_remove = QPushButton("Ajouter un graphique"), QPushButton("Supprimer")
+        self.chart_add, self.chart_remove = QPushButton(tr("Ajouter un graphique")), QPushButton(tr(
+                                        "Supprimer"))
         for button in (self.chart_add, self.chart_remove):
             button.setVisible(False)
             left.addWidget(button)
         form = QVBoxLayout()
         outer.addLayout(form, 1)
-        intro = QLabel("Un graphique n'a pas besoin de carte : pyramide des âges, répartition d'activités, "
-                       "comparaison de catégories. Il est recalculé (somme des lignes visibles) quand on "
-                       "filtre ou qu'on sélectionne.")
+        intro = QLabel(tr("Un graphique n'a pas besoin de carte : pyramide des âges, répartition "
+                          "d'activités, comparaison de catégories. Il est recalculé (somme des lignes "
+                          "visibles) quand on filtre ou qu'on sélectionne."))
         intro.setWordWrap(True)
         form.addWidget(intro)
         self.chart_title, self.chart_unit, self.chart_source = QLineEdit(), QLineEdit(), QLineEdit()
@@ -2552,8 +2627,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_bins.setValue(DEFAULT_BINS)
         for key, label in PERIODS.items():
             self.chart_period.addItem(label, key)
-        self.chart_format.addItem("Une ligne par classe (champ de classe)", "long")
-        self.chart_format.addItem("Un couple de champs par classe", "wide")
+        self.chart_format.addItem(tr("Une ligne par classe (champ de classe)"), "long")
+        self.chart_format.addItem(tr("Un couple de champs par classe"), "wide")
         for key, label in CHART_KINDS.items():
             self.chart_kind.addItem(label, key)
         self.chart_series = QListWidget()
@@ -2561,52 +2636,53 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_lines = QListWidget()              # valeurs tracées : décocher pour en écarter
         self.chart_lines.setMaximumHeight(150)
         self.chart_bands = QTableWidget(0, 3)
-        self.chart_bands.setHorizontalHeaderLabels(["Classe", "Côté gauche", "Côté droit"])
+        self.chart_bands.setHorizontalHeaderLabels([tr("Classe"), tr("Côté gauche"), tr("Côté droit")])
         self.chart_bands.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.chart_bands.setMaximumHeight(160)
-        self.band_add, self.band_remove = QPushButton("Ajouter une classe"), QPushButton("Retirer la classe")
+        self.band_add, self.band_remove = QPushButton(tr("Ajouter une classe")), QPushButton(tr(
+                                        "Retirer la classe"))
         bands_buttons = QWidget()
         bands_row = QHBoxLayout(bands_buttons)
         bands_row.setContentsMargins(0, 0, 0, 0)
         bands_row.addWidget(self.band_add)
         bands_row.addWidget(self.band_remove)
-        self.chart_percent = QCheckBox("Afficher en part du total (%)")
+        self.chart_percent = QCheckBox(tr("Afficher en part du total (%)"))
         self.chart_display = _combo()
-        self.chart_display.setToolTip("Camembert : parts d'un tout (une seule série). "
-                                      "Courbe : catégories dans leur ordre (années, classes…).")
+        self.chart_display.setToolTip(tr("Camembert : parts d'un tout (une seule série). Courbe : "
+                                         "catégories dans leur ordre (années, classes…)."))
         self.chart_decimals = _combo()
-        self.chart_decimals.addItem("Automatique", None)
+        self.chart_decimals.addItem(tr("Automatique"), None)
         for digits in range(0, 5):
-            self.chart_decimals.addItem(f"{digits} décimale(s)", digits)
+            self.chart_decimals.addItem(tr("{0} décimale(s)").format(digits), digits)
         self.chart_rows: dict[str, QWidget] = {}
         for key, label, widget in (
-                ("title", "Titre", self.chart_title), ("dataset", "Données", self.chart_dataset),
-                ("kind", "Type", self.chart_kind), ("display", "Affichage", self.chart_display),
-                ("format", "Données de la pyramide", self.chart_format),
-                ("category", "Catégorie (ou classe)", self.chart_category),
-                ("x", "Axe horizontal", self.chart_x), ("y", "Axe vertical", self.chart_y),
-                ("denominator", "Rapporté à (taux)", self.chart_denom),
-                ("bins", "Nombre de classes", self.chart_bins),
-                ("label", "Nom des points", self.chart_point),
-                ("date", "Champ de dates", self.chart_date), ("period", "Période", self.chart_period),
-                ("indicator", "Valeur", self.chart_indicator),
-                ("series", "Champs (séries)", self.chart_series),
-                ("left", "Côté gauche", self.chart_left), ("right", "Côté droit", self.chart_right),
-                ("bands", "Classes", self.chart_bands), ("bandbuttons", "", bands_buttons),
-                ("origin", "Origine", self.chart_origin),
-                ("destination", "Destination", self.chart_destination),
-                ("value", "Valeur du flux", self.chart_value),
-                ("split", "Comparer deux valeurs de", self.chart_split),
-                ("splitA", "Première valeur", self.chart_split_a),
-                ("splitB", "Seconde valeur (en contour)", self.chart_split_b),
-                ("exclude", "Lignes tracées (décochez pour en écarter)", self.chart_lines),
-                ("left2", "ou seconde pyramide : gauche", self.chart_left2),
-                ("right2", "seconde pyramide : droite", self.chart_right2),
-                ("leftLabel", "Libellé gauche", self.chart_left_label),
-                ("rightLabel", "Libellé droit", self.chart_right_label),
-                ("percent", "", self.chart_percent), ("unit", "Unité", self.chart_unit),
-                ("decimals", "Décimales", self.chart_decimals),
-                ("source", "Source affichée", self.chart_source)):
+                ("title", tr("Titre"), self.chart_title), ("dataset", tr("Données"), self.chart_dataset),
+                ("kind", tr("Type"), self.chart_kind), ("display", tr("Affichage"), self.chart_display),
+                ("format", tr("Données de la pyramide"), self.chart_format),
+                ("category", tr("Catégorie (ou classe)"), self.chart_category),
+                ("x", tr("Axe horizontal"), self.chart_x), ("y", tr("Axe vertical"), self.chart_y),
+                ("denominator", tr("Rapporté à (taux)"), self.chart_denom),
+                ("bins", tr("Nombre de classes"), self.chart_bins),
+                ("label", tr("Nom des points"), self.chart_point),
+                ("date", tr("Champ de dates"), self.chart_date), ("period", tr("Période"), self.chart_period),
+                ("indicator", tr("Valeur"), self.chart_indicator),
+                ("series", tr("Champs (séries)"), self.chart_series),
+                ("left", tr("Côté gauche"), self.chart_left), ("right", tr("Côté droit"), self.chart_right),
+                ("bands", tr("Classes"), self.chart_bands), ("bandbuttons", "", bands_buttons),
+                ("origin", tr("Origine"), self.chart_origin),
+                ("destination", tr("Destination"), self.chart_destination),
+                ("value", tr("Valeur du flux"), self.chart_value),
+                ("split", tr("Comparer deux valeurs de"), self.chart_split),
+                ("splitA", tr("Première valeur"), self.chart_split_a),
+                ("splitB", tr("Seconde valeur (en contour)"), self.chart_split_b),
+                ("exclude", tr("Lignes tracées (décochez pour en écarter)"), self.chart_lines),
+                ("left2", tr("ou seconde pyramide : gauche"), self.chart_left2),
+                ("right2", tr("seconde pyramide : droite"), self.chart_right2),
+                ("leftLabel", tr("Libellé gauche"), self.chart_left_label),
+                ("rightLabel", tr("Libellé droit"), self.chart_right_label),
+                ("percent", "", self.chart_percent), ("unit", tr("Unité"), self.chart_unit),
+                ("decimals", tr("Décimales"), self.chart_decimals),
+                ("source", tr("Source affichée"), self.chart_source)):
             holder = QWidget()
             row = QVBoxLayout(holder)
             row.setContentsMargins(0, 0, 0, 0)
@@ -2617,12 +2693,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_status = QLabel()
         self.chart_status.setWordWrap(True)
         form.addWidget(self.chart_status)
-        self.chart_skip_totals = QCheckBox("Écarter les lignes « Total » (sous-totaux, ensemble)")
+        self.chart_skip_totals = QCheckBox(tr("Écarter les lignes « Total » (sous-totaux, ensemble)"))
         form.addWidget(self.chart_skip_totals)
         self.chart_total_note = QLabel()
         self.chart_total_note.setWordWrap(True)
         form.addWidget(self.chart_total_note)
-        self.chart_drop_total = QPushButton("Retirer le total des séries")
+        self.chart_drop_total = QPushButton(tr("Retirer le total des séries"))
         form.addWidget(self.chart_drop_total)
         self.chart_skip_totals.toggled.connect(self.chart_edited)
         self.chart_drop_total.clicked.connect(self.drop_chart_totals)
@@ -2666,18 +2742,20 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.table is None:
             return ""
         if self.data_of(options.get("dataset"))[0] is None:
-            return "table complémentaire retirée ou pas encore lue"
+            return tr("table complémentaire retirée ou pas encore lue")
         return chart_problem(options, *self.chart_sets(options.get("dataset")))
 
     def charts_problem(self) -> str:
         for options in self.charts:
             problem = self.chart_problem(options)
             if problem:
-                return f"Graphique « {self.chart_label(options)} » : {problem} (réglages du graphique)."
+                return tr("Graphique « {0} » : {1} (réglages du graphique).").format(
+                           self.chart_label(options),
+                           problem)
         return ""
 
     def chart_label(self, options: dict) -> str:
-        cards = {c.id: c.label for c in self.current_cards()} | {"n": "Entités"}
+        cards = {c.id: c.label for c in self.current_cards()} | {"n": tr("Entités")}
         names = {} if options.get("dataset") else self.effective_labels()
         return default_title(options, cards.get(options.get("indicator")), names)
 
@@ -2728,7 +2806,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             for key, name in self.datasets():
                 self.chart_dataset.addItem(name, key or "")
             if dataset and self.chart_dataset.findData(dataset) < 0:
-                self.chart_dataset.addItem(f"(table retirée : {dataset})", dataset)
+                self.chart_dataset.addItem(tr("(table retirée : {0})").format(dataset), dataset)
             self.chart_dataset.setCurrentIndex(max(0, self.chart_dataset.findData(dataset or "")))
             table, roles, _columns = self.data_of(dataset)
             if table is None:
@@ -2741,29 +2819,30 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.chart_right_label.setText(o.get("rightLabel", ""))
             self.chart_kind.setCurrentIndex(max(0, self.chart_kind.findData(o.get("kind", "bar"))))
             self._fill_combo(self.chart_category, wizard.chart_categories(table, roles), o.get("category"),
-                             {"box": "(aucune : une seule boîte)",
-                              "ternary": "(aucune couleur par catégorie)"}.get(o.get("kind")))
+                             {"box": tr("(aucune : une seule boîte)"),
+                              "ternary": tr("(aucune couleur par catégorie)")}.get(o.get("kind")))
             every = [c.name for c in table.columns]
             self._fill_combo(self.chart_origin, every, o.get("origin"))
             self._fill_combo(self.chart_destination, every, o.get("destination") or (every[1:2] or [None])[0])
             self._fill_combo(self.chart_value, numeric, o.get("value"))
             self._fill_combo(self.chart_split, wizard.chart_categories(table, roles), o.get("split"),
-                             "(pas de comparaison)")
+                             tr("(pas de comparaison)"))
             self._fill_split_values(dataset, o.get("split"), o.get("splitValues") or [])
-            self._fill_combo(self.chart_left2, numeric, o.get("left2"), "(aucun)")
-            self._fill_combo(self.chart_right2, numeric, o.get("right2"), "(aucun)")
-            self._fill_combo(self.chart_denom, numeric, o.get("denominator"), "(aucun)")
+            self._fill_combo(self.chart_left2, numeric, o.get("left2"), tr("(aucun)"))
+            self._fill_combo(self.chart_right2, numeric, o.get("right2"), tr("(aucun)"))
+            self._fill_combo(self.chart_denom, numeric, o.get("denominator"), tr("(aucun)"))
             self.chart_bins.setValue(o.get("bins", DEFAULT_BINS))
             self.chart_indicator.clear()
             for card in self.current_cards():
                 if (card.dataset or None) == (dataset or None):
                     self.chart_indicator.addItem(card.label, card.id)
             if not dataset and self.chart_indicator.findData("n") < 0:
-                self.chart_indicator.addItem("Nombre d'entités", "n")
+                self.chart_indicator.addItem(tr("Nombre d'entités"), "n")
             self.chart_indicator.setCurrentIndex(max(0, self.chart_indicator.findData(o.get("indicator"))))
             self._fill_combo(self.chart_x, numeric, o.get("x"))
             self._fill_combo(self.chart_y, numeric, o.get("y") or (numeric[1:2] or [None])[0])
-            self._fill_combo(self.chart_point, [c.name for c in table.columns], o.get("label"), "(numéro)")
+            self._fill_combo(self.chart_point, [c.name for c in table.columns], o.get("label"), tr(
+                                        "(numéro)"))
             self._fill_combo(self.chart_date, wizard.temporal_fields(table, roles), o.get("date"))
             self.chart_period.setCurrentIndex(max(0, self.chart_period.findData(o.get("period", "year"))))
             self._fill_combo(self.chart_left, numeric, o.get("left"))
@@ -2862,7 +2941,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.chart_bands.rowCount() >= MAX_BANDS:
             return
         self.chart_bands.blockSignals(True)
-        self._add_band_row(f"Classe {self.chart_bands.rowCount() + 1}", None, None)
+        self._add_band_row(tr("Classe {0}").format(self.chart_bands.rowCount() + 1), None, None)
         self.chart_bands.blockSignals(False)
         self.chart_edited()
 
@@ -3019,47 +3098,56 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.show_chart_totals()
         row = self.chart_list.currentRow()
         if not 0 <= row < len(self.charts) or self.table is None:
-            self.chart_status.setText("" if self.charts else "Aucun graphique : « Ajouter un graphique ».")
+            self.chart_status.setText("" if self.charts else tr("Aucun graphique : « Ajouter un "
+                                                                "graphique »."))
             return
         options = self.charts[row]
         problem = self.chart_problem(options)
         if problem:
-            self.chart_status.setText(f"<b>À corriger</b> : {problem}.")
+            self.chart_status.setText(tr("<b>À corriger</b> : {0}.").format(problem))
             return
         if options.get("kind") == "scatter":
             data = compute_chart(options, self.data_of(options.get("dataset"))[2])
-            self.chart_status.setText(" ".join([f"{len(data.values)} point(s) : une entité par point, si "
-                                                "ses deux valeurs sont présentes.", *data.warnings]))
+            self.chart_status.setText(" ".join([tr("{0} point(s) : une entité par point, si ses deux "
+                                                   "valeurs sont présentes.").format(
+                                                    len(data.values)), *data.warnings]))
             return
         if options.get("kind") == "time":
-            self.chart_status.setText("Une valeur par période, dans l'ordre du temps, dessinée en courbe ; "
-                                      "les entités sans date sont écartées.")
+            self.chart_status.setText(tr("Une valeur par période, dans l'ordre du temps, dessinée en "
+                                         "courbe ; les entités sans date sont écartées."))
             return
         if options.get("kind") in ("ternary", "lorenz", "rank", *FLOWS):
             data = compute_chart(options, self.data_of(options.get("dataset"))[2])
-            text = data.note or f"{len(data.values)} point(s)."
+            text = data.note or tr("{0} point(s).").format(len(data.values))
             self.chart_status.setText(" ".join([text, *data.warnings]))
             return
         if options.get("kind") in DISTRIBUTIONS:
             data = compute_chart(options, self.data_of(options.get("dataset"))[2])
             if options["kind"] == "histogram":
-                text = (f"{sum(row[0] or 0 for row in data.values):.0f} valeur(s) en {len(data.categories)} "
-                        "classes de même largeur ; l'axe reste fixe quand on filtre.")
+                text = (tr("{0:.0f} valeur(s) en {1} classes de même largeur ; l'axe reste fixe quand "
+                           "on filtre.").format(
+                            sum(row[0] or 0 for row in data.values),
+                            len(data.categories)))
                 if options.get("percent"):
-                    text = f"Part des entités dans chacune des {len(data.categories)} classes (%)."
+                    text = tr("Part des entités dans chacune des {0} classes (%).").format(
+                               len(data.categories))
             else:
                 extremes = sum(len(x) for x in data.outliers)
-                text = (f"{len(data.categories)} boîte(s), {extremes} valeur(s) extrême(s) au-delà de 1,5 "
-                        "écart interquartile.")
+                text = (tr("{0} boîte(s), {1} valeur(s) extrême(s) au-delà de 1,5 écart "
+                           "interquartile.").format(
+                            len(data.categories),
+                            extremes))
             self.chart_status.setText(" ".join([text, *data.warnings]))
             return
         if options.get("kind", "bar") == "bar":
-            self.chart_status.setText("Barres triées de la plus grande à la plus petite (15 au plus).")
+            self.chart_status.setText(tr("Barres triées de la plus grande à la plus petite (15 au plus)."))
             return
         data = compute_chart(options, self.data_of(options.get("dataset"))[2])
-        lines = [f"{len(data.categories)} catégorie(s) × {len(data.series)} série(s)."]
+        lines = [tr("{0} catégorie(s) × {1} série(s).").format(
+                     len(data.categories),
+                     len(data.series))]
         if any(v is None for row_values in data.values for v in row_values):
-            lines.append("Certaines valeurs sont absentes (cellules vides).")
+            lines.append(tr("Certaines valeurs sont absentes (cellules vides)."))
         lines += data.warnings
         self.chart_status.setText(" ".join(lines))
 
@@ -3085,9 +3173,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def _page_layout(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        intro = QLabel("Aucun élément choisi : ces réglages valent pour tout le dashboard. Dans l'aperçu, "
-                       "déplacez et redimensionnez les tuiles ; « Mode consultation » essaie carte et "
-                       "filtres.")
+        intro = QLabel(tr("Aucun élément choisi : ces réglages valent pour tout le dashboard. Dans "
+                          "l'aperçu, déplacez et redimensionnez les tuiles ; « Mode consultation » "
+                          "essaie carte et filtres."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.layout_canvas = LayoutCanvas()          # placé au centre de l'écran de travail
@@ -3112,20 +3200,20 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def draw_layout(self) -> None:
         if self.table is None or self.map_problem():
             self.layout_canvas.set_content(None)
-            self.layout_canvas.status.setText(self.map_problem() or "Lisez d'abord les données.")
+            self.layout_canvas.status.setText(self.map_problem() or tr("Lisez d'abord les données."))
             return
         try:
             dashboard = self.build()
         except (*FAILURES, ValueError) as error:
             self.layout_canvas.set_content(None)
-            self.layout_canvas.status.setText(f"Aperçu impossible : {error}")
+            self.layout_canvas.status.setText(tr("Aperçu impossible : {0}").format(error))
             return
         block, others, note = None, {}, ""
         if dashboard.map is not None:
             try:
                 block, others = self.map_blocks(dashboard)
             except (ExportError, ClassificationError, StyleError, KeyError) as error:
-                note = f" Carte non dessinée : {error}"
+                note = tr(" Carte non dessinée : {0}").format(error)
         tables = {e["id"]: e["columns"] for e in self.extra if e["columns"] is not None}
         shapes = self.shapes if self.shapes_layer == self.layer.id() else None
         self.preview_block = block
@@ -3156,8 +3244,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if not block or block["template"] not in CARTOGRAM_TEMPLATES:
             return self.shapes
         if len(self.shapes) > MAX_PREVIEW_DISTORTED:    # calcul trop long pour l'éditeur
-            self.layout_canvas.status.setText("Aperçu sans déformation (trop d'entités) : "
-                                              "l'anamorphose est calculée à l'export.")
+            self.layout_canvas.status.setText(tr("Aperçu sans déformation (trop d'entités) : "
+                                                 "l'anamorphose est calculée à l'export."))
             return self.shapes
         key = (self.shapes_layer, block["template"], tuple(block["sizeValues"]))
         if self.distorted is None or self.distorted[0] != key:
@@ -3165,7 +3253,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 entities, _notes = distort(block["template"], [entity_of(g) for g in self.geometries],
                                            block["sizeValues"])
             except CartogramError as error:
-                self.layout_canvas.status.setText(f"Anamorphose impossible : {error}")
+                self.layout_canvas.status.setText(tr("Anamorphose impossible : {0}").format(error))
                 return self.shapes
             self.distorted = key, [path_of(e) for e in entities]
         return self.distorted[1]
@@ -3186,7 +3274,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.layer is None or layer.id() != self.layer.id():
             return
         if len(geometries) != len(next(iter(self.columns.values()), [])):
-            self.shapes_failed("nombre de géométries différent du nombre de lignes lues")
+            self.shapes_failed(tr("nombre de géométries différent du nombre de lignes lues"))
             return
         self.shapes, self.shapes_layer = [shape_of(g) for g in geometries], layer.id()
         self.geometries, self.distorted = geometries, None
@@ -3194,7 +3282,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def shapes_failed(self, message: str) -> None:
         self.shapes_task = None
-        self.layout_canvas.status.setText(f"Géométries non lues : {message}")
+        self.layout_canvas.status.setText(tr("Géométries non lues : {0}").format(message))
 
     def frames_changed(self) -> None:
         self.layout_frames = {pid: dict(frames) for pid, frames in self.layout_canvas.frames.items()}
@@ -3208,30 +3296,30 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def _page_export(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(QLabel("Dossier de destination (vide ou à créer). Rien n'est écrasé."))
+        layout.addWidget(QLabel(tr("Dossier de destination (vide ou à créer). Rien n'est écrasé.")))
         row = QHBoxLayout()
         self.folder_edit = QLineEdit()
-        browse = QPushButton("Parcourir…")
+        browse = QPushButton(tr("Parcourir…"))
         row.addWidget(self.folder_edit, 1)
         row.addWidget(browse)
         layout.addLayout(row)
-        layout.addWidget(QLabel("Page « Sources » du dashboard : une mention par ligne (producteur, "
-                                "date, adresse…)."))
+        layout.addWidget(QLabel(tr("Page « Sources » du dashboard : une mention par ligne (producteur, "
+                                   "date, adresse…).")))
         self.notes_edit = QPlainTextEdit()
         self.notes_edit.setMaximumHeight(70)
         layout.addWidget(self.notes_edit)
-        layout.addWidget(QLabel("Lister aussi les valeurs distinctes d'un champ de citation "
-                                "(ce champ n'est pas diffusé) :"))
+        layout.addWidget(QLabel(tr("Lister aussi les valeurs distinctes d'un champ de citation (ce "
+                                   "champ n'est pas diffusé) :")))
         self.citation_box = QComboBox()
         layout.addWidget(self.citation_box)
         self.plan_label = QLabel()
         self.plan_label.setWordWrap(True)
         layout.addWidget(self.plan_label)
-        self.replace_box = QCheckBox("Remplacer l'export précédent contenu dans ce dossier")
+        self.replace_box = QCheckBox(tr("Remplacer l'export précédent contenu dans ce dossier"))
         self.replace_box.setVisible(False)
         layout.addWidget(self.replace_box)
         self.folder_edit.textChanged.connect(self.folder_changed)
-        self.zip_box = QCheckBox("Créer aussi une copie ZIP")
+        self.zip_box = QCheckBox(tr("Créer aussi une copie ZIP"))
         layout.addWidget(self.zip_box)
         self.print_size, self.print_orientation = QComboBox(), QComboBox()
         for key, label in PRINT_SIZES.items():
@@ -3244,18 +3332,19 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         print_row.addWidget(self.print_size)
         print_row.addWidget(self.print_orientation)
         print_row.addStretch(1)
-        self.print_row = self._row("Impression (bouton « Imprimer » du dashboard) : format et orientation",
+        self.print_row = self._row(tr("Impression (bouton « Imprimer » du dashboard) : format et "
+                                      "orientation"),
                                    sizes)
-        self.export_button = QPushButton("Exporter")
-        self.save_button = QPushButton("Enregistrer dans le projet sans exporter")
-        self.open_button = QPushButton("Ouvrir dans le navigateur")
+        self.export_button = QPushButton(tr("Exporter"))
+        self.save_button = QPushButton(tr("Enregistrer dans le projet sans exporter"))
+        self.open_button = QPushButton(tr("Ouvrir dans le navigateur"))
         self.open_button.setEnabled(False)
         layout.addWidget(self.export_button)
         layout.addWidget(self.open_button)
         layout.addWidget(self.save_button)
-        self.workspace_save_button = QPushButton("Enregistrer le dossier de travail…")
-        self.workspace_save_button.setToolTip("Données complètes et configuration, pour rouvrir ce "
-                                              "dashboard et le modifier. Ne pas publier.")
+        self.workspace_save_button = QPushButton(tr("Enregistrer le dossier de travail…"))
+        self.workspace_save_button.setToolTip(tr("Données complètes et configuration, pour rouvrir ce "
+                                                 "dashboard et le modifier. Ne pas publier."))
         layout.addWidget(self.workspace_save_button)
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
@@ -3270,7 +3359,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def fill_citation_choices(self) -> None:
         self.citation_box.clear()
-        self.citation_box.addItem("(aucun)", "")
+        self.citation_box.addItem(tr("(aucun)"), "")
         for column in self.table.columns:
             self.citation_box.addItem(self.display(column.name), column.name)
 
@@ -3369,20 +3458,23 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             plan = plan_export(self.build(), self.columns, self.layer.featureCount())
         except FAILURES as error:
-            self.plan_label.setText(f"Plan impossible : {error}")
+            self.plan_label.setText(tr("Plan impossible : {0}").format(error))
             return
-        kept = ", ".join(plan.not_shared) or "aucun"
+        kept = ", ".join(plan.not_shared) or tr("aucun")
         dashboard = self.build()
         extra = "".join(
-            f"<br><b>Table « {e['name']} »</b> : "
-            f"{', '.join(required_fields(dashboard, e['id'])) or 'aucun champ'} "
-            "(seuls ces champs sont diffusés)."
+            tr("<br><b>Table « {0} »</b> : {1} (seuls ces champs sont diffusés).").format(
+                e['name'],
+                ', '.join(required_fields(dashboard, e['id'])) or tr("aucun champ"))
             for e in self.extra)
         self.plan_label.setText(
-            f"<b>Champs diffusés ({len(plan.fields)})</b> : {', '.join(plan.fields)}.{extra}<br>"
-            f"<b>Restent sur ce poste</b> : {kept}.<br>"
-            f"Volume des attributs : {plan.attribute_bytes / 1e6:.2f} Mo "
-            "(les géométries s'ajoutent à l'export).")
+            tr("<b>Champs diffusés ({0})</b> : {1}.{2}<br><b>Restent sur ce poste</b> : {3}.<br>Volume "
+               "des attributs : {4:.2f} Mo (les géométries s'ajoutent à l'export).").format(
+                len(plan.fields),
+                ', '.join(plan.fields),
+                extra,
+                kept,
+                plan.attribute_bytes / 1e6))
 
     def folder_changed(self, text: str) -> None:
         """La case de remplacement n'apparaît que pour un dossier contenant un export, et rien d'autre."""
@@ -3392,7 +3484,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.replace_box.setChecked(False)
 
     def browse(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Dossier de destination")
+        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de destination"))
         if folder:
             self.folder_edit.setText(folder)
 
@@ -3426,7 +3518,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.exported = None
             self.open_button.setEnabled(False)
         if not target:
-            self.message_label.setText("Indiquez un dossier de destination.")
+            self.message_label.setText(tr("Indiquez un dossier de destination."))
             return
         try:
             self.export_dashboard_built = self.build()
@@ -3435,14 +3527,16 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                             levels=self.level_layers(),
                             replace=not preview and self.replace_box.isChecked())
         except FAILURES as error:
-            self.message_label.setText(f"{'Aperçu' if preview else 'Export'} impossible : {error}")
+            self.message_label.setText(tr("{0} impossible : {1}").format(
+                                           tr("Aperçu") if preview else tr("Export"),
+                                           error))
             return
         self.export_task = ExportTask(job, on_done=self.export_done, on_error=self.export_failed,
                                       on_cancel=self.export_cancelled)
         self.export_task.progressChanged.connect(lambda value: self.progress.setValue(int(value)))
         self.set_exporting(True)
-        self.message_label.setText("Préparation de l'aperçu…" if preview
-                                    else "Export en cours… la couche n'est pas modifiée.")
+        self.message_label.setText(tr("Préparation de l'aperçu…") if preview
+                                    else tr("Export en cours… la couche n'est pas modifiée."))
         QgsApplication.taskManager().addTask(self.export_task)
 
     def set_exporting(self, running: bool) -> None:
@@ -3465,41 +3559,46 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def cancel_export(self) -> None:
         if self.export_task is not None:
             self.cancel_button.setEnabled(False)
-            self.message_label.setText("Annulation en cours…")
+            self.message_label.setText(tr("Annulation en cours…"))
             self.export_task.cancel()
 
     def export_cancelled(self) -> None:
         self.set_exporting(False)
         done = self.export_mode == "export"
         self.message_label.setText(
-            "Export annulé : aucun fichier n'a été écrit." if done else "Aperçu annulé.")
+            tr("Export annulé : aucun fichier n'a été écrit.") if done else tr("Aperçu annulé."))
 
     def export_failed(self, message: str) -> None:
         self.set_exporting(False)
-        self.message_label.setText(f"{'Aperçu' if self.export_mode == 'preview' else 'Export'} impossible : "
-                                   f"{message}")
+        self.message_label.setText(tr("{0} impossible : {1}").format(
+                                       tr("Aperçu") if self.export_mode == 'preview' else tr("Export"),
+                                       message))
 
     def export_done(self, report) -> None:
         self.set_exporting(False)
         if self.export_mode == "preview":
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(report.target / "index.html")))
             self.status_label.setText(
-                f"Aperçu ouvert dans le navigateur : {report.count} entité(s), "
-                f"{report.size_bytes / 1e6:.1f} Mo (dossier temporaire, supprimé au prochain aperçu "
-                "ou à la fermeture).")
+                tr("Aperçu ouvert dans le navigateur : {0} entité(s), {1:.1f} Mo (dossier temporaire, "
+                   "supprimé au prochain aperçu ou à la fermeture).").format(
+                    report.count,
+                    report.size_bytes / 1e6))
             return
         try:
             project_store.save_to_project(self.export_dashboard_built, self.project)
         except FAILURES as error:
-            self.result_label.setText(f"Export terminé, mais l'enregistrement dans le projet a échoué : "
-                                      f"{error}")
+            self.result_label.setText(tr("Export terminé, mais l'enregistrement dans le projet a échoué "
+                                         ": {0}").format(error))
         else:
             notes = "".join(f"<br>• {w}" for w in report.warnings)
             self.result_label.setText(
-                f"Export terminé : {report.count} entité(s), {report.size_bytes / 1e6:.1f} Mo, "
-                f"champs diffusés : {', '.join(report.fields)}.{notes}<br>Le dashboard est aussi "
-                "enregistré dans le projet."
-                + (f"<br>Copie ZIP : {report.zip_path}" if report.zip_path else ""))
+                tr("Export terminé : {0} entité(s), {1:.1f} Mo, champs diffusés : {2}.{3}<br>Le "
+                   "dashboard est aussi enregistré dans le projet.").format(
+                    report.count,
+                    report.size_bytes / 1e6,
+                    ', '.join(report.fields),
+                    notes)
+                + (tr("<br>Copie ZIP : {0}").format(report.zip_path) if report.zip_path else ""))
         self.exported = report.target
         self.open_button.setEnabled(True)
         project_store.save_export_folder(str(report.target), self.project)
@@ -3514,10 +3613,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             dashboard = self.build()
             project_store.save_to_project(dashboard, self.project)
         except FAILURES as error:
-            self.result_label.setText(f"Enregistrement impossible : {error}")
+            self.result_label.setText(tr("Enregistrement impossible : {0}").format(error))
             return
-        self.result_label.setText("Dashboard enregistré dans le projet. Enregistrez le projet QGIS pour "
-                                  "le conserver ; il pourra être repris depuis l'accueil.")
+        self.result_label.setText(tr("Dashboard enregistré dans le projet. Enregistrez le projet QGIS "
+                                     "pour le conserver ; il pourra être repris depuis l'accueil."))
 
     def done(self, result: int) -> None:
         QgsSettings().setValue("geodashboard/window", self.saveGeometry())

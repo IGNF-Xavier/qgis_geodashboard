@@ -20,6 +20,7 @@ import math
 from collections.abc import Mapping, Sequence
 
 from ..adapters.base import FieldHint, LayerSchema, MissingSpec
+from ..core.i18n import tr
 from ..core.issues import INFO, WARNING, Issue
 from ..core.model import Indicator, Role
 from .profile import Profile, columns_of, is_percent_column, load_profile, slots_of
@@ -79,15 +80,15 @@ class ProfileAdapter:
         names = schema.names()
         for name in p.name_fields:
             if name in names:
-                hints.append(FieldHint(name, Role.NAME, None, "nom de l'entité", "Entité"))
+                hints.append(FieldHint(name, Role.NAME, None, tr("nom de l'entité"), tr("Entité")))
         for name in p.identifier_fields:
             if name in names:
-                hints.append(FieldHint(name, Role.IDENTIFIER, None, "identifiant de ligne"))
+                hints.append(FieldHint(name, Role.IDENTIFIER, None, tr("identifiant de ligne")))
         listed = {h.name for h in hints}
         value_fields = self._value_fields(names)
         for name in sorted(names - listed):
             if self._is_metadata(name, value_fields):
-                hints.append(FieldHint(name, Role.UNKNOWN, None, "métadonnée, non cartographiée"))
+                hints.append(FieldHint(name, Role.UNKNOWN, None, tr("métadonnée, non cartographiée")))
         if columns is None:
             return hints
         by_name = {h.name: i for i, h in enumerate(hints)}
@@ -108,18 +109,18 @@ class ProfileAdapter:
                             name,
                             Role.RATE if rate else Role.COUNT,
                             None,
-                            "pourcentage supposé" if rate else "effectif supposé",
+                            tr("pourcentage supposé") if rate else tr("effectif supposé"),
                             name,
                         )
                     )
                 else:
-                    put(FieldHint(name, Role.UNKNOWN, None, "colonne sans donnée", name))
+                    put(FieldHint(name, Role.UNKNOWN, None, tr("colonne sans donnée"), name))
             return hints
         for slot in self._slots(names):
             label = self.label_of(slot, columns)
             for key, role, caption, why in (
-                ("count", Role.COUNT, "{}", "valeur de l'emplacement « {} » (effectif supposé)"),
-                ("percent", Role.RATE, "{} (%)", "pourcentage supposé de l'emplacement « {} »"),
+                ("count", Role.COUNT, "{}", tr("valeur de l'emplacement « {} » (effectif supposé)")),
+                ("percent", Role.RATE, "{} (%)", tr("pourcentage supposé de l'emplacement « {} »")),
             ):
                 name = slot.get(key)
                 if not name:
@@ -128,7 +129,8 @@ class ProfileAdapter:
                 put(
                     FieldHint(name, role, None, why.format(label), caption.format(label))
                     if usable
-                    else FieldHint(name, Role.UNKNOWN, None, "emplacement sans libellé ou sans donnée", label)
+                    else FieldHint(name, Role.UNKNOWN, None, tr(
+                                        "emplacement sans libellé ou sans donnée"), label)
                 )
         return hints
 
@@ -140,7 +142,7 @@ class ProfileAdapter:
             return []
         if self.profile.layout == "columns":
             return [
-                Indicator(f"{self.id}-{n.lower()}", f"{n} (total)", "sum", field=n)
+                Indicator(f"{self.id}-{n.lower()}", tr("{0} (total)").format(n), "sum", field=n)
                 for n in columns_of(self.profile, tuple(sorted(schema.names())))[:8]
                 if not is_percent_column(self.profile, n) and _numbers(columns.get(n))
             ]
@@ -148,7 +150,8 @@ class ProfileAdapter:
         for slot in self._slots(schema.names()):
             label, field = self.label_of(slot, columns), slot.get("count")
             if label and field and _numbers(columns.get(field)):
-                result.append(Indicator(f"stat-{slot.key.lower()}", f"{label} (total)", "sum", field=field))
+                result.append(Indicator(f"stat-{slot.key.lower()}", tr("{0} (total)").format(label),
+                                        "sum", field=field))
         return result
 
     def validate(self, columns: Mapping[str, Sequence[object]]) -> list[Issue]:
@@ -168,7 +171,7 @@ class ProfileAdapter:
                     Issue(
                         "percent_out_of_range",
                         WARNING,
-                        f"{len(out)} pourcentage(s) hors de 0 à {p.percent_max:g}",
+                        tr("{0} pourcentage(s) hors de 0 à {1:g}").format(len(out), p.percent_max),
                         name,
                     )
                 )
@@ -179,7 +182,8 @@ class ProfileAdapter:
             )
             if described and not has_values:
                 issues.append(
-                    Issue("empty_slot", INFO, f"« {described} » : décrit mais sans aucune valeur", slot.key)
+                    Issue("empty_slot", INFO, tr("« {0} » : décrit mais sans aucune valeur").format(
+                                                  described), slot.key)
                 )
         return issues
 

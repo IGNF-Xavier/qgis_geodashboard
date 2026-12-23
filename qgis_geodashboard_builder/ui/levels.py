@@ -34,13 +34,15 @@ from ..core.hierarchy import (
     level_fields,
     main_fields,
 )
+from ..core.i18n import tr
 from ..exporters.hierarchy import TEMPLATES
 from ..qgis_io.layer_reader import feature_source, read_features_from
 from ..qgis_io.spatial_parents import add_geometry_parents
 from .level_wizard import FINEST_TEXT, GEOMETRY_TEXT, LevelWizard
 
-PATH_LABELS = ("Principal", "Second chemin")
-COLUMNS = ("Chemin", "Couche", "Nom du niveau", "Champ code", "Champ nom", "Champ parent")
+PATH_LABELS = (tr("Principal"), tr("Second chemin"))
+COLUMNS = (tr("Chemin"), tr("Couche"), tr("Nom du niveau"), tr("Champ code"), tr("Champ nom"), tr(
+                                        "Champ parent"))
 PATH, LAYER, LABEL, CODE, NAME, PARENT = range(6)
 
 
@@ -54,21 +56,22 @@ class LevelActions:
         outer = QVBoxLayout(holder)
         outer.setContentsMargins(0, 0, 0, 0)
         line = QHBoxLayout()
-        caption = QLabel("Descendre du pays à la commune (ou tout autre emboîtement) :")
+        caption = QLabel(tr("Descendre du pays à la commune (ou tout autre emboîtement) :"))
         caption.setWordWrap(True)
         line.addWidget(caption, 1)
-        self.level_wizard_button = QPushButton("Assistant des niveaux géographiques…")
+        self.level_wizard_button = QPushButton(tr("Assistant des niveaux géographiques…"))
         line.addWidget(self.level_wizard_button)
         outer.addLayout(line)
         self.level_wizard_button.clicked.connect(lambda: self.open_level_wizard())
-        box = QgsCollapsibleGroupBox("Niveaux géographiques (filtre imbriqué)")
+        box = QgsCollapsibleGroupBox(tr("Niveaux géographiques (filtre imbriqué)"))
         box.setSaveCollapsedState(False)
         box.setCollapsed(True)
         self.levels_box = box
         layout = QVBoxLayout(box)
-        intro = QLabel("Facultatif : pays, région, département, commune… La couche lue est le niveau le plus "
-                       "fin. Ajoutez au-dessus une couche par niveau, du plus grand au plus petit ; chaque "
-                       "unité désigne son parent par un code. Voir l'aide, « Niveaux géographiques ».")
+        intro = QLabel(tr("Facultatif : pays, région, département, commune… La couche lue est le niveau "
+                          "le plus fin. Ajoutez au-dessus une couche par niveau, du plus grand au plus "
+                          "petit ; chaque unité désigne son parent par un code. Voir l'aide, « Niveaux "
+                          "géographiques »."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.levels_table = QTableWidget(0, len(COLUMNS))
@@ -78,27 +81,30 @@ class LevelActions:
         self.levels_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.levels_table)
         row = QHBoxLayout()
-        self.level_add, self.level_remove = QPushButton("Ajouter un niveau"), QPushButton("Retirer le niveau")
-        self.level_check = QPushButton("Vérifier les codes")
+        self.level_add, self.level_remove = QPushButton(tr("Ajouter un niveau")), QPushButton(tr(
+                                        "Retirer le niveau"))
+        self.level_check = QPushButton(tr("Vérifier les codes"))
         for button in (self.level_add, self.level_remove, self.level_check):
             row.addWidget(button)
         row.addStretch(1)
         layout.addLayout(row)
         self.root_label, self.finest_label = QLineEdit(), QLineEdit()
-        self.root_label.setPlaceholderText("Nom de l'ensemble (nom du pays, de la région…)")
-        self.finest_label.setPlaceholderText("Nom du niveau le plus fin (Commune…)")
+        self.root_label.setPlaceholderText(tr("Nom de l'ensemble (nom du pays, de la région…)"))
+        self.finest_label.setPlaceholderText(tr("Nom du niveau le plus fin (Commune…)"))
         self.finest_name = QComboBox()
         self.finest_parents = [QComboBox(), QComboBox()]
-        for label, widget in (("Ensemble", self.root_label), ("Niveau de la couche lue", self.finest_label),
-                              ("Son champ nom", self.finest_name),
-                              ("Son champ parent (chemin principal)", self.finest_parents[0]),
-                              ("Son champ parent (second chemin)", self.finest_parents[1])):
+        for label, widget in ((tr("Ensemble"), self.root_label), (tr("Niveau de la couche lue"),
+                                        self.finest_label),
+                              (tr("Son champ nom"), self.finest_name),
+                              (tr("Son champ parent (chemin principal)"), self.finest_parents[0]),
+                              (tr("Son champ parent (second chemin)"), self.finest_parents[1])):
             line = QHBoxLayout()
             line.addWidget(QLabel(label))
             line.addWidget(widget, 1)
             layout.addLayout(line)
-        layout.addWidget(QLabel("Valeurs à ne pas additionner (médianes, taux officiels) : elles sont lues "
-                                "dans la couche du niveau, sous le même nom de champ, sinon absentes."))
+        layout.addWidget(QLabel(tr("Valeurs à ne pas additionner (médianes, taux officiels) : elles "
+                                   "sont lues dans la couche du niveau, sous le même nom de champ, "
+                                   "sinon absentes.")))
         self.not_aggregable = QListWidget()
         self.not_aggregable.setMaximumHeight(80)
         layout.addWidget(self.not_aggregable)
@@ -120,14 +126,16 @@ class LevelActions:
     def open_level_wizard(self, *, show: bool = True) -> LevelWizard | None:
         if self.layer is None:
             self.levels_box.setCollapsed(False)
-            self.levels_status.setText("Lisez d'abord la couche la plus fine (les communes, par exemple).")
+            self.levels_status.setText(tr("Lisez d'abord la couche la plus fine (les communes, par "
+                                          "exemple)."))
             return None
         self.fill_level_fields()
         wizard = LevelWizard(self)
         if not wizard.choices:
             self.levels_box.setCollapsed(False)
-            self.levels_status.setText("Ajoutez au projet une couche de surfaces par niveau supérieur "
-                                       "(départements, régions…), puis relancez l'assistant.")
+            self.levels_status.setText(tr("Ajoutez au projet une couche de surfaces par niveau "
+                                          "supérieur (départements, régions…), puis relancez "
+                                          "l'assistant."))
             return None
         if show:
             wizard.exec()
@@ -148,7 +156,7 @@ class LevelActions:
                            (self.finest_parents[1], ("epci", "interco"))):
             current = box.currentData() or _guess(names, words)
             box.clear()
-            box.addItem("(aucun)", "")
+            box.addItem(tr("(aucun)"), "")
             if box in self.finest_parents:
                 box.addItem(GEOMETRY_TEXT, GEOMETRY)
             for name in names:
@@ -191,7 +199,7 @@ class LevelActions:
             layer = next((x for x in sorted(layers, key=lambda x: x.name().casefold())
                           if x.id() not in taken), None)
         if layer is None:
-            self.levels_status.setText("Ajoutez d'abord au projet une couche pour ce niveau.")
+            self.levels_status.setText(tr("Ajoutez d'abord au projet une couche pour ce niveau."))
             return
         row = self.levels_table.rowCount()
         self.levels_table.insertRow(row)
@@ -222,7 +230,7 @@ class LevelActions:
                                       (PARENT, parent, ("code_", "parent"))):
             box = entry["widgets"][column]
             box.clear()
-            box.addItem("(aucun)", "")
+            box.addItem(tr("(aucun)"), "")
             if column == PARENT:
                 box.addItem(GEOMETRY_TEXT, GEOMETRY)
             for field_name in names:
@@ -272,8 +280,8 @@ class LevelActions:
         paths = [{"id": f"p{k + 1}", "label": " > ".join(labels[s["level"]] for s in chain), "steps": chain,
                   "finestParent": self.finest_parents[k].currentData()}
                  for k, chain in enumerate(chains) if chain]
-        spec = {"rootLabel": self.root_label.text().strip() or "Ensemble",
-                "finest": {"label": self.finest_label.text().strip() or "Unité",
+        spec = {"rootLabel": self.root_label.text().strip() or tr("Ensemble"),
+                "finest": {"label": self.finest_label.text().strip() or tr("Unité"),
                            "name": self.finest_name.currentData()},
                 "levels": levels, "paths": paths}
         kept = self._checked_not_aggregable()
@@ -294,26 +302,26 @@ class LevelActions:
         if spec is None:
             return ""
         if check(spec):
-            return ("Niveaux géographiques incomplets (étape Données) : pour chaque niveau, couche, nom, "
-                    "champs code, nom et parent ; et le champ parent de la couche lue.")
+            return (tr("Niveaux géographiques incomplets (étape Données) : pour chaque niveau, couche, "
+                       "nom, champs code, nom et parent ; et le champ parent de la couche lue."))
         if not self.no_map() and self.template_box.currentData() not in TEMPLATES:
-            return ("Avec des niveaux géographiques, la carte est un aplat de couleurs, des catégories "
-                    "ou des cercles proportionnels.")
+            return (tr("Avec des niveaux géographiques, la carte est un aplat de couleurs, des "
+                       "catégories ou des cercles proportionnels."))
         return ""
 
     def check_levels(self) -> None:
         """Lit les couches et signale les codes en double, vides ou introuvables."""
         spec = self.hierarchy_spec()
         if spec is None or check(spec) or self.layer is None:
-            self.levels_status.setText(self.hierarchy_problem() or "Aucun niveau déclaré.")
+            self.levels_status.setText(self.hierarchy_problem() or tr("Aucun niveau déclaré."))
             return
         tree = self.level_tree(spec, self.level_layers())
         if tree.errors:
-            text = "<b>À corriger avant l'export</b> : " + " ; ".join(tree.errors)
+            text = tr("<b>À corriger avant l'export</b> : ") + " ; ".join(tree.errors)
         else:
             counts = ", ".join(f"{sum(f >= 0 for f in tree.levels[x['id']].features)} × {x['label']}"
                                for x in spec["levels"])
-            text = f"Codes cohérents : {counts}."
+            text = tr("Codes cohérents : {0}.").format(counts)
         if tree.warnings:
             text += "<br>" + "<br>".join(tree.warnings)
         self.levels_status.setText(text)

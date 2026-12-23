@@ -15,6 +15,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import Qt
 
+from ..core.i18n import tr
 from ..core.style import MAX_STYLE_CLASSES, LayerStyle, StyleClass
 
 CUSTOM_RENDERERS = ("graduatedSymbol", "categorizedSymbol", "RuleRenderer")
@@ -36,12 +37,12 @@ def style_problem(layer: QgsVectorLayer) -> str:
     """Pourquoi le style de cette couche ne peut pas être repris ; chaîne vide s'il peut l'être."""
     renderer = _renderer(layer)
     if renderer is None:
-        return "la couche n'a pas de style"
+        return tr("la couche n'a pas de style")
     items = [i for i in renderer.legendSymbolItems() if i.symbol() is not None]
     if not items:
-        return f"ce type de rendu ({renderer.type()}) n'a pas de classes à reprendre"
+        return tr("ce type de rendu ({0}) n'a pas de classes à reprendre").format(renderer.type())
     if len(items) > MAX_STYLE_CLASSES:
-        return f"{len(items)} classes : au plus {MAX_STYLE_CLASSES}"
+        return tr("{0} classes : au plus {1}").format(len(items), MAX_STYLE_CLASSES)
     return ""
 
 
@@ -127,7 +128,7 @@ def read_layer_style(layer: QgsVectorLayer) -> LayerStyle:
     warnings = []
     missing = sum(m is None for m in members)
     if missing:
-        warnings.append(f"{missing} entité(s) hors des classes du style, grisées")
+        warnings.append(tr("{0} entité(s) hors des classes du style, grisées").format(missing))
     title = f"{name} — {attribute}" if attribute else name
     ranges = ()
     if renderer.type() == "graduatedSymbol" and len(renderer.ranges()) == len(classes):

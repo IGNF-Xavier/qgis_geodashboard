@@ -22,6 +22,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QMetaType
 
+from ..core.i18n import tr
 from ..core.seq import zip_strict
 from .profile import Profile, best_profile, load_profile, slots_of
 from .reader import distinguish, is_single, read_rows, to_wide
@@ -62,7 +63,7 @@ def _entity_name(feature, profile: Profile, index: int) -> str:
     for key in profile.name_fields:
         if key in names and feature[key]:
             return str(feature[key]).strip()
-    return f"Entité {index + 1}"
+    return tr("Entité {0}").format(index + 1)
 
 
 def _citations(layer: QgsVectorLayer, profile: Profile) -> dict[str, str]:
@@ -95,7 +96,7 @@ def _citations(layer: QgsVectorLayer, profile: Profile) -> dict[str, str]:
 
 
 def _clean_name(text: str) -> str:
-    name = re.sub(r"[^\w]+", "_", text, flags=re.UNICODE).strip("_") or "couche"
+    name = re.sub(r"[^\w]+", "_", text, flags=re.UNICODE).strip("_") or tr("couche")
     return name if len(name) <= 90 else f"{name[:40]}_{name[-49:]}"  # la fin (année, périmètre) distingue
 
 
@@ -116,7 +117,7 @@ def normalise(layer: QgsVectorLayer, profile: Profile | None = None, geometry: b
     name = _clean_name(layer.name())
     if not entities:
         out = QgsVectorLayer("None?field=Libelle:string", name, "memory")
-        return Result(out, "longue", layer.name(), ["Aucune statistique renseignée."], citations)
+        return Result(out, "longue", layer.name(), [tr("Aucune statistique renseignée.")], citations)
     has_geometry = layer.geometryType() != QgsWkbTypes.GeometryType.NullGeometry
     if is_single(entities) or not has_geometry or not geometry:
         return _long(layer, name, entities, labels, citations)
@@ -148,7 +149,7 @@ def _long(layer, name, entities, labels, citations) -> Result:
             )
             features.append(feature)
     provider.addFeatures(features)
-    notes = [f"Table longue : {len(features)} statistiques."]
+    notes = [tr("Table longue : {0} statistiques.").format(len(features))]
     return Result(out, "longue", layer.name(), notes, citations)
 
 
@@ -169,10 +170,13 @@ def _wide(layer, name, entities, labels, geometries, citations, profile) -> Resu
         feature.setAttributes([entity, *[record[c] for c, *_ in wide.columns]])
         features.append(feature)
     out.dataProvider().addFeatures(features)
-    notes = [f"Couche large : {len(features)} entités, {len(wide.columns)} champs de statistiques."]
+    notes = [tr("Couche large : {0} entités, {1} champs de statistiques.").format(
+                 len(features),
+                 len(wide.columns))]
     if wide.dropped:
         notes.append(
-            f"{len(wide.dropped)} statistiques au-delà de la limite de champs, non reprises : "
+            tr("{0} statistiques au-delà de la limite de champs, non reprises : ").format(
+                len(wide.dropped))
             + " ; ".join(wide.dropped[:5])
             + (" …" if len(wide.dropped) > 5 else "")
         )
@@ -194,8 +198,8 @@ def save(result: Result, path: Path, first: bool) -> QgsVectorLayer:
         result.layer, str(path), QgsCoordinateTransformContext(), options
     )
     if status[0] != QgsVectorFileWriter.WriterError.NoError:
-        raise OSError(f"écriture impossible : {status[1]}")
+        raise OSError(tr("écriture impossible : {0}").format(status[1]))
     stored = QgsVectorLayer(f"{path}|layername={result.layer.name()}", result.layer.name(), "ogr")
     if not stored.isValid():
-        raise OSError("GeoPackage illisible")
+        raise OSError(tr("GeoPackage illisible"))
     return stored

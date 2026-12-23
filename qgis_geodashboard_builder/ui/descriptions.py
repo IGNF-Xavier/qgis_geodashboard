@@ -39,6 +39,7 @@ from ..core.describe.model import (
     plan,
 )
 from ..core.forms import is_year_column
+from ..core.i18n import colon, tr
 from ..core.model import Role
 from ..core.profiler import Kind, profile_table
 from ..qgis_io.describe_project import describe_project
@@ -81,20 +82,20 @@ class DescriptionActions:
         holder = QWidget()
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("<b>Description des données</b> (facultatif) : les alias, listes de valeurs et "
-                       "relations du projet QGIS sont repris. Un fichier SDMX, ISO 19110 ou datapackage.json "
-                       "les complète.")
+        title = QLabel(tr("<b>Description des données</b> (facultatif) : les alias, listes de valeurs "
+                          "et relations du projet QGIS sont repris. Un fichier SDMX, ISO 19110 ou "
+                          "datapackage.json les complète."))
         title.setWordWrap(True)
         layout.addWidget(title)
         row = QHBoxLayout()
-        self.description_add = QPushButton("Ajouter une description…")
-        self.description_clear = QPushButton("Retirer les fichiers")
-        self.description_tables = QPushButton("Ajouter les tables liées")
+        self.description_add = QPushButton(tr("Ajouter une description…"))
+        self.description_clear = QPushButton(tr("Retirer les fichiers"))
+        self.description_tables = QPushButton(tr("Ajouter les tables liées"))
         for button in (self.description_add, self.description_clear, self.description_tables):
             row.addWidget(button)
         row.addStretch(1)
         layout.addLayout(row)
-        self.description_translate = QCheckBox("Afficher les libellés à la place des codes")
+        self.description_translate = QCheckBox(tr("Afficher les libellés à la place des codes"))
         self.description_translate.setChecked(True)
         self.description_translate.setVisible(False)
         layout.addWidget(self.description_translate)
@@ -112,13 +113,13 @@ class DescriptionActions:
     # ---- les sources
     def add_description(self, path: str | None = None) -> None:
         if path is None:
-            path, _filter = QFileDialog.getOpenFileName(self, "Description des données", "", FILE_FILTER)
+            path, _filter = QFileDialog.getOpenFileName(self, tr("Description des données"), "", FILE_FILTER)
             if not path:
                 return
         try:
             description = read_file(path)
         except DescriptionError as exc:
-            self.description_note.setText(f"« {Path(path).name} » : {exc}")
+            self.description_note.setText(f"« {Path(path).name} »{colon()}{exc}")
             return
         self.description_files = [f for f in self.description_files if f[0] != path] + [(path, description)]
         self.description_clear.setEnabled(True)
@@ -135,9 +136,12 @@ class DescriptionActions:
     def descriptions_changed(self) -> None:
         """Après un ajout ou un retrait : la couche déjà lue est relue avec la nouvelle description."""
         if self.layer is None or not getattr(self, "raw_columns", None):
-            found = ", ".join(f"{Path(p).name} ({d.source}, {len(d.tables)} table(s))"
+            found = ", ".join(tr("{0} ({1}, {2} table(s))").format(
+                                  Path(p).name,
+                                  d.source,
+                                  len(d.tables))
                               for p, d in self.description_files)
-            text = f"Chargé : {found}. Appliqué à la lecture des données." if found else ""
+            text = tr("Chargé : {0}. Appliqué à la lecture des données.").format(found) if found else ""
             self.description_note.setText(text)
             return
         self.data_read(self.layer, self.raw_columns)
@@ -209,7 +213,7 @@ class DescriptionActions:
                 continue
             source = ", ".join(plan_.sources)
             table.roles[name] = replace(proposal, role=role, confidence="high",
-                                        reasons=(f"d'après la description ({source})",))
+                                        reasons=(tr("d'après la description ({0})").format(source),))
 
     # ---- relations
     def _layer_named(self, name: str) -> QgsVectorLayer | None:
@@ -294,25 +298,30 @@ class DescriptionActions:
         found = self.data_plan
         lines = []
         if not found.is_empty():
-            parts = [f"{len(found.labels)} libellé(s)"]
+            parts = [tr("{0} libellé(s)").format(len(found.labels))]
             if found.units:
-                parts.append(f"{len(found.units)} unité(s)")
+                parts.append(tr("{0} unité(s)").format(len(found.units)))
             if found.roles:
-                parts.append(f"{len(found.roles)} rôle(s)")
+                parts.append(tr("{0} rôle(s)").format(len(found.roles)))
             if self.value_labels:
-                parts.append(f"{len(self.value_labels)} champ(s) aux codes traduits")
+                parts.append(tr("{0} champ(s) aux codes traduits").format(len(self.value_labels)))
             if found.missing or found.suggested:
-                parts.append(f"{len(found.missing) + len(found.suggested)} valeur(s) « sans information »")
-            lines.append(f"Couche reconnue par : {', '.join(found.sources)}. Repris : {', '.join(parts)}.")
+                parts.append(tr("{0} valeur(s) « sans information »").format(
+                                 len(found.missing) + len(found.suggested)))
+            lines.append(tr("Couche reconnue par : {0}. Repris : {1}.").format(
+                             ', '.join(found.sources),
+                             ', '.join(parts)))
         elif self.description_files and self.layer is not None:
-            lines.append("Aucun fichier ne décrit cette couche (ni par son nom, ni par ses champs).")
+            lines.append(tr("Aucun fichier ne décrit cette couche (ni par son nom, ni par ses champs)."))
         if pending:
             links = [f"{layer.name()} ({theirs} = {ours})" for layer, theirs, ours in pending[:SHOWN_LINKS]]
-            lines.append("Tables liées : " + ", ".join(links) + ".")
+            lines.append(tr("Tables liées : ") + ", ".join(links) + ".")
         for name, codes in found.totals.items():
             shown = ", ".join(codes)
-            lines.append(f"Le champ « {name} » contient un code de total ({shown}) : filtrez la couche "
-                         "avant d'additionner, sinon le total est compté deux fois.")
+            lines.append(tr("Le champ « {0} » contient un code de total ({1}) : filtrez la couche avant "
+                            "d'additionner, sinon le total est compté deux fois.").format(
+                             name,
+                             shown))
         for description in self.descriptions():
             lines += description.notes
         self.description_note.setText("\n".join(lines))

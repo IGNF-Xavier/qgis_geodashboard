@@ -20,6 +20,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core.i18n import tr
 from ..core.quality import HEADERS, SEVERITIES, Finding, Table, to_csv, to_html
 
 
@@ -28,12 +29,12 @@ class QualityDialog(QDialog):
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.findings, self.tables, self.title = list(findings), list(tables), title
-        self.setWindowTitle("Qualité des données")
+        self.setWindowTitle(tr("Qualité des données"))
         self.resize(1100, 560)
         layout = QVBoxLayout(self)
         counts = ", ".join(f"{sum(f.severity == s for f in findings)} {s.lower()}(s)" for s in SEVERITIES)
-        self.summary = QLabel(f"{len(findings)} constat(s) sur {len(tables)} table(s) : {counts}. "
-                              "Les données ne sont pas modifiées.")
+        self.summary = QLabel(tr("{0} constat(s) sur {1} table(s) : {2}. Les données ne sont pas "
+                                 "modifiées.").format(len(findings), len(tables), counts))
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
         self.table = QTableWidget(len(findings), len(HEADERS))
@@ -54,9 +55,9 @@ class QualityDialog(QDialog):
         self.table.resizeRowsToContents()
         layout.addWidget(self.table, 1)
         buttons = QHBoxLayout()
-        self.html_button = QPushButton("Exporter en page HTML…")
-        self.csv_button = QPushButton("Exporter en CSV (tableur)…")
-        close = QPushButton("Fermer")
+        self.html_button = QPushButton(tr("Exporter en page HTML…"))
+        self.csv_button = QPushButton(tr("Exporter en CSV (tableur)…"))
+        close = QPushButton(tr("Fermer"))
         for button in (self.html_button, self.csv_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -68,8 +69,10 @@ class QualityDialog(QDialog):
 
     def save(self, kind: str, path: str | None = None) -> None:
         if path is None:
-            path, _ = QFileDialog.getSaveFileName(self, "Enregistrer le rapport", f"qualite_donnees.{kind}",
-                                                  "Page HTML (*.html)" if kind == "html" else "CSV (*.csv)")
+            path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer le rapport"),
+                                        f"qualite_donnees.{kind}",
+                                                  tr("Page HTML (*.html)") if kind == "html" else tr(
+                                        "CSV (*.csv)"))
             if not path:
                 return
         try:
@@ -78,6 +81,6 @@ class QualityDialog(QDialog):
             else:
                 Path(path).write_bytes(to_csv(self.findings).encode("utf-8-sig"))
         except OSError as error:
-            self.summary.setText(f"Rapport non enregistré : {error}")
+            self.summary.setText(tr("Rapport non enregistré : {0}").format(error))
             return
-        self.summary.setText(f"Rapport enregistré : {path}")
+        self.summary.setText(tr("Rapport enregistré : {0}").format(path))

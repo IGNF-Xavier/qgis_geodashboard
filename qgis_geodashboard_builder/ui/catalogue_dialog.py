@@ -17,6 +17,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core import catalogue
+from ..core.i18n import tr
 
 
 def user_catalogue_path() -> Path:
@@ -29,7 +30,7 @@ class CatalogueDialog(QDialog):
     def __init__(self, numeric: list[str], counts: list[str], taken: set[str], parent=None,
                  path: Path | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Catalogue d'indicateurs")
+        self.setWindowTitle(tr("Catalogue d'indicateurs"))
         self.resize(560, 520)
         self.numeric, self.taken = numeric, taken
         self.path = path or user_catalogue_path()
@@ -37,13 +38,14 @@ class CatalogueDialog(QDialog):
         try:
             self.mine = catalogue.load_file(self.path)
         except (catalogue.CatalogueError, OSError) as error:
-            self.mine, self.problem = [], f"Catalogue personnel illisible, ignoré : {error}"
+            self.mine, self.problem = [], tr("Catalogue personnel illisible, ignoré : {0}").format(
+                                              error)
         self.entries = [*catalogue.suggest(numeric, counts), *[e for e in self.mine
                                                                 if catalogue.applicable(e, numeric)]]
         layout = QVBoxLayout(self)
-        intro = QLabel("Cochez les indicateurs à ajouter aux cartes. Les entrées intégrées sont proposées "
-                       "d'après vos champs ; « Mes indicateurs » vient de votre catalogue personnel "
-                       "(seules celles dont les champs existent ici sont listées).")
+        intro = QLabel(tr("Cochez les indicateurs à ajouter aux cartes. Les entrées intégrées sont "
+                          "proposées d'après vos champs ; « Mes indicateurs » vient de votre catalogue "
+                          "personnel (seules celles dont les champs existent ici sont listées)."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.tree = QTreeWidget()
@@ -64,8 +66,8 @@ class CatalogueDialog(QDialog):
         layout.addWidget(self.detail)
         self.tree.currentItemChanged.connect(self.show_detail)
         row = QHBoxLayout()
-        self.add_button = QPushButton("Ajouter les cartes cochées")
-        self.cancel_button = QPushButton("Annuler")
+        self.add_button = QPushButton(tr("Ajouter les cartes cochées"))
+        self.cancel_button = QPushButton(tr("Annuler"))
         row.addStretch(1)
         row.addWidget(self.add_button)
         row.addWidget(self.cancel_button)
@@ -78,7 +80,7 @@ class CatalogueDialog(QDialog):
         if number is None:
             return
         entry = self.entries[number]
-        origin = "intégré" if entry.builtin else "catalogue personnel"
+        origin = tr("intégré") if entry.builtin else tr("catalogue personnel")
         self.detail.setText(f"<b>{entry.label}</b> ({origin})<br>{entry.description}")
 
     def chosen(self) -> list[catalogue.Entry]:

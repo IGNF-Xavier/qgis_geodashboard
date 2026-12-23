@@ -26,6 +26,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QDate, QDateTime, QTime
 
+from ..core.i18n import tr
 from ..core.issues import ERROR, WARNING, Issue
 from ..core.model import Geometry
 from ..core.rules import DEFAULT_RULES
@@ -82,7 +83,7 @@ def _kind(field) -> str:
 def describe_layer(layer: object) -> LayerInfo:
     """Résumé d'une couche. Ne lit aucune entité."""
     if not isinstance(layer, QgsVectorLayer):
-        raise LayerError("couche vecteur attendue")
+        raise LayerError(tr("couche vecteur attendue"))
     geometry = {
         Qgis.GeometryType.Point: Geometry.POINT,
         Qgis.GeometryType.Line: Geometry.LINE,
@@ -101,32 +102,35 @@ def _spaced(number: int) -> str:
 
 
 def volume_message(count: int) -> str:
-    return (f"{_spaced(count)} entités : au-delà de {_spaced(DEFAULT_RULES.max_entities)}, le dashboard "
-            "peut devenir lent à ouvrir et à filtrer (performances non mesurées)")
+    return (tr("{0} entités : au-delà de {1}, le dashboard peut devenir lent à ouvrir et à filtrer "
+               "(performances non mesurées)").format(
+                _spaced(count),
+                _spaced(DEFAULT_RULES.max_entities)))
 
 
 def check_layer(info: LayerInfo) -> list[Issue]:
     """Ce qui empêche, ou limite, l'usage de la couche dans le MVP."""
     where = info.name
     if not info.valid:
-        return [Issue("invalid_layer", ERROR, "couche invalide ou source introuvable", where)]
+        return [Issue("invalid_layer", ERROR, tr("couche invalide ou source introuvable"), where)]
     issues = []
     if info.geometry is None:
-        issues.append(Issue("no_geometry", WARNING, "couche sans géométrie : dashboard sans carte "
-                            "(chiffres, graphiques, tableau)", where))
+        issues.append(Issue("no_geometry", WARNING, tr("couche sans géométrie : dashboard sans carte "
+                                                       "(chiffres, graphiques, tableau)"), where))
     elif info.geometry is Geometry.LINE:
-        issues.append(Issue("lines_unsupported", ERROR, "les couches de lignes sont hors du MVP", where))
+        issues.append(Issue("lines_unsupported", ERROR, tr("les couches de lignes sont hors du MVP"), where))
     if info.feature_count == 0:
-        issues.append(Issue("empty_layer", ERROR, "couche sans entité", where))
+        issues.append(Issue("empty_layer", ERROR, tr("couche sans entité"), where))
     elif info.feature_count < 0:
-        issues.append(Issue("unknown_count", WARNING, "nombre d'entités inconnu de la source", where))
+        issues.append(Issue("unknown_count", WARNING, tr("nombre d'entités inconnu de la source"), where))
     if 0 < info.feature_count < DEFAULT_RULES.min_entities and info.geometry is not None:
-        issues.append(Issue("few_entities", WARNING, f"{info.feature_count} entité(s) seulement : "
-                            "une carte n'aura rien à comparer, les cartes seront déconseillées", where))
+        issues.append(Issue("few_entities", WARNING, tr("{0} entité(s) seulement : une carte n'aura "
+                                                        "rien à comparer, les cartes seront "
+                                                        "déconseillées").format(info.feature_count), where))
     if info.feature_count > DEFAULT_RULES.max_entities:
         issues.append(Issue("large_layer", WARNING, volume_message(info.feature_count), where))
     if not info.crs_authid:
-        issues.append(Issue("no_crs", WARNING, "système de coordonnées absent ou non identifié", where))
+        issues.append(Issue("no_crs", WARNING, tr("système de coordonnées absent ou non identifié"), where))
     return issues
 
 
@@ -147,7 +151,7 @@ def _indexes(fields: QgsFields, names: Sequence[str]) -> list[int]:
     indexes = [fields.indexOf(name) for name in names]
     missing = [n for n, i in zip_strict(names, indexes) if i < 0]
     if missing:
-        raise LayerError(f"champ(s) inconnu(s) : {', '.join(missing)}")
+        raise LayerError(tr("champ(s) inconnu(s) : {0}").format(', '.join(missing)))
     return indexes
 
 
@@ -177,7 +181,7 @@ def _collect(source: QgsVectorLayerFeatureSource, indexes: list[int], names: Seq
 def read_columns(layer: QgsVectorLayer, names: Sequence[str]) -> dict[str, list]:
     """Valeurs des champs demandés, une liste par champ, dans l'ordre de la couche."""
     if not layer.isValid():
-        raise LayerError("couche invalide")
+        raise LayerError(tr("couche invalide"))
     names = list(names)
     columns = _collect(QgsVectorLayerFeatureSource(layer), _indexes(layer.fields(), names), names)
     assert columns is not None
@@ -193,7 +197,7 @@ def read_features(layer: QgsVectorLayer, names: Sequence[str]) -> tuple[dict[str
 def feature_source(layer: QgsVectorLayer) -> QgsVectorLayerFeatureSource:
     """À créer dans le fil principal ; la source se lit ensuite depuis un fil de travail."""
     if not layer.isValid():
-        raise LayerError("couche invalide")
+        raise LayerError(tr("couche invalide"))
     return QgsVectorLayerFeatureSource(layer)
 
 
@@ -218,10 +222,10 @@ class ReadColumnsTask(QgsTask):
     def __init__(self, layer: QgsVectorLayer, names: Sequence[str],
                  on_done: Callable[[dict[str, list]], None] | None = None,
                  on_error: Callable[[str], None] | None = None,
-                 description: str = "Lecture des données") -> None:
+                 description: str = tr("Lecture des données")) -> None:
         super().__init__(description, QgsTask.Flag.CanCancel)
         if not layer.isValid():
-            raise LayerError("couche invalide")
+            raise LayerError(tr("couche invalide"))
         self._names = list(names)
         self._indexes = _indexes(layer.fields(), self._names)
         self._source = QgsVectorLayerFeatureSource(layer)     # créée ici, dans le fil principal
@@ -253,7 +257,7 @@ class ReadShapesTask(QgsTask):
 
     def __init__(self, layer: QgsVectorLayer, on_done: Callable[[list], None] | None = None,
                  on_error: Callable[[str], None] | None = None) -> None:
-        super().__init__("Lecture des géométries", QgsTask.Flag.CanCancel)
+        super().__init__(tr("Lecture des géométries"), QgsTask.Flag.CanCancel)
         self._source = QgsVectorLayerFeatureSource(layer)
         self._fields = layer.fields()
         self._total = int(layer.featureCount())
@@ -289,4 +293,4 @@ class ReadShapesTask(QgsTask):
             if self._on_done:
                 self._on_done(self.geometries)
         elif self._on_error:
-            self._on_error(self.error or "lecture annulée")
+            self._on_error(self.error or tr("lecture annulée"))

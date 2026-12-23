@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..core.i18n import colon, tr
 from .curation import parse as parse_curation
 from .curation import read_labels
 from .profile import DEFAULT_PATH
@@ -38,10 +39,11 @@ class Outcome:
 
     def line(self) -> str:
         names = {"profile": "profil", "curation": "curation", "labels": "traductions"}
-        head = f"{self.source} : " + (
-            f"{names[self.kind]} déposé" + (" (remplace l'existant, copie .bak)" if self.replaced else "")
+        head = f"{self.source}{colon()}" + (
+            tr("{0} déposé").format(names[self.kind]) + (tr(
+                                        " (remplace l'existant, copie .bak)") if self.replaced else "")
             if self.done
-            else "refusé"
+            else tr("refusé")
         )
         return "\n".join([head, *[f"    - {m}" for m in self.messages]])
 
@@ -56,21 +58,24 @@ def classify(path: Path) -> tuple[str, dict | None, str]:
     if suffix == ".csv":
         return "labels", None, ""
     if suffix != ".json":
-        return "", None, "extension non prise en charge (attendu : .json ou .csv)"
+        return "", None, tr("extension non prise en charge (attendu : .json ou .csv)")
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as error:
-        return "", None, f"illisible ({error})"
+        return "", None, tr("illisible ({0})").format(error)
     except json.JSONDecodeError as error:
-        return "", None, f"JSON invalide (ligne {error.lineno}, colonne {error.colno} : {error.msg})"
+        return "", None, tr("JSON invalide (ligne {0}, colonne {1} : {2})").format(
+                             error.lineno,
+                             error.colno,
+                             error.msg)
     if not isinstance(data, dict):
-        return "", None, "un objet JSON est attendu"
+        return "", None, tr("un objet JSON est attendu")
     keys = set(data)
     if keys & PROFILE_MARKERS and not (keys & CURATION_MARKERS - PROFILE_MARKERS):
         return "profile", data, ""
     if keys & CURATION_MARKERS:
         return "curation", data, ""
-    return "", None, "ni profil (clés `id`, `slotPrefix`…) ni curation (clés `tabs`, `charts`…)"
+    return "", None, tr("ni profil (clés `id`, `slotPrefix`…) ni curation (clés `tabs`, `charts`…)")
 
 
 def _put(source: Path, target: Path, outcome: Outcome) -> None:
@@ -99,12 +104,13 @@ def install(paths: Iterable[Path], user_dir: Path) -> list[Outcome]:
                 profile, problems = build_profile(data)
                 outcome.messages += problems
                 if "id" not in data:
-                    outcome.messages.append("pas de clé `id` : le nom du fichier sert d'identifiant")
+                    outcome.messages.append(tr("pas de clé `id` : le nom du fichier sert d'identifiant"))
                     identifier = _safe_id(path.stem)
                 else:
                     identifier = _safe_id(profile.id)
                 if not (profile.slot_prefix or profile.field_pattern or profile.layout == "columns"):
-                    outcome.messages.append("profil sans motif de champs : il ne reconnaîtra aucune couche")
+                    outcome.messages.append(tr("profil sans motif de champs : il ne reconnaîtra aucune "
+                                               "couche"))
                 _put(path, user_dir / "profiles" / f"{identifier}.json", outcome)
             elif kind == "curation":
                 _curation, problems = parse_curation(data)
@@ -114,13 +120,13 @@ def install(paths: Iterable[Path], user_dir: Path) -> list[Outcome]:
                 pairs, problems = read_labels(path)
                 outcome.messages += problems
                 if not pairs:
-                    outcome.messages.append("aucune ligne « texte d'origine ; traduction » renseignée")
+                    outcome.messages.append(tr("aucune ligne « texte d'origine ; traduction » renseignée"))
                     continue
-                outcome.messages.append(f"{len(pairs)} traduction(s)")
+                outcome.messages.append(tr("{0} traduction(s)").format(len(pairs)))
                 _put(path, user_dir / LABELS_NAME, outcome)
         except OSError as error:
             outcome.done = False
-            outcome.messages.append(f"copie impossible ({error})")
+            outcome.messages.append(tr("copie impossible ({0})").format(error))
     return results
 
 

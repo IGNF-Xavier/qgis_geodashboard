@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from ..core import palettes
 from ..core.classification import ClassificationResult, class_counts
 from ..core.hierarchy import ADDITIVE_ROLES, Tree, unit_values
+from ..core.i18n import tr
 from ..core.maps import extra_maps, own_palette
 from ..core.model import Dashboard, Indicator
 from .manifest import ExportError, _extras, _json_value
@@ -135,10 +136,10 @@ def hierarchy_block(dashboard: Dashboard, tree: Tree, main: Mapping[str, Sequenc
     """`columns` et `shapes` : par niveau, colonnes lues et contours GeoJSON (dans l'ordre de la couche)."""
     spec = dashboard.hierarchy
     if tree.errors:
-        raise ExportError("niveaux géographiques : " + " ; ".join(tree.errors))
+        raise ExportError(tr("niveaux géographiques : ") + " ; ".join(tree.errors))
     if dashboard.map is not None and dashboard.map.template not in TEMPLATES:
-        raise ExportError("avec des niveaux géographiques, la carte est un aplat de couleurs, des catégories "
-                          "ou des cercles proportionnels")
+        raise ExportError(tr("avec des niveaux géographiques, la carte est un aplat de couleurs, des "
+                             "catégories ou des cercles proportionnels"))
     size = len(next(iter(main.values()))) if main else 0
     levels = {}
     for declared in spec["levels"]:
@@ -161,7 +162,7 @@ def hierarchy_block(dashboard: Dashboard, tree: Tree, main: Mapping[str, Sequenc
             "map": block, "maps": others}
     name = spec["finest"]["name"]
     return {
-        "rootLabel": spec.get("rootLabel") or "Ensemble",
+        "rootLabel": spec.get("rootLabel") or tr("Ensemble"),
         "finest": {"label": spec["finest"]["label"],
                    "names": [None if v is None else str(v) for v in main[name]] if size else []},
         "nameField": name,

@@ -26,6 +26,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from .i18n import colon, tr
 from .indicators import compute
 from .model import Indicator
 
@@ -45,40 +46,41 @@ def finest_field(parent: str | None) -> str:
 def check(spec: object) -> list[tuple[str, str]]:
     """Problèmes de la déclaration elle-même (les données sont contrôlées par `build_tree`)."""
     if not isinstance(spec, Mapping):
-        return [("", "objet attendu")]
+        return [("", tr("objet attendu"))]
     problems: list[tuple[str, str]] = []
     levels = spec.get("levels")
     if not isinstance(levels, list) or not 1 <= len(levels) <= MAX_LEVELS:
-        return [("levels", f"de 1 à {MAX_LEVELS} niveaux attendus")]
+        return [("levels", tr("de 1 à {0} niveaux attendus").format(MAX_LEVELS))]
     ids = []
     for i, level in enumerate(levels):
         if not isinstance(level, Mapping) or not all(
                 isinstance(level.get(k), str) and level.get(k) for k in ("id", "label", "layerName", "code",
                                                                          "name")):
-            problems.append((f"levels[{i}]", "id, label, layerName, code et name obligatoires"))
+            problems.append((f"levels[{i}]", tr("id, label, layerName, code et name obligatoires")))
             continue
         ids.append(level["id"])
     if len(set(ids)) != len(ids):
-        problems.append(("levels", "identifiants en double"))
+        problems.append(("levels", tr("identifiants en double")))
     finest = spec.get("finest")
     if not isinstance(finest, Mapping) or not finest.get("label") or not finest.get("name"):
-        problems.append(("finest", "label et name du niveau le plus fin obligatoires"))
+        problems.append(("finest", tr("label et name du niveau le plus fin obligatoires")))
     paths = spec.get("paths")
     if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_PATHS:
-        return problems + [("paths", f"de 1 à {MAX_PATHS} chemins attendus")]
+        return problems + [("paths", tr("de 1 à {0} chemins attendus").format(MAX_PATHS))]
     for i, path in enumerate(paths):
         where = f"paths[{i}]"
         steps = path.get("steps") if isinstance(path, Mapping) else None
         if not isinstance(steps, list) or not steps or not path.get("id") or not path.get("finestParent"):
-            problems.append((where, "id, steps et finestParent obligatoires"))
+            problems.append((where, tr("id, steps et finestParent obligatoires")))
             continue
         for k, step in enumerate(steps):
             if not isinstance(step, Mapping) or step.get("level") not in ids:
-                problems.append((f"{where}.steps[{k}]", "niveau inconnu"))
+                problems.append((f"{where}.steps[{k}]", tr("niveau inconnu")))
             elif k and (not step.get("parent") or step["parent"] == FINEST):
-                problems.append((f"{where}.steps[{k}]", "champ parent obligatoire sous le premier niveau"))
+                problems.append((f"{where}.steps[{k}]", tr("champ parent obligatoire sous le premier "
+                                                           "niveau")))
     if not isinstance(spec.get("notAggregable", []), list):
-        problems.append(("notAggregable", "liste de champs attendue"))
+        problems.append(("notAggregable", tr("liste de champs attendue")))
     return problems
 
 
@@ -149,7 +151,7 @@ def _missing(level: Level) -> int:
     """Unité « Sans <niveau> », créée au besoin : rien ne disparaît des totaux."""
     if -1 not in level.features:
         level.codes.append("")
-        level.names.append(f"Sans {level.label.lower()}")
+        level.names.append(tr("Sans {0}").format(level.label.lower()))
         level.features.append(-1)
     return level.features.index(-1)
 
@@ -170,12 +172,18 @@ def _codes_from_finest(column: Sequence, rows: Sequence[int], level: Level, abov
             continue
         codes.append(found.most_common(1)[0][0] if found else "")
         if len(found) > 1:
-            mixed.append(f"{level.names[unit]} : {', '.join(sorted(found)[:4])}")
+            mixed.append(f"{level.names[unit]}{colon()}{', '.join(sorted(found)[:4])}")
             others += sum(found.values()) - max(found.values())
     if mixed:
-        warnings.append(f"{len(mixed)} « {level.label} » dont les unités citent plusieurs « {above.label} » "
-                        f"(ex. {mixed[0]}) : rattachement au plus fréquent, {others} « {finest} » comptée(s) "
-                        "sous un autre que le leur")
+        warnings.append(tr("{0} « {1} » dont les unités citent plusieurs « {2} » (ex. {3}) : "
+                           "rattachement au plus fréquent, {4} « {5} » comptée(s) sous un autre que le "
+                           "leur").format(
+                            len(mixed),
+                            level.label,
+                            above.label,
+                            mixed[0],
+                            others,
+                            finest))
     return codes
 
 
@@ -193,9 +201,11 @@ def build_tree(spec: Mapping, columns: Mapping[str, Mapping[str, Sequence]],
         empty = sum(not c for c in codes)
         double = sorted(c for c, n in Counter(codes).items() if c and n > 1)
         if empty:
-            errors.append(f"{declared['label']} : {empty} code(s) vide(s)")
+            errors.append(tr("{0} : {1} code(s) vide(s)").format(declared['label'], empty))
         if double:
-            errors.append(f"{declared['label']} : codes en double ({', '.join(double[:5])})")
+            errors.append(tr("{0} : codes en double ({1})").format(
+                              declared['label'],
+                              ', '.join(double[:5])))
         features = list(range(len(codes)))
         levels[declared["id"]] = Level(declared["id"], declared["label"], codes, names, features)
         index[declared["id"]] = {c: i for i, c in enumerate(codes) if c}
@@ -217,10 +227,16 @@ def build_tree(spec: Mapping, columns: Mapping[str, Mapping[str, Sequence]],
                 found = _missing(last)
             leaf.append(found)
         if unknown:
-            warnings.append(f"{spec['finest']['label']} : {len(unknown)} parent(s) introuvable(s) dans "
-                            f"« {last.label} » ({', '.join(sorted(set(unknown))[:5])})")
+            warnings.append(tr("{0} : {1} parent(s) introuvable(s) dans « {2} » ({3})").format(
+                                spec['finest']['label'],
+                                len(unknown),
+                                last.label,
+                                ', '.join(sorted(set(unknown))[:5])))
         if orphans:
-            warnings.append(f"{orphans} unité(s) « {spec['finest']['label']} » sans « {last.label} »")
+            warnings.append(tr("{0} unité(s) « {1} » sans « {2} »").format(
+                                orphans,
+                                spec['finest']['label'],
+                                last.label))
         rows: list[list[int]] = [[] for _ in steps]
         rows[-1] = leaf
         for k in range(len(steps) - 1, 0, -1):
@@ -245,15 +261,20 @@ def build_tree(spec: Mapping, columns: Mapping[str, Mapping[str, Sequence]],
                 parents[k].append(found)
             if unknown:
                 shown = ", ".join(sorted(set(unknown))[:5])
-                warnings.append(f"{level.label} : {len(unknown)} parent(s) introuvable(s) dans "
-                                f"« {above.label} » ({shown})")
+                warnings.append(tr("{0} : {1} parent(s) introuvable(s) dans « {2} » ({3})").format(
+                                    level.label,
+                                    len(unknown),
+                                    above.label,
+                                    shown))
             rows[k - 1] = [parents[k][u] for u in rows[k]]
         for k, step in enumerate(steps):
             used = set(rows[k])
             barren = sum(1 for u, f in enumerate(levels[step["level"]].features) if f >= 0 and u not in used)
             if barren:
-                warnings.append(f"{levels[step['level']].label} : {barren} unité(s) sans "
-                                f"« {spec['finest']['label']} »")
+                warnings.append(tr("{0} : {1} unité(s) sans « {2} »").format(
+                                    levels[step['level']].label,
+                                    barren,
+                                    spec['finest']['label']))
         all_parents.append(parents)
         all_rows.append(rows)
     for p, path in enumerate(spec["paths"]):             # une unité « Sans … » ajoutée par un autre chemin

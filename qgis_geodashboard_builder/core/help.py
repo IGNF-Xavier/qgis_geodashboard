@@ -10,12 +10,15 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-GUIDE = Path(__file__).resolve().parents[1] / "help" / "guide.md"
+from .i18n import language, tr
+
+HELP = Path(__file__).resolve().parents[1] / "help"
+GUIDE = HELP / ("guide.md" if language() == "fr" else f"guide.{language()}.md")
 MAX_RESULTS = 12
 
 # section de l'éditeur (même ordre que `wizard_dialog.SECTIONS`) → début du titre du chapitre du guide
-SECTION_TOPICS = ("1. Données", "2. Champs", "3. Carte", "4. Chiffres", "5. Graphiques",
-                  "6. Dashboard", "7. Export")
+SECTION_TOPICS = (tr("1. Données"), tr("2. Champs"), tr("3. Carte"), tr("4. Chiffres"), tr("5. Graphiques"),
+                  tr("6. Dashboard"), tr("7. Export"))
 
 
 @dataclass(frozen=True)

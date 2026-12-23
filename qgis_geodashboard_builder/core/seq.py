@@ -9,11 +9,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from itertools import zip_longest
 
+from .i18n import tr
+
 
 def zip_strict(*iterables: Iterable) -> Iterator[tuple]:
     """Comme ``zip``, mais lève ``ValueError`` si les longueurs diffèrent."""
     end = object()
     for row in zip_longest(*iterables, fillvalue=end):
         if any(value is end for value in row):
-            raise ValueError("Les séquences parcourues ensemble n'ont pas la même longueur.")
+            raise ValueError(tr("Les séquences parcourues ensemble n'ont pas la même longueur."))
         yield row

@@ -30,15 +30,16 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core.cleaning import parse_codes
+from ..core.i18n import tr
 from ..profiles.profile import build, columns_of, slots_of
 from ..profiles.store import ProfileStore, StoreError
 
-TITLE = "Nouvelles règles de lecture"
+TITLE = tr("Nouvelles règles de lecture")
 SERIES = re.compile(r"^(?P<prefix>.+?)(?:_(?P<n>\d+))?_(?P<role>[A-Za-z]+)$")
-ROLES = (("label", "Libellé", ("LBL", "LABEL", "SDE", "NAME", "LIB")),
-         ("count", "Valeur (effectif)", ("COUNT", "SCV", "VALUE", "VAL", "NB")),
+ROLES = (("label", tr("Libellé"), ("LBL", "LABEL", "SDE", "NAME", "LIB")),
+         ("count", tr("Valeur (effectif)"), ("COUNT", "SCV", "VALUE", "VAL", "NB")),
          ("percent", "Pourcentage", ("PERCENT", "SPE", "PCT", "PC")),
-         ("source", "Identifiant de source", ("SOINF", "SRC", "SRCID")))
+         ("source", tr("Identifiant de source"), ("SOINF", "SRC", "SRCID")))
 
 
 def detect_series(names: list[str]) -> tuple[str, list[str]]:
@@ -59,24 +60,24 @@ class ReadingDialog(QDialog):
         self.setWindowTitle(TITLE)
         self.resize(640, 640)
         layout = QVBoxLayout(self)
-        intro = QLabel("Décrivez une fois la forme de vos tables statistiques : les couches de même forme "
-                       "seront ensuite reconnues et lisibles.")
+        intro = QLabel(tr("Décrivez une fois la forme de vos tables statistiques : les couches de même "
+                          "forme seront ensuite reconnues et lisibles."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
         self.name_edit = QLineEdit()
         self.layer_box = QComboBox()
         self.shape_box = QComboBox()
-        self.shape_box.addItem("Une colonne par statistique", "columns")
-        self.shape_box.addItem("Séries numérotées (libellé, valeur, pourcentage…)", "slots")
+        self.shape_box.addItem(tr("Une colonne par statistique"), "columns")
+        self.shape_box.addItem(tr("Séries numérotées (libellé, valeur, pourcentage…)"), "slots")
         self.area_box = QComboBox()
         self.missing_edit = QLineEdit()
         self.missing_edit.setPlaceholderText("ex. -999999 ; -9999")
-        form.addRow("Nom du profil", self.name_edit)
-        form.addRow("Couche modèle", self.layer_box)
-        form.addRow("Forme de la table", self.shape_box)
-        form.addRow("Champ du nom des entités", self.area_box)
-        form.addRow("Codes « valeur absente »", self.missing_edit)
+        form.addRow(tr("Nom du profil"), self.name_edit)
+        form.addRow(tr("Couche modèle"), self.layer_box)
+        form.addRow(tr("Forme de la table"), self.shape_box)
+        form.addRow(tr("Champ du nom des entités"), self.area_box)
+        form.addRow(tr("Codes « valeur absente »"), self.missing_edit)
         layout.addLayout(form)
         self.shapes = QStackedWidget()
         layout.addWidget(self.shapes, 1)
@@ -84,12 +85,12 @@ class ReadingDialog(QDialog):
         columns = QWidget()
         inner = QVBoxLayout(columns)
         inner.setContentsMargins(0, 0, 0, 0)
-        inner.addWidget(QLabel("Cochez les champs qui sont des statistiques :"))
+        inner.addWidget(QLabel(tr("Cochez les champs qui sont des statistiques :")))
         self.field_list = QListWidget()
         inner.addWidget(self.field_list, 1)
         self.percent_edit = QLineEdit("_pct, _percent, _pourcent, %")
         row = QFormLayout()
-        row.addRow("Fins de nom des pourcentages", self.percent_edit)
+        row.addRow(tr("Fins de nom des pourcentages"), self.percent_edit)
         inner.addLayout(row)
         self.shapes.addWidget(columns)
 
@@ -97,12 +98,12 @@ class ReadingDialog(QDialog):
         inner = QFormLayout(series)
         inner.setContentsMargins(0, 0, 0, 0)
         self.prefix_edit = QLineEdit()
-        inner.addRow("Début commun des champs", self.prefix_edit)
+        inner.addRow(tr("Début commun des champs"), self.prefix_edit)
         self.suffix_boxes: dict[str, QComboBox] = {}
         for key, label, _guesses in ROLES:
             box = QComboBox()
             box.setEditable(True)
-            inner.addRow(f"Fin de nom : {label.lower()}", box)
+            inner.addRow(tr("Fin de nom : {0}").format(label.lower()), box)
             self.suffix_boxes[key] = box
         self.shapes.addWidget(series)
 
@@ -111,8 +112,8 @@ class ReadingDialog(QDialog):
         layout.addWidget(self.result)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.save_button = QPushButton("Créer le profil")
-        close = QPushButton("Annuler")
+        self.save_button = QPushButton(tr("Créer le profil"))
+        close = QPushButton(tr("Annuler"))
         row.addWidget(self.save_button)
         row.addWidget(close)
         layout.addLayout(row)
@@ -205,15 +206,15 @@ class ReadingDialog(QDialog):
 
     def refresh(self) -> None:
         count = self.recognised() if self.layer_box.count() else 0
-        what = "statistique(s)" if self.shape_box.currentData() == "columns" else "série(s)"
+        what = "statistique(s)" if self.shape_box.currentData() == "columns" else tr("série(s)")
         if not self.layer_box.count():
-            self.result.setText("Ajoutez d'abord au projet une couche de la forme à décrire.")
+            self.result.setText(tr("Ajoutez d'abord au projet une couche de la forme à décrire."))
         elif not count:
-            self.result.setText("Rien n'est encore reconnu : cochez des champs, ou indiquez le début "
-                                "commun et les fins de nom du libellé et de la valeur.")
+            self.result.setText(tr("Rien n'est encore reconnu : cochez des champs, ou indiquez le début "
+                                   "commun et les fins de nom du libellé et de la valeur."))
         else:
-            self.result.setText(f"Reconnu sur cette couche : {count} {what}."
-                                + ("" if self.name_edit.text().strip() else " Donnez un nom au profil."))
+            self.result.setText(tr("Reconnu sur cette couche : {0} {1}.").format(count, what)
+                                + ("" if self.name_edit.text().strip() else tr(" Donnez un nom au profil.")))
         self.save_button.setEnabled(bool(count) and bool(self.name_edit.text().strip()))
 
     def save(self) -> None:
@@ -221,9 +222,10 @@ class ReadingDialog(QDialog):
             path = Path(folder) / "lecture.json"
             path.write_text(json.dumps(self.rules(), ensure_ascii=False, indent=2), encoding="utf-8")
             try:
-                self.saved = self.store.save(self.name_edit.text(), "Règles créées à partir d'une couche.",
+                self.saved = self.store.save(self.name_edit.text(), tr(
+                                        "Règles créées à partir d'une couche."),
                                              files={"reading": path})
             except (StoreError, OSError) as error:
-                self.result.setText(f"Profil non créé : {error}")
+                self.result.setText(tr("Profil non créé : {0}").format(error))
                 return
         self.accept()

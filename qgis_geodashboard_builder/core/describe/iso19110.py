@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
+from ..i18n import tr
 from .model import ISO19110, Description, DescriptionError, FieldDesc, Relation, TableDesc
 from .xmlfile import child, children, every, parse, text_of
 
@@ -56,7 +57,7 @@ def read(data: bytes) -> Description:
     catalogue = next(every(root, "FC_FeatureCatalogue"), None)
     types = list(every(root, "FC_FeatureType"))
     if catalogue is None and not types:
-        raise DescriptionError("ce XML n'est pas un catalogue d'entités ISO 19110.")
+        raise DescriptionError(tr("ce XML n'est pas un catalogue d'entités ISO 19110."))
     ids = {e.get("id"): e for e in root.iter() if e.get("id")}
     out = Description(ISO19110)
     if catalogue is not None:
@@ -83,7 +84,7 @@ def read(data: bytes) -> Description:
                                   text_of(child(member, "cardinality"))))
         out.tables.append(table)
     if not out.tables:
-        raise DescriptionError("le catalogue ne contient aucun type d'objet.")
+        raise DescriptionError(tr("le catalogue ne contient aucun type d'objet."))
     known = {t.name.casefold(): t.name for t in out.tables}
     seen = set()
     for table, target, role, cardinality in links:
@@ -93,6 +94,6 @@ def read(data: bytes) -> Description:
             out.relations.append(Relation(table, known[target.casefold()], cardinality=cardinality, name=role,
                                           source=ISO19110))
     if out.relations:
-        out.notes.append("ISO 19110 déclare des associations sans dire quels champs les portent : les "
-                         "jointures sont déduites des noms de champs, à vérifier.")
+        out.notes.append(tr("ISO 19110 déclare des associations sans dire quels champs les portent : "
+                            "les jointures sont déduites des noms de champs, à vérifier."))
     return out

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 
 from .charts import MAX_CHARTS, chart_fields, check_options
+from .i18n import tr
 from .maps import extra_maps
 from .model import Component, Dashboard, Indicator, Interaction, MapSpec, Page, Source
 
@@ -32,16 +33,16 @@ def territorial_dashboard(
 ) -> Dashboard:
     """Assemble le dashboard du MVP et ses interactions."""
     if len(indicators) > MAX_INDICATORS:
-        raise ValueError(f"au plus {MAX_INDICATORS} indicateurs dans ce template")
+        raise ValueError(tr("au plus {0} indicateurs dans ce template").format(MAX_INDICATORS))
     if chart_category and chart_indicator not in {i.id for i in indicators}:
-        raise ValueError("le graphique exige un indicateur de la liste")
+        raise ValueError(tr("le graphique exige un indicateur de la liste"))
 
     shown = [i.id for i in indicators] if cards is None else list(cards)
     unknown = [c for c in shown if c not in {i.id for i in indicators}]
     if unknown:
-        raise ValueError(f"carte(s) sans indicateur : {', '.join(unknown)}")
+        raise ValueError(tr("carte(s) sans indicateur : {0}").format(', '.join(unknown)))
     if len(shown) > MAX_CARDS:
-        raise ValueError(f"au plus {MAX_CARDS} cartes d'indicateurs")
+        raise ValueError(tr("au plus {0} cartes d'indicateurs").format(MAX_CARDS))
     components = [Component("map", "map")] if map_spec is not None else []
     cards = []
     for number, indicator_id in enumerate(shown, start=1):
@@ -50,7 +51,7 @@ def territorial_dashboard(
         components.append(card)
     fields = list(dict.fromkeys([*([filter_field] if filter_field else []), *filter_fields]))
     if len(fields) > MAX_FILTERS:
-        raise ValueError(f"au plus {MAX_FILTERS} filtres")
+        raise ValueError(tr("au plus {0} filtres").format(MAX_FILTERS))
     if fields:
         options = {"field": fields[0]}
         if len(fields) > 1:
@@ -60,12 +61,14 @@ def territorial_dashboard(
         components.append(Component("chart", "chart", {
             "category": chart_category, "indicator": chart_indicator}))
     if len(charts) + bool(chart_category) > MAX_CHARTS:
-        raise ValueError(f"au plus {MAX_CHARTS} graphiques")
+        raise ValueError(tr("au plus {0} graphiques").format(MAX_CHARTS))
     ids = {i.id for i in indicators}
     for options in charts:
         problems = check_options(options, ids)
         if problems:
-            raise ValueError(f"graphique invalide : {problems[0][0]} : {problems[0][1]}")
+            raise ValueError(tr("graphique invalide : {0} : {1}").format(
+                                 problems[0][0],
+                                 problems[0][1]))
         number = sum(c.type == "chart" for c in components) + 1
         components.append(Component("chart" if number == 1 else f"chart-{number}", "chart", dict(options)))
     if table_fields:
@@ -88,14 +91,15 @@ def territorial_dashboard(
 
 
 LAYOUTS = ("single", "tabs")
-DEFAULT_PAGE_TITLES = {"main": "Tableau de bord", "map": "Carte", "analysis": "Analyse", "sources": "Sources"}
+DEFAULT_PAGE_TITLES = {"main": tr("Tableau de bord"), "map": tr("Carte"), "analysis": tr("Analyse"),
+                       "sources": tr("Sources")}
 
 
 def build_pages(components: Sequence[Component], layout: str, titles: dict[str, str]) -> list[Page]:
     """`single` : tout sur une page ; `tabs` : carte, analyse (graphique, tableau) puis sources.
     Le filtre est dans l'en-tête, commun à toutes les pages. Une page sans composant n'est pas créée."""
     if layout not in LAYOUTS:
-        raise ValueError(f"disposition inconnue : {layout}")
+        raise ValueError(tr("disposition inconnue : {0}").format(layout))
 
     def title(key: str) -> str:
         return (titles.get(key) or "").strip()[:60] or DEFAULT_PAGE_TITLES[key]

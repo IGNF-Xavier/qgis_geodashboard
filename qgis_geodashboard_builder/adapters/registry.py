@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from ..core.i18n import tr
 from ..core.issues import WARNING, Issue
 from ..core.model import Indicator
 from ..core.profiler import RoleProposal, TableProfile
@@ -32,9 +33,10 @@ class AdapterRegistry:
 
     def register(self, adapter: Adapter) -> None:
         if not isinstance(adapter, Adapter):
-            raise AdapterError("l'objet ne respecte pas l'interface d'adaptateur")
+            raise AdapterError(tr("l'objet ne respecte pas l'interface d'adaptateur"))
         if not adapter.id or adapter.id in self._adapters:
-            raise AdapterError(f"identifiant d'adaptateur vide ou déjà pris : {adapter.id!r}")
+            raise AdapterError(tr("identifiant d'adaptateur vide ou déjà pris : {0!r}").format(
+                                   adapter.id))
         self._adapters[adapter.id] = adapter
 
     def unregister(self, adapter_id: str) -> None:
@@ -81,7 +83,9 @@ class AdapterRegistry:
             indicators = tuple(adapter.indicators(schema, columns))
         except Exception as error:  # noqa: BLE001
             return Suggestion(adapter_id, score, problems=(Issue(
-                "adapter_failed", WARNING, f"adaptateur « {adapter_id} » en échec : {error}", adapter_id),))
+                "adapter_failed", WARNING, tr("adaptateur « {0} » en échec : {1}").format(
+                                               adapter_id,
+                                               error), adapter_id),))
         return Suggestion(adapter_id, score, hints, indicators)
 
 
@@ -89,7 +93,7 @@ def apply_hints(table: TableProfile, suggestion: Suggestion) -> None:
     """Remplace les rôles proposés par ceux de l'adaptateur. Toujours « à confirmer »."""
     for hint in suggestion.hints:
         if hint.name in table.roles:
-            reason = hint.reason or f"suggéré par l'adaptateur {suggestion.adapter_id}"
+            reason = hint.reason or tr("suggéré par l'adaptateur {0}").format(suggestion.adapter_id)
             table.roles[hint.name] = RoleProposal(hint.role, "medium", (reason,))
 
 

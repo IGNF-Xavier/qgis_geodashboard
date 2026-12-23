@@ -8,8 +8,10 @@ import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
+from ..core.i18n import language, tr, web_texts
+
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
-ENGINE_FILES = ("app.js", "hierarchy.js", "style.css")
+ENGINE_FILES = ("app.js", "a11y.js", "hierarchy.js", "style.css")
 VENDOR_FILES = ("leaflet.js", "leaflet.css", "LICENSE-leaflet.txt")
 MANIFEST_NAME = "geodashboard-export.json"
 
@@ -40,6 +42,13 @@ def _escape_html(text: str) -> str:
 
 def render_index(title: str) -> str:
     template = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
+    texts = web_texts()
+    if texts:                                           # textes fixes de la page
+        template = template.replace('<html lang="fr">', f'<html lang="{language()}">')
+        for source, translated in texts.items():
+            for before, after in ((">", "<"), ('title="', '"'), ('aria-label="', '"')):
+                new = before + _escape_html(translated) + after
+                template = template.replace(before + source + after, new)
     return template.replace("{{title}}", _escape_html(title))
 
 
@@ -47,7 +56,7 @@ def write_export(target: Path, payload: Mapping, geometry_json: str) -> list[Pat
     """Écrit le dossier. Le dossier cible doit être vide ou absent : on n'écrase jamais."""
     target = Path(target)
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise FileExistsError(f"le dossier {target} existe et n'est pas vide")
+        raise FileExistsError(tr("le dossier {0} existe et n'est pas vide").format(target))
     (target / "assets" / "vendor").mkdir(parents=True)
     (target / "data").mkdir()
     written: list[Path] = []

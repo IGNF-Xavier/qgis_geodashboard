@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .hierarchy import normal_code
+from .i18n import tr
 
 MISSING_MARKERS = {"-", "–", "—", "n/a", "na", "..", "...", "…", "x", "nd", "n.d."}
 _NUMBER = re.compile(r"^[+-]?\d+(?:[.,]\d+)?$")
@@ -104,15 +105,18 @@ class CleaningReport:
     translated: tuple[str, ...] = ()
 
     def messages(self) -> list[str]:
-        notes = [f"{n} valeur(s) {code:g} traitée(s) comme manquante(s)" for code, n in self.replaced.items()]
-        notes += [f"{n} valeur(s) texte « {text} » traitée(s) comme manquante(s)"
+        notes = [tr("{0} valeur(s) {1:g} traitée(s) comme manquante(s)").format(n, code) for code,
+                 n in self.replaced.items()]
+        notes += [tr("{0} valeur(s) texte « {1} » traitée(s) comme manquante(s)").format(n, text)
                   for text, n in self.replaced_texts.items()]
         if self.converted:
-            notes.append(f"{len(self.converted)} champ(s) texte converti(s) en nombres")
+            notes.append(tr("{0} champ(s) texte converti(s) en nombres").format(len(self.converted)))
         if self.humanized:
-            notes.append(f"{len(self.humanized)} champ(s) : libellés camelCase rendus lisibles")
+            notes.append(tr("{0} champ(s) : libellés camelCase rendus lisibles").format(
+                             len(self.humanized)))
         if self.translated:
-            notes.append(f"{len(self.translated)} champ(s) : codes remplacés par leur libellé")
+            notes.append(tr("{0} champ(s) : codes remplacés par leur libellé").format(
+                             len(self.translated)))
         return notes
 
 

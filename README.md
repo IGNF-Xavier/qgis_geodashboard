@@ -3,18 +3,24 @@
 Plugin QGIS qui transforme une couche de votre projet en **dossier HTML autonome** : carte, chiffres clés,
 filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navigateur, sans QGIS ni connexion.
 
-> 🧪 **Version 1.0.6, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+🌐 **In English**: a QGIS plugin that turns a layer of your project into a standalone HTML dashboard. The
+interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
+documentation is in French.
+
+> 🧪 **Version 1.0.7, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.0.6
+## 🆕 Nouveau dans la 1.0.7
 
-- **Description des données** : si vos données sont déjà décrites (projet QGIS, SDMX, ISO 19110,
-  Data Package), le plugin en reprend les libellés, les unités, les listes de codes et les jointures
-  ([mode d'emploi](https://ignf-xavier.github.io/qgis_geodashboard/guide#décrire-ses-données-facultatif)).
-- **Correction** : retirer la couche pendant que l'assistant est ouvert ne provoque plus d'erreur.
+- **Anglais** : l'interface, l'aide intégrée et les dashboards exportés sont en anglais quand QGIS n'est pas
+  en français ; la liste « Langue » de l'accueil permet de choisir.
+- **Accessibilité** : bouton « Motifs » pour lire sans la couleur, listes « Lire l'infobulle » pour lire les
+  cartes sans la souris.
+- **Corrections** : l'exemple de statistiques fictives et la reprise d'un dashboard à plusieurs tables
+  affichent de nouveau la structure et l'aperçu.
 
 Détail dans le [journal des modifications](CHANGELOG.md).
 

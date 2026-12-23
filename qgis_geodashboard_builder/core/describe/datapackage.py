@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import PurePosixPath
 
+from ..i18n import tr
 from .model import (
     DATAPACKAGE,
     DIMENSION,
@@ -84,15 +85,15 @@ def read(data: bytes, name: str = "") -> Description:
     try:
         raw = json.loads(data.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError, RecursionError) as exc:
-        raise DescriptionError(f"JSON illisible : {exc}") from exc
+        raise DescriptionError(tr("JSON illisible : {0}").format(exc)) from exc
     if not isinstance(raw, dict):
-        raise DescriptionError("ce JSON n'est ni un Data Package ni un Table Schema.")
+        raise DescriptionError(tr("ce JSON n'est ni un Data Package ni un Table Schema."))
     resources = raw.get("resources")
     if resources is None and isinstance(raw.get("fields"), list):          # un Table Schema seul
         resources = [{"name": PurePosixPath(name).stem, "schema": raw}]
     if not isinstance(resources, list):
-        raise DescriptionError("ce JSON n'est ni un Data Package (« resources ») "
-                               "ni un Table Schema (« fields »).")
+        raise DescriptionError(tr("ce JSON n'est ni un Data Package (« resources ») ni un Table Schema "
+                                  "(« fields »)."))
     out = Description(DATAPACKAGE, title=str(raw.get("title") or raw.get("name") or ""))
     for resource in resources:
         if not isinstance(resource, dict):
@@ -101,7 +102,8 @@ def read(data: bytes, name: str = "") -> Description:
         label = str(resource.get("title") or "")
         if not isinstance(schema, dict):
             name_shown = resource.get("name", "?")
-            out.notes.append(f"Ressource « {name_shown} » : schéma absent ou dans un autre fichier, non lu.")
+            out.notes.append(tr("Ressource « {0} » : schéma absent ou dans un autre fichier, non lu.").format(
+                                 name_shown))
             continue
         paths = [str(p) for p in _list(resource.get("path"))]
         table = TableDesc(name=str(resource.get("name") or label), label=label,
@@ -118,5 +120,5 @@ def read(data: bytes, name: str = "") -> Description:
         out.tables.append(table)
         out.relations += _relations(table.name, schema)
     if not out.tables:
-        raise DescriptionError("aucune table avec un schéma dans ce Data Package.")
+        raise DescriptionError(tr("aucune table avec un schéma dans ce Data Package."))
     return out

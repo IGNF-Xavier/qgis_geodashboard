@@ -14,6 +14,7 @@ from qgis.PyQt.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 from ..core import wizard
 from ..core.charts import FLOWS, row_label
 from ..core.forms import PIE_MAX, display_for, flow_fields, is_year_column, is_years
+from ..core.i18n import colon, tr
 from ..core.layout import PLACEABLE
 from ..core.model import Indicator, Role
 from ..core.seq import zip_strict
@@ -24,9 +25,11 @@ from .structure_panel import ROOT
 
 # pages du panneau de droite
 MAP_PANEL, CARD_PANEL, CHART_PANEL, DASHBOARD_PANEL, ELEMENT_PANEL = 2, 3, 4, 5, 7
-KIND_NAMES = {"map": "Carte", "indicator": "Chiffre", "chart": "Graphique", "table": "Tableau",
-              "filter": "Filtre", "text": "Texte", "image": "Image", "group": "Groupe", "sources": "Sources",
-              "legend": "Légende"}
+KIND_NAMES = {"map": tr("Carte"), "indicator": tr("Chiffre"), "chart": tr("Graphique"), "table": tr(
+                                        "Tableau"),
+              "filter": tr("Filtre"), "text": tr("Texte"), "image": tr("Image"), "group": tr("Groupe"),
+                  "sources": tr("Sources"),
+              "legend": tr("Légende")}
 FIXED = ("legend", "sources", "table", wizard.ABOUT_TEXT, wizard.ABOUT_FACTS)    # reconstruits à chaque fois
 TECHNICAL = ("fid", "id", "gid", "ogc_fid", "objectid")
 SEXES = (("h", "f"), ("hommes", "femmes"), ("homme", "femme"), ("male", "female"), ("males", "females"),
@@ -66,7 +69,7 @@ class EditorActions:
         self.tab_row = QWidget()
         box = QVBoxLayout(self.tab_row)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(QLabel("Nom de l'onglet"))
+        box.addWidget(QLabel(tr("Nom de l'onglet")))
         self.tab_name = QLineEdit()
         self.tab_name.setMaxLength(60)
         box.addWidget(self.tab_name)
@@ -98,7 +101,7 @@ class EditorActions:
         self.tab_row.setVisible(True)
         if self.tab_name.text() != page.title:
             self.tab_name.setText(page.title)
-        self.element_note.setText("Onglet du dashboard. « ＋ Ajouter » y place un nouvel élément.")
+        self.element_note.setText(tr("Onglet du dashboard. « ＋ Ajouter » y place un nouvel élément."))
         canvas.props.setVisible(False)
         self.show_panel(ELEMENT_PANEL)
 
@@ -113,8 +116,9 @@ class EditorActions:
         self.tab_row.setVisible(False)
         if len(tiles) != 1:
             if tiles:
-                self.element_note.setText(f"{len(tiles)} éléments choisis : déplacez-les ensemble, "
-                                          "alignez-les, ou utilisez les boutons de la structure.")
+                self.element_note.setText(tr("{0} éléments choisis : déplacez-les ensemble, "
+                                             "alignez-les, ou utilisez les boutons de la structure.").format(
+                                              len(tiles)))
                 canvas.props.setVisible(False)
                 self.show_panel(ELEMENT_PANEL)
             else:
@@ -140,8 +144,9 @@ class EditorActions:
             canvas.show_props()
             decor = canvas.decor_tile() is not None
             canvas.props.setVisible(decor)
-            notes = {"table": "Tableau des lignes visibles : colonnes et recherche dans le dashboard.",
-                     "sources": "Page des sources : ses mentions se saisissent à l'étape « Exporter »."}
+            notes = {"table": tr("Tableau des lignes visibles : colonnes et recherche dans le dashboard."),
+                     "sources": tr("Page des sources : ses mentions se saisissent à l'étape « Exporter "
+                                   "».")}
             self.element_note.setText("" if decor else notes.get(kind, ""))
             self.show_panel(ELEMENT_PANEL)
 
@@ -220,9 +225,9 @@ class EditorActions:
             component = components[cid]
             kind = KIND_NAMES.get(component.type, component.type)
             if component.type == "text" and component.options.get("style") == "title":
-                kind = "Titre"
+                kind = tr("Titre")
             name = canvas.element_name(component)
-            return f"{kind} : {name}" if name else kind
+            return f"{kind}{colon()}{name}" if name else kind
 
         tabs = []
         for page in dashboard.pages:
@@ -271,8 +276,8 @@ class EditorActions:
             self.select_tiles([], quiet=True)
             self.tab_row.setVisible(False)
             self.element_tab = None
-            self.element_note.setText("Élément placé dans aucun onglet : « Déplacer vers un onglet » "
-                                      "le remet dans le dashboard.")
+            self.element_note.setText(tr("Élément placé dans aucun onglet : « Déplacer vers un onglet » "
+                                         "le remet dans le dashboard."))
             canvas.props.setVisible(False)
             self.show_panel(ELEMENT_PANEL)
 
@@ -291,7 +296,7 @@ class EditorActions:
         canvas = self.layout_canvas
         if kind == "map" and self.no_map():
             self.go(MAP_PANEL)
-            self.status_label.setText("Choisissez une représentation pour ajouter la carte.")
+            self.status_label.setText(tr("Choisissez une représentation pour ajouter la carte."))
             return None
         if canvas.content is None:
             self.status_label.setText(self.map_problem())
@@ -389,11 +394,12 @@ class EditorActions:
         if component.type == "indicator":
             cards = list(self.current_cards())
             if len(cards) >= MAX_CARDS:
-                self.status_label.setText(f"Au plus {MAX_CARDS} cartes.")
+                self.status_label.setText(tr("Au plus {0} cartes.").format(MAX_CARDS))
                 return None
             card = cards[self.card_row(cid)]
             number = next(n for n in range(1, 100) if f"card-{n}" not in {c.id for c in cards})
-            cards.append(replace(card, id=f"card-{number}", label=f"{card.label} (copie)"))
+            cards.append(replace(card, id=f"card-{number}", label=tr("{0} (copie)").format(
+                                                                      card.label)))
             self.cards = cards
             self.fill_cards(len(cards) - 1)
             return self._place_new(card_ids(len(cards))[-1:], page)
@@ -406,7 +412,7 @@ class EditorActions:
             self.fill_charts(len(self.charts) - 1)
             return self._place_new(chart_ids(len(self.charts))[count:], page)
         if cid in ("legend", "sources", wizard.ABOUT_TEXT, wizard.ABOUT_FACTS):
-            self.status_label.setText("Cet élément n'existe qu'en un exemplaire.")
+            self.status_label.setText(tr("Cet élément n'existe qu'en un exemplaire."))
             return None
         options = None if cid == "map" else copy.deepcopy(component.options)
         if options is not None:
@@ -493,7 +499,8 @@ class EditorActions:
         if not parts:
             return []
         shown = ", ".join(parts[:3]) + ("…" if len(parts) > 3 else "")
-        return [f"Total de {shown} : ne pas le mêler à ses composantes dans un graphique."]
+        return [tr("Total de {0} : ne pas le mêler à ses composantes dans un graphique.").format(
+                    shown)]
 
     def show_chart_totals(self) -> None:
         row = self.chart_list.currentRow()
@@ -507,9 +514,10 @@ class EditorActions:
         notes = []
         if mixed:
             names = ", ".join(f"« {labels.get(n, n)} »" for n in mixed)
-            notes.append(f"<b>Total mélangé à ses composantes</b> : {names}.")
+            notes.append(tr("<b>Total mélangé à ses composantes</b> : {0}.").format(names))
         if lines and not options.get("skipTotals"):
-            notes.append(f"<b>Lignes de total parmi les catégories</b> : {', '.join(lines[:3])}.")
+            notes.append(tr("<b>Lignes de total parmi les catégories</b> : {0}.").format(
+                             ', '.join(lines[:3])))
         self.chart_total_note.setText("<br>".join(notes))
         self.chart_total_note.setVisible(bool(notes))
         self.chart_drop_total.setVisible(bool(mixed))
@@ -554,7 +562,7 @@ class EditorActions:
         numbers = self.field_suggestions(None)["numbers"]
         name = next((n for n in numbers if n not in used), None)
         if name is None:
-            return Indicator(identifier, "Entités", "count")
+            return Indicator(identifier, tr("Entités"), "count")
         rate = self.roles.get(name) is Role.RATE
         label = self.effective_labels().get(name, name)
         return Indicator(identifier, f"{label} ({'moyenne' if rate else 'total'})",
@@ -613,7 +621,7 @@ class EditorActions:
         pair = sex_pair(numbers)
         if categories and pair and not any(c.get("kind") == "pyramid" for c in self.charts):
             return {"kind": "pyramid", "category": categories[0], "left": pair[0], "right": pair[1],
-                    "leftLabel": "Hommes", "rightLabel": "Femmes", **skip}
+                    "leftLabel": tr("Hommes"), "rightLabel": tr("Femmes"), **skip}
         trend = self.proposed_trend()
         if trend:
             return trend

@@ -29,6 +29,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core.config import MAX_OVERLAYS
+from ..core.i18n import tr
 from ..core.model import Overlay
 from .layout_canvas import shape_of
 
@@ -48,7 +49,7 @@ class OverlayActions:
         self.overlay_source.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.overlay_source.setMinimumContentsLength(10)
-        self.overlay_add = QPushButton("Superposer")
+        self.overlay_add = QPushButton(tr("Superposer"))
         row.addWidget(self.overlay_source, 1)
         row.addWidget(self.overlay_add)
         layout.addLayout(row)
@@ -61,16 +62,17 @@ class OverlayActions:
         head = QHBoxLayout()
         self.overlay_color = QgsColorButton()
         self.overlay_label = QLineEdit()
-        self.overlay_label.setPlaceholderText("Nom dans la légende")
-        self.overlay_remove = QPushButton("Retirer")
+        self.overlay_label.setPlaceholderText(tr("Nom dans la légende"))
+        self.overlay_remove = QPushButton(tr("Retirer"))
         head.addWidget(self.overlay_color)
         head.addWidget(self.overlay_label, 1)
         head.addWidget(self.overlay_remove)
         form.addLayout(head)
-        form.addWidget(QLabel("Nom affiché au survol"))
+        form.addWidget(QLabel(tr("Nom affiché au survol")))
         self.overlay_name = QComboBox()
         form.addWidget(self.overlay_name)
-        form.addWidget(QLabel(f"Valeurs affichées au survol ({MAX_VALUE_FIELDS} au plus) — diffusées"))
+        form.addWidget(QLabel(tr("Valeurs affichées au survol ({0} au plus) — diffusées").format(
+                                  MAX_VALUE_FIELDS)))
         self.overlay_values = QListWidget()
         self.overlay_values.setMaximumHeight(90)
         form.addWidget(self.overlay_values)
@@ -143,7 +145,7 @@ class OverlayActions:
         self.overlay_label.setText(entry["label"])
         names = [f.name() for f in entry["layer"].fields() if f.name().lower() != "fid"]
         self.overlay_name.clear()
-        self.overlay_name.addItem("(aucun)", "")
+        self.overlay_name.addItem(tr("(aucun)"), "")
         for name in names:
             self.overlay_name.addItem(name, name)
         self.overlay_name.setCurrentIndex(max(0, self.overlay_name.findData(entry["name_field"])))

@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 22 décembre 2026 (version 1.0.6).**
+> **État au 23 décembre 2026 (version 1.0.7).**
 
 ## Règle de dépendance
 
@@ -21,7 +21,7 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
   plugin.py                     # actions, chargement, déchargement
   compat.py
   core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes, anamorphoses,
-               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles ;
+               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, langue (i18n.py) ;
                # describe/ : lecture des descriptions (SDMX, ISO 19110, Data Package) et fusion
   qgis_io/     # lecture des couches, classification, style, géométries, rattachement géométrique,
                # export, projet, dossier de travail, description tirée du projet QGIS
@@ -31,8 +31,9 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
                # builtin/ (profil fictif) et example/ (jeu d'exemple)
   ui/          # accueil, éditeur, canevas de mise en page, assistant des niveaux, profils, catalogue,
                # qualité, description des données, aide
-  web/         # moteur JavaScript (app.js, hierarchy.js, style.css) et Leaflet
-  help/        # guide lu par le volet d'aide
+  web/         # moteur JavaScript (app.js, hierarchy.js, a11y.js, style.css) et Leaflet
+  help/        # guide lu par le volet d'aide, en français (guide.md) et en anglais (guide.en.md)
+  i18n/        # textes anglais de l'interface (en.json) et du dashboard exporté (web_en.json)
   examples/    # communes fictives du tutoriel
 tests/         # hors du ZIP : unit/, integration/, e2e/
 docs/          # site de documentation
@@ -40,7 +41,9 @@ tools/         # empaquetage, jeux d'exemple, copie du guide
 prototypes/    # essais préparatoires, hors du plugin
 ```
 
-Il n'y a ni dossier de traduction, ni algorithme Processing, ni export PDF.
+Il n'y a ni algorithme Processing, ni export PDF. La langue source est le français : `core/i18n.py` cherche
+chaque texte dans un catalogue JSON, sans les outils de traduction de Qt. Un test
+(`tests/unit/test_i18n.py`) refuse un texte sans traduction.
 
 ## Format de configuration
 

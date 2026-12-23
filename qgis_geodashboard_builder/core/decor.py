@@ -10,8 +10,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-TEXT_STYLES = {"title": "Titre", "text": "Texte", "markdown": "Texte mis en forme",
-               "facts": "Informations clés"}
+from .i18n import tr
+
+TEXT_STYLES = {"title": tr("Titre"), "text": tr("Texte"), "markdown": tr("Texte mis en forme"),
+               "facts": tr("Informations clés")}
 ALIGNS = ("left", "center", "right")
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
 MAX_TEXT = 6000
@@ -24,12 +26,12 @@ IMAGE_KEYS = {"file", "alt"}
 def check_text(options: Mapping) -> list[tuple[str, str]]:
     problems = []
     if options.get("style", "text") not in TEXT_STYLES:
-        problems.append(("style", "« title », « text », « markdown » ou « facts » attendu"))
+        problems.append(("style", tr("« title », « text », « markdown » ou « facts » attendu")))
     text = options.get("text", "")
     if not isinstance(text, str) or len(text) > MAX_TEXT:
-        problems.append(("text", f"texte de {MAX_TEXT} caractères au plus attendu"))
+        problems.append(("text", tr("texte de {0} caractères au plus attendu").format(MAX_TEXT)))
     if options.get("align", "left") not in ALIGNS:
-        problems.append(("align", "left, center ou right attendu"))
+        problems.append(("align", tr("left, center ou right attendu")))
     return problems
 
 
@@ -37,12 +39,12 @@ def check_image(options: Mapping) -> list[tuple[str, str]]:
     problems = []
     file = options.get("file")
     if not isinstance(file, str) or not file:
-        problems.append(("file", "fichier image attendu"))
+        problems.append(("file", tr("fichier image attendu")))
     elif Path(file).suffix.lower() not in IMAGE_TYPES:
-        problems.append(("file", "format accepté : " + ", ".join(IMAGE_TYPES)))
+        problems.append(("file", tr("format accepté : ") + ", ".join(IMAGE_TYPES)))
     alt = options.get("alt", "")
     if not isinstance(alt, str) or len(alt) > MAX_ALT:
-        problems.append(("alt", f"texte de {MAX_ALT} caractères au plus attendu"))
+        problems.append(("alt", tr("texte de {0} caractères au plus attendu").format(MAX_ALT)))
     return problems
 
 
@@ -50,12 +52,14 @@ def image_problem(file: str) -> str:
     """Avant l'export : le fichier existe, a un format accepté et une taille raisonnable."""
     path = Path(file)
     if path.suffix.lower() not in IMAGE_TYPES:
-        return f"format non accepté ({path.suffix or 'sans extension'})"
+        return tr("format non accepté ({0})").format(path.suffix or tr("sans extension"))
     if not path.is_file():
-        return f"fichier introuvable : {path.name}"
+        return tr("fichier introuvable : {0}").format(path.name)
     if path.stat().st_size > MAX_IMAGE_BYTES:
         size = path.stat().st_size / 1e6
-        return f"image trop lourde ({size:.1f} Mo, {MAX_IMAGE_BYTES / 1e6:.0f} Mo au plus)"
+        return tr("image trop lourde ({0:.1f} Mo, {1:.0f} Mo au plus)").format(
+                   size,
+                   MAX_IMAGE_BYTES / 1e6)
     return ""
 
 

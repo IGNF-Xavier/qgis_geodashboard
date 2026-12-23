@@ -72,6 +72,7 @@ from ..core.decor import IMAGE_TYPES, MAX_ALT, MAX_TEXT, TEXT_STYLES
 from ..core.filters import Filter, build_filters, counts, key_of, label_of
 from ..core.filters import visible as visible_rows
 from ..core.header import header_of
+from ..core.i18n import colon, tr
 from ..core.indicators import compute
 from ..core.layout import (
     ALIGNMENTS,
@@ -226,7 +227,7 @@ class Content:
 
 class FrameCommand(QUndoCommand):
     def __init__(self, canvas: LayoutCanvas, page: str, cid: str, before: Frame, after: Frame) -> None:
-        super().__init__(f"Déplacer {cid}")
+        super().__init__(tr("Déplacer {0}").format(cid))
         self.canvas, self.page, self.cid, self.before, self.after = canvas, page, cid, before, after
 
     def redo(self) -> None:
@@ -241,7 +242,7 @@ class DecorCommand(QUndoCommand):
 
     def __init__(self, canvas: LayoutCanvas, page: str, component: Component, frame: Frame,
                  adding: bool) -> None:
-        super().__init__(("Ajouter " if adding else "Supprimer ") + component.id)
+        super().__init__((tr("Ajouter ") if adding else tr("Supprimer ")) + component.id)
         self.canvas, self.page, self.component = canvas, page, component
         self.frame, self.adding = frame, adding
 
@@ -316,12 +317,12 @@ class Tile(QGraphicsObject):
         content = self.canvas.content
         try:
             if content is None:
-                self._message(painter, "Données non disponibles")
+                self._message(painter, tr("Données non disponibles"))
             else:
                 self.canvas.scope = self.cid              # lignes retenues par les filtres de cette tuile
                 getattr(self, f"_paint_{self.kind}")(painter, content)
         except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as error:
-            self._message(painter, f"Affichage impossible : {error}")
+            self._message(painter, tr("Affichage impossible : {0}").format(error))
         self.canvas.scope = None
         if self.canvas.editing and self.frame.locked:     # cadenas : ni déplacement ni poignée
             x, y = self.size.width() - 18, 5.0
@@ -355,7 +356,7 @@ class Tile(QGraphicsObject):
         options = self.canvas.component(self.cid).options
         indicator = next((i for i in content.dashboard.indicators if i.id == options.get("indicator")), None)
         if indicator is None:
-            self._message(painter, "Indicateur inconnu")
+            self._message(painter, tr("Indicateur inconnu"))
             return
         value = self.canvas.indicator_value(indicator)
         body = self.body()
@@ -381,7 +382,7 @@ class Tile(QGraphicsObject):
         data = self.canvas.chart_data(options)
         body = self.body()
         if not data.categories:
-            self._message(painter, "Aucune donnée")
+            self._message(painter, tr("Aucune donnée"))
             return
         unit = "%" if options.get("percent") else options.get("unit")
         decimals = options.get("decimals", 1 if options.get("percent") else None)
@@ -430,7 +431,8 @@ class Tile(QGraphicsObject):
         pyramid = (options.get("kind") or "bar") == "pyramid"
         line = min(18.0, (body.bottom() - top) / max(1, len(data.categories)))
         if line < 6:
-            self._message(painter, f"{len(data.categories)} catégories : agrandissez la tuile")
+            self._message(painter, tr("{0} catégories : agrandissez la tuile").format(
+                                       len(data.categories)))
             return
         label_w = min(110.0, body.width() * 0.3)
         values = [[v or 0 for v in row] for row in data.values]
@@ -481,7 +483,7 @@ class Tile(QGraphicsObject):
                  if row and row[0] is not None and row[0] > 0]
         total = sum(v for _c, v in items)
         if not total:
-            self._message(painter, "Aucune valeur positive")
+            self._message(painter, tr("Aucune valeur positive"))
             return
         side = max(10.0, min(area.height(), area.width() * 0.45) - 4)
         circle = QRectF(area.x(), area.y() + (area.height() - side) / 2, side, side)
@@ -503,13 +505,13 @@ class Tile(QGraphicsObject):
             share = value / total * 100                  # déjà une part : elle n'est pas répétée
             again = "" if whole and abs(value - share) < 0.5 else f" ({share:.0f} %)"
             _text(painter, QRectF(circle.right() + 24, y, area.right() - circle.right() - 24, 15),
-                  f"{name} : {format_number(value, unit, decimals)}{again}")
+                  f"{name}{colon()}{format_number(value, unit, decimals)}{again}")
             y += 15
 
     def _paint_line(self, painter: QPainter, area: QRectF, data) -> None:
         values = [v for row in data.values for v in row if v is not None]
         if not values:
-            self._message(painter, "Aucune donnée")
+            self._message(painter, tr("Aucune donnée"))
             return
         lo, hi = min(0, min(values)), max(values)
         hi = hi if hi != lo else lo + 1
@@ -587,7 +589,7 @@ class Tile(QGraphicsObject):
     def _paint_boxes(self, painter: QPainter, area: QRectF, data, unit) -> None:
         line = min(30.0, (area.height() - 16) / len(data.values))
         if line < 8:
-            self._message(painter, f"{len(data.values)} boîtes : agrandissez la tuile")
+            self._message(painter, tr("{0} boîtes : agrandissez la tuile").format(len(data.values)))
             return
         label_w = min(90.0, area.width() * 0.25)
         low, high = data.domain
@@ -630,7 +632,7 @@ class Tile(QGraphicsObject):
         height = area.height() - 16
         gap = 4.0
         if not total or height <= gap * max(len(out), len(into)):
-            self._message(painter, "Aucun flux" if not total else "Agrandissez la tuile")
+            self._message(painter, tr("Aucun flux") if not total else tr("Agrandissez la tuile"))
             return
         scale = (height - gap * (max(len(out), len(into)) - 1)) / total
         side, bar = min(100.0, area.width() * 0.25), 8.0
@@ -678,13 +680,13 @@ class Tile(QGraphicsObject):
     def _paint_matrix(self, painter: QPainter, area: QRectF, data) -> None:
         peak = max((v or 0 for row in data.values for v in row), default=0)
         if not peak:
-            self._message(painter, "Aucun flux")
+            self._message(painter, tr("Aucun flux"))
             return
         label_w = min(90.0, area.width() * 0.25)
         width = (area.width() - label_w) / len(data.series)
         line = min(22.0, (area.height() - 30) / len(data.categories))
         if line < 8 or width < 14:
-            self._message(painter, "Matrice trop grande : agrandissez la tuile")
+            self._message(painter, tr("Matrice trop grande : agrandissez la tuile"))
             return
         painter.setPen(TEXT)
         for k, name in enumerate(data.series):
@@ -707,7 +709,7 @@ class Tile(QGraphicsObject):
 
     def _paint_ternary(self, painter: QPainter, area: QRectF, data) -> None:
         if not data.values:
-            self._message(painter, "Aucune donnée")
+            self._message(painter, tr("Aucune donnée"))
             return
         side = max(20.0, min(area.width() - 8, (area.height() - 30) / 0.866))
         left = QPointF(area.center().x() - side / 2, area.bottom() - 16)
@@ -744,7 +746,7 @@ class Tile(QGraphicsObject):
     def _paint_curve(self, painter: QPainter, area: QRectF, data, kind: str) -> None:
         """Courbe de Lorenz (échelles en %) ou rang-taille (échelles logarithmiques)."""
         if not data.values:
-            self._message(painter, data.warnings[0] if data.warnings else "Aucune donnée")
+            self._message(painter, data.warnings[0] if data.warnings else tr("Aucune donnée"))
             return
         plot = area.adjusted(30, 2, -6, -30)
         if kind == "lorenz":
@@ -783,7 +785,10 @@ class Tile(QGraphicsObject):
         columns = self.canvas.columns_of(dataset)
         rows = self.canvas.rows_of(dataset)
         total = len(next(iter(columns.values()))) if columns else 0
-        self._title(painter, f"{options.get('title') or 'Tableau'} ({len(rows)} lignes sur {total})")
+        self._title(painter, tr("{0} ({1} lignes sur {2})").format(
+                                 options.get('title') or tr("Tableau"),
+                                 len(rows),
+                                 total))
         body = self.body()
         if not fields:
             return
@@ -814,7 +819,7 @@ class Tile(QGraphicsObject):
         title = self.canvas.component(self.cid).options.get("title", "")
         painter.setFont(_font(10, True))
         painter.setPen(TEXT)
-        _text(painter, QRectF(10, 6, self.size.width() - 20, 20), title or "Groupe")
+        _text(painter, QRectF(10, 6, self.size.width() - 20, 20), title or tr("Groupe"))
 
     def _paint_filter(self, painter: QPainter, content: Content) -> None:
         options = self.canvas.component(self.cid).options
@@ -832,8 +837,8 @@ class Tile(QGraphicsObject):
             x += width + 6
         targets = options.get("targets") or []
         titles = {c.id: c.options.get("title") or c.id for c in content.dashboard.components}
-        scope = ("Filtre : " + ", ".join(titles.get(t, t) for t in targets)) if targets else \
-            "Filtre tout l'onglet"
+        scope = (tr("Filtre : ") + ", ".join(titles.get(t, t) for t in targets)) if targets else \
+            tr("Filtre tout l'onglet")
         painter.setFont(_font(8))
         painter.setPen(MUTED)
         if y + 26 + 14 <= self.size.height():
@@ -848,7 +853,7 @@ class Tile(QGraphicsObject):
         painter.setFont(_font(15 if title else 9, title))
         align = {"center": Qt.AlignmentFlag.AlignHCenter, "right": Qt.AlignmentFlag.AlignRight}.get(
             options.get("align"), Qt.AlignmentFlag.AlignLeft)
-        text = options.get("text") or ("(titre vide)" if title else "(texte vide)")
+        text = options.get("text") or (tr("(titre vide)") if title else tr("(texte vide)"))
         flow = QTextOption(align | (Qt.AlignmentFlag.AlignVCenter if title else Qt.AlignmentFlag.AlignTop))
         flow.setWrapMode(QTextOption.WrapMode.WordWrap)
         painter.drawText(self.body(), text, flow)
@@ -858,7 +863,7 @@ class Tile(QGraphicsObject):
         image = self.canvas.picture(file)
         body = self.body()
         if image is None or image.isNull():
-            self._message(painter, "Image introuvable ou illisible")
+            self._message(painter, tr("Image introuvable ou illisible"))
             return
         scaled = image.size().scaled(body.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
         target = QRectF(body.x() + (body.width() - scaled.width()) / 2,
@@ -866,7 +871,7 @@ class Tile(QGraphicsObject):
         painter.drawImage(target, image)
 
     def _paint_sources(self, painter: QPainter, content: Content) -> None:
-        self._title(painter, "Sources")
+        self._title(painter, tr("Sources"))
         body = self.body()
         painter.setFont(_font(8))
         painter.setPen(TEXT)
@@ -882,14 +887,14 @@ class Tile(QGraphicsObject):
     def _paint_map(self, painter: QPainter, content: Content) -> None:
         block = content.block(self.cid)
         title = None if self.cid == MAIN_MAP else self.canvas.option(self.cid, "title")
-        self._title(painter, title or (block or {}).get("label") or "Carte")
+        self._title(painter, title or (block or {}).get("label") or tr("Carte"))
         body = self.body()
         painter.fillRect(body, QColor("#eef1f4"))
         if block is None:
-            self._message(painter, "Carte non dessinée")
+            self._message(painter, tr("Carte non dessinée"))
             return
         if content.shapes is None:
-            self._message(painter, "Lecture des géométries…")
+            self._message(painter, tr("Lecture des géométries…"))
             return
         key = (int(body.width()), int(body.height()), self.extent_key(), self.canvas.selected,
                self.canvas.filter_version, id(block))
@@ -1094,7 +1099,7 @@ class Tile(QGraphicsObject):
         if block["template"] in ("pie", "bars", "stacked", "text"):
             items = list(zip_strict(block["colors"], block["series"]))
         elif block["template"] == "dots":
-            items = [(block["color"], f"1 point = {format_number(block['dotValue'])}")]
+            items = [(block["color"], tr("1 point = {0}").format(format_number(block['dotValue'])))]
         elif block["template"] == "categorical":
             items = list(zip(block["colors"], block["categories"]))
         elif block["template"] == "qgis":
@@ -1191,7 +1196,7 @@ class Tile(QGraphicsObject):
                    if self.canvas.tiles[cid].frame != before}
         for cid, (before, _after) in changes.items():
             self.canvas.tiles[cid].place(before)
-        self.canvas.push_many(changes, "Déplacer" if mode == "move" else "Redimensionner")
+        self.canvas.push_many(changes, tr("Déplacer") if mode == "move" else tr("Redimensionner"))
 
     def wheelEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
         if self.canvas.editing:
@@ -1241,7 +1246,7 @@ class Tile(QGraphicsObject):
             for tile in tiles:
                 f = tile.frame
                 changes[tile.cid] = (f, replace(f, x=f.x + dx, y=f.y + dy))
-        self.canvas.push_many({c: v for c, v in changes.items() if v[0] != v[1]}, "Déplacer au clavier")
+        self.canvas.push_many({c: v for c, v in changes.items() if v[0] != v[1]}, tr("Déplacer au clavier"))
 
 
 class PageScene(QGraphicsScene):
@@ -1300,25 +1305,26 @@ class LayoutCanvas(QWidget):
         bar = QHBoxLayout()
         self.page_box = QComboBox(self)         # onglet courant, choisi dans la structure : non affiché
         self.page_box.hide()
-        self.mode_button = QPushButton("Mode consultation")
+        self.mode_button = QPushButton(tr("Mode consultation"))
         self.mode_button.setCheckable(True)
-        self.mode_button.setToolTip("Édition : déplacer et redimensionner les tuiles. Consultation : "
-                                    "naviguer sur la carte, cliquer une entité, faire défiler le tableau.")
-        self.undo_button, self.redo_button = QPushButton("Annuler"), QPushButton("Rétablir")
+        self.mode_button.setToolTip(tr("Édition : déplacer et redimensionner les tuiles. Consultation : "
+                                       "naviguer sur la carte, cliquer une entité, faire défiler le "
+                                       "tableau."))
+        self.undo_button, self.redo_button = QPushButton(tr("Annuler", "undo")), QPushButton(tr("Rétablir"))
         self.undo_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Undo))
         self.redo_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Redo))
-        self.reset_button = QPushButton("Disposition par défaut")
+        self.reset_button = QPushButton(tr("Disposition par défaut"))
         self.zoom_in, self.zoom_out = QPushButton("+"), QPushButton("−")
-        self.zoom_fit = QPushButton("Ajuster")
+        self.zoom_fit = QPushButton(tr("Ajuster"))
         for button in (self.zoom_in, self.zoom_out):
             button.setFixedWidth(28)
-        self.zoom_in.setToolTip("Zoom avant")
-        self.zoom_out.setToolTip("Zoom arrière")
-        self.zoom_fit.setToolTip("La page sur toute la largeur")
+        self.zoom_in.setToolTip(tr("Zoom avant"))
+        self.zoom_out.setToolTip(tr("Zoom arrière"))
+        self.zoom_fit.setToolTip(tr("La page sur toute la largeur"))
         self.align_button = QToolButton()
-        self.align_button.setText("Aligner")
-        self.align_button.setToolTip("Aligner ou répartir les tuiles choisies (Ctrl + clic pour en choisir "
-                                     "plusieurs, Ctrl+A pour toutes)")
+        self.align_button.setText(tr("Aligner"))
+        self.align_button.setToolTip(tr("Aligner ou répartir les tuiles choisies (Ctrl + clic pour en "
+                                        "choisir plusieurs, Ctrl+A pour toutes)"))
         self.align_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.align_button)
         self.align_actions = {}
@@ -1327,9 +1333,9 @@ class LayoutCanvas(QWidget):
             action.triggered.connect(lambda _checked=False, h=how: self.align_selected(h))
             self.align_actions[how] = action
         self.align_button.setMenu(menu)
-        self.lock_button = QPushButton("Verrouiller")
-        self.lock_button.setToolTip("Une tuile verrouillée ne se déplace plus et ne se redimensionne plus, "
-                                    "même avec « Aligner » ou « Disposition par défaut »")
+        self.lock_button = QPushButton(tr("Verrouiller"))
+        self.lock_button.setToolTip(tr("Une tuile verrouillée ne se déplace plus et ne se redimensionne "
+                                       "plus, même avec « Aligner » ou « Disposition par défaut »"))
         for widget in (self.mode_button, self.undo_button, self.redo_button, self.zoom_out,
                        self.zoom_in, self.zoom_fit):
             bar.addWidget(widget)
@@ -1422,20 +1428,20 @@ class LayoutCanvas(QWidget):
         self.prop_style, self.prop_align = QComboBox(), QComboBox()
         for key, label in TEXT_STYLES.items():
             self.prop_style.addItem(label, key)
-        for key, label in (("left", "À gauche"), ("center", "Centré"), ("right", "À droite")):
+        for key, label in (("left", tr("À gauche")), ("center", tr("Centré")), ("right", tr("À droite"))):
             self.prop_align.addItem(label, key)
         self.prop_text = QPlainTextEdit()
         self.prop_text.setMaximumHeight(160)
-        self.prop_text.setPlaceholderText("Texte affiché tel quel")
+        self.prop_text.setPlaceholderText(tr("Texte affiché tel quel"))
         self.prop_file = QLabel()
         self.prop_file.setWordWrap(True)
-        self.prop_browse = QPushButton("Changer l'image…")
+        self.prop_browse = QPushButton(tr("Changer l'image…"))
         self.prop_alt = QLineEdit()
         self.prop_alt_label = QLabel()
-        self.prop_shared = QCheckBox("Même échelle que la carte principale")
+        self.prop_shared = QCheckBox(tr("Même échelle que la carte principale"))
         self.prop_palette = QComboBox()
-        for key, label in (("", "Automatiques"), ("sequential", "Un seul dégradé (nombres, parts)"),
-                           ("diverging", "Deux couleurs opposées (écarts)")):
+        for key, label in (("", tr("Automatiques")), ("sequential", tr("Un seul dégradé (nombres, parts)")),
+                           ("diverging", tr("Deux couleurs opposées (écarts)"))):
             self.prop_palette.addItem(label, key)
         self.prop_field, self.prop_denominator, self.prop_dataset = QComboBox(), QComboBox(), QComboBox()
         for box in (self.prop_field, self.prop_denominator, self.prop_dataset, self.prop_palette):
@@ -1444,18 +1450,18 @@ class LayoutCanvas(QWidget):
         self.prop_fields, self.prop_targets = QListWidget(), QListWidget()
         self.prop_fields.setMaximumHeight(170)
         self.prop_targets.setMaximumHeight(140)
-        row("style", "Présentation", self.prop_style)
-        row("align", "Alignement", self.prop_align)
-        row("text", "Texte", self.prop_text)
-        row("file", "Image", self.prop_file, self.prop_browse)
+        row("style", tr("Présentation"), self.prop_style)
+        row("align", tr("Alignement"), self.prop_align)
+        row("text", tr("Texte"), self.prop_text)
+        row("file", tr("Image"), self.prop_file, self.prop_browse)
         row("alt", "", self.prop_alt_label, self.prop_alt)
-        row("map", "Variable", self.prop_field)
-        row("denominator", "Rapporter à", self.prop_denominator)
+        row("map", tr("Variable"), self.prop_field)
+        row("denominator", tr("Rapporter à"), self.prop_denominator)
         row("shared", "", self.prop_shared)
-        row("palette", "Couleurs", self.prop_palette)
-        row("dataset", "Données lues", self.prop_dataset)
-        row("fields", "Champs (cochez)", self.prop_fields)
-        row("targets", "Éléments filtrés (aucun coché : tout l'onglet)", self.prop_targets)
+        row("palette", tr("Couleurs"), self.prop_palette)
+        row("dataset", tr("Données lues"), self.prop_dataset)
+        row("fields", tr("Champs (cochez)"), self.prop_fields)
+        row("targets", tr("Éléments filtrés (aucun coché : tout l'onglet)"), self.prop_targets)
         form.addStretch(1)
         return props
 
@@ -1599,7 +1605,7 @@ class LayoutCanvas(QWidget):
     def add_tab(self, title: str | None = None) -> str | None:
         if self.content is None:
             return None
-        title = (title or "").strip()[:60] or "Nouvel onglet"
+        title = (title or "").strip()[:60] or tr("Nouvel onglet")
         pages = self.content.dashboard.pages
         if len(pages) >= MAX_PAGES:
             return None
@@ -1624,7 +1630,7 @@ class LayoutCanvas(QWidget):
         if page is None or page.id == "sources" or len(self.content.dashboard.pages) >= MAX_PAGES:
             return None
         frames = dict(self.frames.get(page.id, {}))
-        pid = self.add_tab(f"{page.title} (copie)")
+        pid = self.add_tab(tr("{0} (copie)").format(page.title))
         if pid is None:
             return None
         dashboard = self.content.dashboard
@@ -1677,10 +1683,11 @@ class LayoutCanvas(QWidget):
 
     def target_choices(self) -> list[tuple[str, str]]:
         """Éléments de l'onglet qu'un filtre peut viser."""
-        kinds = {"map": "Carte", "indicator": "Chiffre", "chart": "Graphique", "table": "Tableau"}
+        kinds = {"map": tr("Carte"), "indicator": tr("Chiffre"), "chart": tr("Graphique"),
+                 "table": tr("Tableau")}
         page = self.page()
-        return [(c.id, f"{kinds[c.type]} : {self.element_name(c)}") for c in self.content.dashboard.components
-                if c.id in page.components and c.type in kinds]
+        return [(c.id, kinds[c.type] + colon() + self.element_name(c))
+                for c in self.content.dashboard.components if c.id in page.components and c.type in kinds]
 
     def element_name(self, component: Component) -> str:
         """Nom lisible d'un élément, pour la structure et les listes à cocher."""
@@ -1695,7 +1702,7 @@ class LayoutCanvas(QWidget):
             return titled(title, chart_annotation(self.content.dashboard, options, title))
         if component.type == "map":
             block = self.content.block(component.id)
-            return options.get("title") or (block or {}).get("label") or "Carte principale"
+            return options.get("title") or (block or {}).get("label") or tr("Carte principale")
         if component.type == "text":
             return (options.get("text", "").strip().splitlines() or ["(vide)"])[0][:30]
         if component.type == "image":
@@ -1809,17 +1816,21 @@ class LayoutCanvas(QWidget):
     def show_status(self) -> None:
         frames = self.frames.get(self.page_id, {})
         clash = overlaps(frames, {c for c, t in self.tiles.items() if t.kind == "group"})
-        mode = ("Édition : glissez une tuile pour la déplacer, son coin pour la redimensionner ; flèches du "
-                "clavier (Maj + flèches : taille). Ctrl + clic ou un cadre tracé à la souris pour en choisir "
-                "plusieurs (Ctrl+A : toutes), puis « Aligner »." if self.editing else
-                "Consultation : faites glisser la carte, Ctrl + molette pour zoomer, double-clic pour "
-                "recentrer, clic sur une entité pour la sélectionner.")
+        mode = (tr("Édition : glissez une tuile pour la déplacer, son coin pour la redimensionner ; "
+                   "flèches du clavier (Maj + flèches : taille). Ctrl + clic ou un cadre tracé à la "
+                   "souris pour en choisir plusieurs (Ctrl+A : toutes), puis « Aligner ».") \
+                if self.editing else \
+                tr("Consultation : faites glisser la carte, Ctrl + molette pour zoomer, double-clic "
+                   "pour recentrer, clic sur une entité pour la sélectionner."))
         if clash:
-            mode += " ⚠ Tuiles superposées : " + ", ".join(f"{a} / {b}" for a, b in clash) + "."
+            mode += tr(" ⚠ Tuiles superposées : ") + ", ".join(f"{a} / {b}" for a, b in clash) + "."
         if self.visible is not None and not self.editing:
-            mode += f" Filtres : {sum(self.visible)} entité(s) sur {len(self.visible)}."
+            mode += tr(" Filtres : {0} entité(s) sur {1}.").format(
+                        sum(self.visible),
+                        len(self.visible))
         if self.selected is not None and not self.editing:
-            mode += f" Entité {self.selected + 1} sélectionnée (clic hors des entités pour revenir à tout)."
+            mode += tr(" Entité {0} sélectionnée (clic hors des entités pour revenir à tout).").format(
+                        self.selected + 1)
         self.status.setText(mode)
 
     # ---- modifications
@@ -1841,7 +1852,7 @@ class LayoutCanvas(QWidget):
             return
         page = next(p for p in self.content.dashboard.pages if p.id == self.page_id)
         defaults = frames_of(self.content.dashboard, replace(page, frames={}))
-        self.undo_stack.beginMacro("Disposition par défaut")
+        self.undo_stack.beginMacro(tr("Disposition par défaut"))
         for cid, frame in defaults.items():
             before = self.frames[self.page_id].get(cid)
             if before is not None and before.locked:      # une tuile verrouillée reste où elle est
@@ -1853,7 +1864,7 @@ class LayoutCanvas(QWidget):
     def set_editing(self, consulting: bool) -> None:
         """Bascule sans reconstruire les tuiles : seuls leurs drapeaux et le fond changent."""
         self.editing = not consulting
-        self.mode_button.setText("Mode édition" if consulting else "Mode consultation")
+        self.mode_button.setText(tr("Mode édition") if consulting else tr("Mode consultation"))
         self.view.setDragMode(QGraphicsView.DragMode.NoDrag if consulting
                               else QGraphicsView.DragMode.RubberBandDrag)
         if self.editing:
@@ -1877,7 +1888,7 @@ class LayoutCanvas(QWidget):
             for tile in self.tiles.values():
                 tile.setSelected(True)
 
-    def push_many(self, changes: dict, text: str = "Déplacer") -> None:
+    def push_many(self, changes: dict, text: str = tr("Déplacer")) -> None:
         """Une seule étape d'annulation pour toutes les tuiles modifiées ensemble."""
         if not changes:
             return
@@ -1885,7 +1896,7 @@ class LayoutCanvas(QWidget):
             cid, (before, after) = next(iter(changes.items()))
             self.push(cid, before, after)
             return
-        self.undo_stack.beginMacro(f"{text} {len(changes)} tuiles")
+        self.undo_stack.beginMacro(tr("{0} {1} tuiles").format(text, len(changes)))
         for cid, (before, after) in changes.items():
             self.push(cid, before, after)
         self.undo_stack.endMacro()
@@ -1904,8 +1915,8 @@ class LayoutCanvas(QWidget):
         for how, action in self.align_actions.items():
             action.setEnabled(len(free) >= (3 if how.startswith("spread") else 2))
         self.lock_button.setEnabled(bool(tiles))
-        self.lock_button.setText("Déverrouiller" if tiles and all(t.frame.locked for t in tiles)
-                                 else "Verrouiller")
+        self.lock_button.setText(tr("Déverrouiller") if tiles and all(t.frame.locked for t in tiles)
+                                 else tr("Verrouiller"))
         self.show_props()
 
     # ---- verrou
@@ -1913,7 +1924,7 @@ class LayoutCanvas(QWidget):
         tiles = self.selected_tiles()
         lock = not all(t.frame.locked for t in tiles)
         self.push_many({t.cid: (t.frame, replace(t.frame, locked=lock)) for t in tiles
-                        if t.frame.locked != lock}, "Verrouiller" if lock else "Déverrouiller")
+                        if t.frame.locked != lock}, tr("Verrouiller") if lock else tr("Déverrouiller"))
         self.update_align_actions()
         for tile in tiles:
             tile.update()
@@ -1945,8 +1956,9 @@ class LayoutCanvas(QWidget):
             if options is None:
                 return None
         if kind == "image" and not options.get("file"):     # seul choix sans valeur par défaut possible
-            file, _ = QFileDialog.getOpenFileName(self, "Image ou logo", "",
-                                                  "Images (" + " ".join(f"*{e}" for e in IMAGE_TYPES) + ")")
+            patterns = " ".join(f"*{e}" for e in IMAGE_TYPES)
+            filter_ = tr("Images (") + patterns + ")"
+            file, _ = QFileDialog.getOpenFileName(self, tr("Image ou logo"), "", filter_)
             if not file:
                 return None
             options["file"] = file
@@ -1955,17 +1967,17 @@ class LayoutCanvas(QWidget):
         if kind in ("filter", "table") and not options.get("fields"):
             fields = self.default_fields(kind, options.get("dataset"))
             if not fields:
-                self.status.setText("Aucun champ utilisable pour cet élément.")
+                self.status.setText(tr("Aucun champ utilisable pour cet élément."))
                 return None
             options["fields"] = fields
         if kind == "group":
-            options.setdefault("title", "Groupe")
+            options.setdefault("title", tr("Groupe"))
         if kind == "image":
             options.setdefault("alt", "")
         elif kind in ("filter", "table", "group", "map"):
             pass
         else:
-            options.setdefault("text", "Titre" if options.get("style") == "title" else "Votre texte")
+            options.setdefault("text", tr("Titre") if options.get("style") == "title" else tr("Votre texte"))
             options.setdefault("align", "left")
         dashboard = self.content.dashboard
         used = {c.id for c in dashboard.components}
@@ -1998,10 +2010,10 @@ class LayoutCanvas(QWidget):
         """Carte à comparer : une variable numérique pas encore cartographiée, réglable ensuite."""
         content = self.content
         if content.dashboard.map is None:
-            self.status.setText("Choisissez d'abord une carte principale.")
+            self.status.setText(tr("Choisissez d'abord une carte principale."))
             return None
         if sum(c.type == "map" for c in content.dashboard.components) > MAX_EXTRA_MAPS:
-            self.status.setText(f"Au plus {MAX_EXTRA_MAPS} cartes à comparer.")
+            self.status.setText(tr("Au plus {0} cartes à comparer.").format(MAX_EXTRA_MAPS))
             return None
         if not options.get("field"):
             found = self.suggestions(None)
@@ -2012,7 +2024,7 @@ class LayoutCanvas(QWidget):
             candidates = [n for n in found["numbers"] if n not in shown] or found["numbers"] \
                 or found["categories"]
             if not candidates:
-                self.status.setText("Aucune variable à comparer.")
+                self.status.setText(tr("Aucune variable à comparer."))
                 return None
             options["field"] = candidates[0]
         if not options.get("denominator"):
@@ -2029,7 +2041,7 @@ class LayoutCanvas(QWidget):
         try:
             content.map_block, content.extra_blocks = content.remap(content.dashboard)
         except (ValueError, KeyError) as error:
-            self.status.setText(f"Carte non dessinée : {error}")
+            self.status.setText(tr("Carte non dessinée : {0}").format(error))
         for tile in self.tiles.values():
             if tile.kind == "map":
                 tile._image = None
@@ -2095,9 +2107,9 @@ class LayoutCanvas(QWidget):
                    self.prop_palette, self.prop_field, self.prop_denominator, self.prop_dataset)
         for widget in widgets:
             widget.blockSignals(True)
-        self.prop_alt_label.setText("Titre du groupe" if tile.kind == "group" else
-                                    "Titre de la carte" if tile.kind == "map" else
-                                    "Description de l'image (lue par les lecteurs d'écran)")
+        self.prop_alt_label.setText(tr("Titre du groupe") if tile.kind == "group" else
+                                    tr("Titre de la carte") if tile.kind == "map" else
+                                    tr("Description de l'image (lue par les lecteurs d'écran)"))
         if tile.kind == "text":
             self.prop_style.setCurrentIndex(max(0, self.prop_style.findData(options.get("style", "text"))))
             self.prop_align.setCurrentIndex(max(0, self.prop_align.findData(options.get("align", "left"))))
@@ -2121,7 +2133,7 @@ class LayoutCanvas(QWidget):
                     (self.prop_denominator, "denominator", True, found["numbers"])):
                 box.clear()
                 if empty:
-                    box.addItem("(aucun)", "")
+                    box.addItem(tr("(aucun)"), "")
                 current = options.get(key, "")
                 for name in dict.fromkeys([*pool, *([current] if current else [])]):
                     box.addItem(names.get(name, name), name)
@@ -2212,8 +2224,9 @@ class LayoutCanvas(QWidget):
         if tile is None or tile.kind != "image":
             return
         if file is None:
-            file, _ = QFileDialog.getOpenFileName(self, "Image ou logo", "",
-                                                  "Images (" + " ".join(f"*{e}" for e in IMAGE_TYPES) + ")")
+            patterns = " ".join(f"*{e}" for e in IMAGE_TYPES)
+            filter_ = tr("Images (") + patterns + ")"
+            file, _ = QFileDialog.getOpenFileName(self, tr("Image ou logo"), "", filter_)
             if not file:
                 return
         self.component(tile.cid).options["file"] = file
@@ -2245,7 +2258,7 @@ class LayoutCanvas(QWidget):
             self.filters += built
             owner = (tile.id, page.id, tile.options.get("targets") or [], dataset)
             self.filter_owners += [owner] * len(built)
-        self.filter_row.addWidget(QLabel("Filtres :"))
+        self.filter_row.addWidget(QLabel(tr("Filtres :")))
         for f, owner in zip_strict(self.filters, self.filter_owners):
             button = QToolButton()
             button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -2272,7 +2285,7 @@ class LayoutCanvas(QWidget):
                     box.setDateRange(first, last)
                     box.setDate(value)
                     box.dateChanged.connect(lambda _d, f=f, a=start, b=end: self._dates_changed(f, a, b))
-                row.addWidget(QLabel("du"))
+                row.addWidget(QLabel(tr("du")))
                 row.addWidget(start)
                 row.addWidget(QLabel("au"))
                 row.addWidget(end)
@@ -2285,7 +2298,7 @@ class LayoutCanvas(QWidget):
                     box.setRange(f.minimum, f.maximum)
                     box.setValue(value)
                     box.valueChanged.connect(lambda _v, f=f, a=low, b=high: self._range_changed(f, a, b))
-                row.addWidget(QLabel("de"))
+                row.addWidget(QLabel(tr("de")))
                 row.addWidget(low)
                 row.addWidget(QLabel("à"))
                 row.addWidget(high)
@@ -2294,7 +2307,7 @@ class LayoutCanvas(QWidget):
             button.setMenu(menu)
             self.filter_row.addWidget(button)
             self.filter_widgets[f.name if owner is None else f"{owner[0]}:{f.name}"] = (f, button, widget)
-        self.clear_button = QPushButton("Effacer les filtres")
+        self.clear_button = QPushButton(tr("Effacer les filtres"))
         self.clear_button.clicked.connect(self.clear_filters)
         self.filter_row.addWidget(self.clear_button)
         self.filter_row.addStretch(1)
@@ -2380,11 +2393,11 @@ class LayoutCanvas(QWidget):
             if f.kind == "dates":
                 day = "{2}/{1}/{0}".format
                 text = f"{day(*f.start.split('-'))} – {day(*f.end.split('-'))}"
-                button.setText(f.name + (f" : {text}" if f.active else ""))
+                button.setText(f.name + (f"{colon()}{text}" if f.active else ""))
                 continue
             if f.kind == "range":
                 text = f"{format_number(f.low)} – {format_number(f.high)}"
-                button.setText(f.name + (f" : {text}" if f.active else ""))
+                button.setText(f.name + (f"{colon()}{text}" if f.active else ""))
                 continue
             button.setText(f.name + (f" ({len(f.chosen)})" if f.chosen else ""))
             owner = self.filter_owners[next(k for k, g in enumerate(self.filters) if g is f)]

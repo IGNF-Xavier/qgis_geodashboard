@@ -12,6 +12,7 @@ from osgeo import gdal
 from qgis.core import QgsProject, QgsProviderRegistry, QgsRelationManager, QgsVectorLayer
 
 from ..core.describe.model import DIMENSION, QGIS, Description, FieldDesc, Relation, TableDesc
+from ..core.i18n import tr
 
 FAILURES = (RuntimeError, ValueError, TypeError, KeyError, AttributeError, OSError)
 MAX_CODES = 2000
@@ -139,14 +140,14 @@ def describe_project(project: QgsProject) -> Description:
             table = _widgets(layer, project)
             relations += _database(layer, table, by_source)
         except FAILURES as exc:
-            out.notes.append(f"« {layer.name()} » : description non lue ({exc}).")
+            out.notes.append(tr("« {0} » : description non lue ({1}).").format(layer.name(), exc))
             continue
         if table.fields:
             out.tables.append(table)
     try:
         relations += _declared(project, layers)
     except FAILURES as exc:
-        out.notes.append(f"Relations du projet non lues ({exc}).")
+        out.notes.append(tr("Relations du projet non lues ({0}).").format(exc))
     seen = set()
     for relation in relations:
         key = (relation.table, relation.ref_table, tuple(relation.fields), tuple(relation.ref_fields))
