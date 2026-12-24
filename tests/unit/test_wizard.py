@@ -258,3 +258,12 @@ def test_a_thousand_names_stay_usable_as_filter_and_chart_category():
     roles = {"COMMUNE": Role.NAME, "RUE": Role.NAME}
     assert wizard.filter_candidates(table, roles) == ["COMMUNE"]
     assert wizard.chart_categories(table, roles) == ["COMMUNE"]
+
+
+def test_a_number_already_computed_by_a_saved_card_comes_back_as_a_measure():
+    big = profile_table({"NOM": ["a", "b", "c"], "Urbaine_x100": [9210000.0, 22690000.0, 478320000.0]})
+    assert big.roles["Urbaine_x100"].role == Role.UNKNOWN
+    card = Indicator("urban", "Part urbaine", "ratio", numerator="Urbaine_x100", denominator="NOM")
+    assert wizard.adopted_measures([card], big, set()) == {"Urbaine_x100": Role.MEASURE}
+    assert wizard.adopted_measures([card], big, {"Urbaine_x100"}) == {}      # rôle confirmé : respecté
+    assert wizard.adopted_measures([], big, set()) == {}

@@ -2168,7 +2168,8 @@
       previous.disabled = state.page === 0;
       next.disabled = state.page === pages - 1;
       where.textContent = txt("Page ") + (state.page + 1) + txt(" sur ") + number.format(pages);
-      state.title = pages === 1 ? number.format(state.rows.length) + txt(" lignes sur ") + number.format(rows.length) :
+      state.title = pages === 1 ? number.format(state.rows.length) +
+        txt(state.rows.length === 1 ? " ligne sur " : " lignes sur ") + number.format(rows.length) :
         txt("lignes ") + number.format(first + 1) + txt(" à ") + number.format(first + slice.length) + txt(" sur ") +
         number.format(state.rows.length);
       return slice;

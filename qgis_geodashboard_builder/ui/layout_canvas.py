@@ -794,7 +794,8 @@ class Tile(QGraphicsObject):
         columns = self.canvas.columns_of(dataset)
         rows = self.canvas.rows_of(dataset)
         total = len(next(iter(columns.values()))) if columns else 0
-        self._title(painter, tr("{0} ({1} lignes sur {2})").format(
+        count = tr("{0} ({1} ligne sur {2})") if len(rows) == 1 else tr("{0} ({1} lignes sur {2})")
+        self._title(painter, count.format(
                                  options.get('title') or tr("Tableau"),
                                  len(rows),
                                  total))

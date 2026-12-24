@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from .cleaning import Cleaning
 from .i18n import language, tr
 from .model import Dashboard, FieldSpec, Frame, Geometry, Indicator, MapSpec, Overlay, Role, Source
-from .profiler import TableProfile
+from .profiler import Kind, TableProfile
 from .rules import IMPOSSIBLE, Recommendation, recommend
 from .templates import DEFAULT_PAGE_TITLES, territorial_dashboard
 from .thematic import CIRCLE_TEMPLATES, SERIES_TEMPLATES, SIZE_COLOR, THEMATIC_TEMPLATES
@@ -129,6 +129,17 @@ def card_problem(card: Indicator, table: TableProfile, roles: dict[str, Role]) -
     if not card.field or card.field not in numeric:
         return tr("champ « {0} » absent ou non numérique").format(card.field or '?')
     return ""
+
+
+def adopted_measures(cards, table: TableProfile, confirmed) -> dict[str, Role]:
+    """Champs numériques de rôle indéterminé qu'un chiffre enregistré calcule déjà : repris comme mesures.
+
+    Un dashboard écrit hors de l'éditeur (script, modèle) peut calculer sur un champ qu'il ne déclare pas."""
+    fields = ("field", "numerator", "denominator", "previous", "previous_denominator")
+    used = {getattr(card, f) for card in cards if not card.dataset for f in fields if getattr(card, f)}
+    numeric = {c.name for c in table.columns if c.kind == Kind.NUMERIC}
+    return {name: Role.MEASURE for name in sorted((used & numeric) - set(confirmed))
+            if table.roles[name].role == Role.UNKNOWN}
 
 
 def restore(dashboard: Dashboard) -> Saved:

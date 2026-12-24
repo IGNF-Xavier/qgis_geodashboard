@@ -7,7 +7,7 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.0.8, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.0.9, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
@@ -23,6 +23,9 @@ documentation is in French.
 - **Génération en série** : un dashboard par département, région… et une page qui les liste.
 - **Lisibilité** : carte mieux cadrée et visible pendant le défilement, texte d'accueil mis en forme dans
   l'éditeur, attente signalée.
+
+La **1.0.9** corrige trois défauts : la reprise d'un dashboard dont un chiffre calcule sur un champ non
+déclaré, « 1 ligne sur 1 », et le titre du bandeau qui était coupé.
 
 Détail dans le [journal des modifications](CHANGELOG.md).
 

@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.0.8, experimental. This guide describes what the extension does today, including its
+Version 1.0.9, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on

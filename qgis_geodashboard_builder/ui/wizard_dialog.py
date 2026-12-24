@@ -11,7 +11,7 @@ from pathlib import Path
 from qgis.core import QgsApplication, QgsProject, QgsProviderRegistry, QgsSettings, QgsVectorLayer
 from qgis.gui import QgsCollapsibleGroupBox
 from qgis.PyQt.QtCore import QSize, Qt, QTimer, QUrl
-from qgis.PyQt.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
+from qgis.PyQt.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QShortcut
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -200,6 +200,17 @@ FAILURES = (ExportError, FileExistsError, ClassificationError, GeometryExportErr
 
 def _combo(parent: QWidget | None = None) -> QComboBox:
     return QComboBox(parent)
+
+
+class _Heading(QLabel):
+    """Titre sur une ligne, terminé par « … » quand la place manque (l'infobulle le donne en entier)."""
+
+    def shown(self) -> str:
+        return self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, self.width())
+
+    def paintEvent(self, _event) -> None:    # noqa: N802
+        painter = QPainter(self)
+        painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignVCenter), self.shown())
 
 
 class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActions, QDialog):
@@ -442,11 +453,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         caption = QLabel(tr("Projet"))
         caption.setObjectName("projectCaption")
         row.addWidget(caption)
-        self.heading = QLabel()
+        self.heading = _Heading()
         font = self.heading.font()
         font.setBold(True)
         self.heading.setFont(font)
-        self.heading.setMaximumWidth(280)
+        self.heading.setMaximumWidth(60 * self.heading.fontMetrics().averageCharWidth())   # suit la police
         self.heading.setMinimumWidth(40)     # un titre long se tronque au lieu d'élargir la fenêtre
         row.addWidget(self.heading)
         row.addSpacing(16)
@@ -1428,6 +1439,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.user_units = {n: t for n, t in saved.units.items() if n in self.raw_columns}
         self.user_years = {n: t for n, t in saved.years.items() if n in self.raw_columns}
         self.recompute()
+        adopted = wizard.adopted_measures(saved.cards or [], self.table, self.confirmed)
+        if adopted:
+            self.roles.update(adopted)
+            self.confirmed |= set(adopted)
+            self.recompute()
         self.fill_cleaning()
         self.fill_fields_page()
         self.fill_citation_choices()

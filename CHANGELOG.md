@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 1.0.9 — version expérimentale
+
+- Reprise d'un dashboard : un champ numérique qu'un chiffre enregistré calcule déjà n'est plus signalé « absent ou non numérique ».
+- « 1 ligne sur 1 » (et non « 1 lignes sur 1 ») dans le dashboard et l'aperçu.
+- Bandeau Projet : un long titre se termine par « … » au lieu d'être coupé, et la place suit la police.
+
 ## 1.0.8 — version expérimentale
 
 - **Chiffres avec évolution** : « Comparer à » une période antérieure (« ▲ +4,7 % depuis 2014 », en points pour

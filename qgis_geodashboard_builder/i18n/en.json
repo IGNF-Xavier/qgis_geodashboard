@@ -1243,6 +1243,7 @@
 "{0} (surface) et {1} (couleur)": "{0} (area) and {1} (colour)",
 "{0} (taille) et {1} (couleur)": "{0} (size) and {1} (colour)",
 "{0} (total)": "{0} (total)",
+"{0} ({1} ligne sur {2})": "{0} ({1} row out of {2})",
 "{0} ({1} lignes sur {2})": "{0} ({1} rows out of {2})",
 "{0} ({1}, {2} table(s))": "{0} ({1}, {2} table(s))",
 "{0} : archive trop volumineuse": "{0}: archive too large",
