@@ -1,17 +1,16 @@
 ---
-title: "Référence : l'éditeur"
+title: Aide-mémoire
 ---
 
-# Référence de l'éditeur
+# Aide-mémoire de l'éditeur
 
 La fenêtre s'ouvre sur l'**accueil** (créer, reprendre, profils). L'écran de travail a, à gauche, les **étapes** et la
 **structure** du dashboard (onglets puis éléments, avec « ＋ Ajouter », « ＋ Onglet », Dupliquer, Supprimer,
 Déplacer), puis les **champs à glisser sur l'aperçu** ; au centre l'**aperçu** ; à droite les **réglages du seul élément choisi** (ou du dashboard entier).
 En haut, le bandeau du projet (titre, profil, Aperçu, Exporter…, Aide, Accueil).
 
-![L'accueil](assets/img/accueil.png)
-
-Cette page est un **index illustré** ; le détail de chaque réglage est dans le [guide utilisateur](guide.md).
+Tout sur une page, pour retrouver un réglage. Le détail et les captures sont dans le
+[guide utilisateur](guide.md).
 
 | Étape | Réglages | Pour faire quoi |
 |---|---|---|
@@ -23,15 +22,7 @@ Cette page est un **index illustré** ; le détail de chaque réglage est dans l
 | | [Dashboard entier](#mise-en-page) | titre, logo, accueil, filtres, grille, impression |
 | 4. Exporter | [Export](#export) | dossier HTML, ZIP, dossier de travail |
 
-## Profils {#profils}
-
-![Gestion des profils](assets/img/profils.png)
-
-Voir [Profils, curation et traductions](profils.md).
-
 ## Données {#donnees}
-
-![Étape Données](assets/img/t1-02-donnees-lues.png)
 
 - **Couche** : polygones ou points. Une table sans géométrie est acceptée (pas de carte). L'extension indique
   le nombre d'entités, de champs, le système de coordonnées et les problèmes bloquants (couche invalide, vide).
@@ -46,11 +37,7 @@ Voir [Profils, curation et traductions](profils.md).
   déclaration et se modifie à la main. La descente se fait **par listes en cascade ou au clic** dans le
   dashboard, et non selon le zoom. Détail et exemple : [Niveaux géographiques](hierarchie-territoriale.md).
 
-![Déclaration des niveaux](assets/img/niveaux-declaration.png)
-
 ## Champs et nettoyage {#champs}
-
-![Section Champs](assets/img/t1-04-champs-confirmes.png)
 
 | Colonne | Contenu |
 |---|---|
@@ -80,8 +67,6 @@ manquants** (`inconnu; non renseigné`, séparés par « ; »). L'extension prop
 suspects qu'elle repère.
 
 Au bas de l'étape, **Rapport de qualité des données…** contrôle les couches lues et s'exporte en HTML ou CSV.
-
-![Rapport de qualité](assets/img/rapport-qualite.png)
 
 ## Carte {#carte}
 
@@ -117,11 +102,9 @@ ne sont pas proposées.
 | Style de la couche QGIS | reprend la symbologie de la couche : classes, couleurs, contours |
 | Pas de carte | chiffres, graphiques et tableau seulement |
 
-🖼️ [Chaque représentation en image](guide.md#representations-en-images), dans le guide utilisateur.
+[Chaque représentation en image](guide-carte.md#representations-en-images).
 
 ## Chiffre {#indicateurs}
-
-![Réglages d'un chiffre, comparé à une période antérieure](assets/img/t1-06-indicateurs.png)
 
 Chaque carte montre un chiffre recalculé selon le filtre et la sélection. Réglages : titre, données, **calcul**
 (nombre d'entités, somme, moyenne, médiane, minimum, maximum, rapport de deux champs…), champ, unité, année ou période, décimales,
@@ -132,8 +115,6 @@ champs ne diffèrent que par l'année ; « (pas d'évolution) » la retire. Dans
 **Garder cette carte dans mon catalogue** ; dans les réglages du dashboard : **Revenir aux cartes proposées**.
 
 ## Graphique {#graphiques}
-
-![Réglages d'un graphique](assets/img/t1-07-graphique.png)
 
 **＋ Ajouter** > **Graphique** propose un type selon vos champs ; 60 graphiques au plus. Un graphique **dont les champs
 ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correction.
@@ -155,9 +136,7 @@ ne sont plus utilisables** est marqué ⚠ et bloque l'export jusqu'à correctio
 | Rang-taille | valeurs classées, axes logarithmiques |
 | Flux : Sankey, matrice origine-destination | à partir d'une table de flux (origine, destination, valeur) |
 
-![Histogramme](assets/img/t1-07b-histogramme.png)
-
-Chaque type est montré en image dans le [guide, section Graphiques](guide.md#graphiques-en-images).
+[Chaque type en image](guide-chiffres-graphiques.md#graphiques-en-images).
 
 Les valeurs affichées sont des **sommes sur les entités visibles** : un graphique suit le filtre et la sélection.
 
@@ -165,8 +144,6 @@ Les valeurs affichées sont des **sommes sur les entités visibles** : un graphi
 liste **Lignes tracées** permet d'écarter des valeurs sans préparer une autre table.
 
 ## Dashboard entier {#mise-en-page}
-
-![Réglages du dashboard entier](assets/img/t1-08-mise-en-page.png)
 
 Ces réglages s'affichent quand aucun élément n'est choisi.
 
@@ -196,15 +173,11 @@ un onglet et peuvent ne viser que certains éléments.
 
 ### Glisser un champ sur l'aperçu {#glisser-un-champ}
 
-![Un champ glissé sur l'aperçu](assets/img/champ-glisse.png)
-
 Sous la structure, **Champs à glisser sur l'aperçu** liste les champs utiles. Déposé sur la grille (ou validé par
 Entrée), un champ ouvre un menu : un chiffre, un graphique ou un filtre, créé à l'endroit du dépôt. « Annuler »
 retire un filtre ainsi posé ; un chiffre ou un graphique se retire par « Supprimer ».
 
 ## Export {#export}
-
-![Étape Exporter](assets/img/t1-09-export.png)
 
 | Réglage ou bouton | Effet |
 |---|---|
@@ -218,11 +191,5 @@ retire un filtre ainsi posé ; un chiffre ou un graphique se retire par « Suppr
 | **Ouvrir dans le navigateur** | affiche l'export |
 | **Enregistrer dans le projet sans exporter** | garde les réglages dans le projet QGIS |
 | **Enregistrer le dossier de travail…** | dashboard et tables, à rouvrir depuis l'accueil |
-
-![Génération en série](assets/img/export-serie.png)
-
-La page qui liste les dashboards d'une série :
-
-![Index d'une série](assets/img/serie-index.png)
 
 Voir aussi [Utiliser le dashboard exporté](dashboard-exporte.md).

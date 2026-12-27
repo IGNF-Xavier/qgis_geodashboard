@@ -23,6 +23,10 @@ ont Python 3.9, pris en charge à partir de la version 1.0.4).
 L'unique entrée **Extensions > GeoDashboard Builder** ouvre la fenêtre : son accueil réunit tous les parcours
 (créer, reprendre, profils, essais sur données fictives).
 
+**Langue.** L'interface, l'aide et les dashboards exportés sont en français quand QGIS est en français, en anglais
+sinon. La liste « Langue » de l'accueil impose l'une ou l'autre ; le changement s'applique au prochain démarrage de
+QGIS. Les titres déjà saisis ne sont jamais traduits.
+
 ## Depuis le code
 
 ```powershell

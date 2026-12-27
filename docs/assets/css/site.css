@@ -15,12 +15,24 @@ body{margin:0;font:17px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica
 .side a{display:block;padding:5px 10px;border-radius:6px;color:var(--texte);text-decoration:none;font-size:15px;line-height:1.35}
 .side a:hover{background:#e3eaf4}
 .side a.current{background:var(--bleu);color:#fff;font-weight:600}
-.content{flex:1;min-width:0;max-width:1320px;padding:28px 56px 60px}
+.side summary{cursor:pointer;border-radius:6px}
+.side summary:hover{background:#e3eaf4}
+.side details.sub>summary{padding:5px 10px;font-size:15px;line-height:1.35}
+.side details.sub ul{margin:0 0 4px 14px;border-left:2px solid var(--trait);padding-left:4px}
+.side details.fold{margin-top:18px}
+.side details.fold>summary{display:list-item;padding:2px 0;margin:0 0 6px}
+.side details.fold>summary:hover{background:none;color:var(--texte)}
+.cartes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:1.2em 0}
+.cartes a,.content .cartes a{display:flex;flex-direction:column;gap:6px;padding:16px 18px;border:1px solid var(--trait);border-radius:10px;text-decoration:none;color:var(--texte)}
+.cartes a:hover{border-color:var(--bleu);background:var(--bleu-clair)}
+.cartes strong{color:var(--bleu);font-size:1.08rem}
+.cartes span{font-size:.92em;line-height:1.45;color:var(--gris)}
+/* une seule largeur de lecture pour le texte, les tableaux et les captures, centrée avec le sommaire */
+.content{flex:0 1 1040px;min-width:0;margin:0 auto;padding:28px 44px 60px}
 .content h1{font-size:2.1rem;line-height:1.2;margin:.2em 0 .6em;color:var(--bleu)}
 .content h2{font-size:1.55rem;margin:2.2em 0 .6em;padding-bottom:.25em;border-bottom:2px solid var(--trait)}
 .content h3{font-size:1.25rem;margin:1.8em 0 .5em;color:var(--bleu)}
 .content h4{font-size:1.08rem;margin:1.4em 0 .4em}
-.content p,.content li{max-width:78ch}
 .content li{margin:.35em 0}
 .content ul,.content ol{padding-left:1.5em}
 .content a{color:#1565c0}
@@ -36,13 +48,36 @@ body{margin:0;font:17px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica
 .content code{font:.9em Consolas,"Cascadia Mono",monospace;background:#eef2f7;padding:1px 5px;border-radius:4px}
 .content pre{background:#14202e;color:#e8eef6;padding:14px 18px;border-radius:8px;overflow:auto;max-width:100%}
 .content pre code{background:none;color:inherit;padding:0}
-.content blockquote{margin:1.2em 0;padding:.6em 1.1em;background:var(--bleu-clair);border-left:4px solid var(--bleu);border-radius:0 8px 8px 0;max-width:78ch}
+.content blockquote{margin:1.2em 0;padding:.6em 1.1em;background:var(--bleu-clair);border-left:4px solid var(--bleu);border-radius:0 8px 8px 0}
 .content blockquote p{margin:.4em 0}
 .content hr{border:0;border-top:1px solid var(--trait);margin:2em 0}
 .content iframe{width:100%;height:760px;border:1px solid var(--trait);border-radius:8px;box-shadow:0 2px 10px rgba(20,40,80,.12);background:#fff}
-.content #markdown-toc,.content ul#markdown-toc{background:var(--fond);border:1px solid var(--trait);border-radius:8px;padding:14px 18px 14px 36px;columns:2;column-gap:40px;max-width:none}
-.content #markdown-toc li{max-width:none;break-inside:avoid;margin:.2em 0}
-.content #markdown-toc ul{padding-left:1.2em}
+/* sommaire « Sur cette page » (navigation.js) : colonne de droite, ou volet replié sur un écran étroit */
+.toc ul{list-style:none;margin:0;padding:0}
+.toc ul ul{padding-left:12px;display:none}
+.toc li.open>ul{display:block}
+.toc li{margin:0;max-width:none}
+.toc a{display:block;padding:4px 10px;border-left:2px solid var(--trait);color:var(--gris);text-decoration:none;font-size:14px;line-height:1.35}
+.content .toc a{color:var(--gris)}
+.toc a:hover,.content .toc a:hover{color:var(--bleu);border-left-color:var(--bleu)}
+.toc a[aria-current],.content .toc a[aria-current]{color:var(--bleu);font-weight:600;border-left-color:var(--bleu);background:var(--bleu-clair)}
+.toc summary{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--gris);font-weight:600;margin-bottom:8px}
+.shell>.toc{position:sticky;top:52px;flex:0 0 280px;margin-right:auto;max-height:calc(100vh - 52px);overflow:auto;padding:30px 14px 40px 0}
+.shell>.toc summary{list-style:none;pointer-events:none}
+.shell>.toc summary::-webkit-details-marker{display:none}
+.shell>.content:has(~.toc){margin-right:0}
+.content.wide{flex-basis:1500px}
+.content>.toc{margin:0 0 1.6em;background:var(--fond);border:1px solid var(--trait);border-radius:8px;padding:10px 14px}
+.content>.toc summary{cursor:pointer;margin:0}
+.content>.toc details[open] summary{margin-bottom:8px}
+.content>.toc li{margin:0}
+.content>.toc ul ul{display:block;margin:0}
+.pager{display:flex;gap:16px;margin-top:3.5em}
+.pager a{flex:1;display:flex;flex-direction:column;gap:2px;padding:12px 16px;border:1px solid var(--trait);border-radius:8px;text-decoration:none;max-width:50%}
+.pager a:hover{border-color:var(--bleu);background:var(--bleu-clair)}
+.pager span{font-size:13px;color:var(--gris)}
+.pager .next{margin-left:auto;text-align:right}
+.pager+footer{margin-top:1.6em}
 .content footer{margin-top:4em;padding-top:1em;border-top:1px solid var(--trait);font-size:14px;color:var(--gris)}
 .content a.zoomable{display:block;cursor:zoom-in}
 html.zoomed{overflow:hidden}
@@ -53,12 +88,14 @@ dialog.zoom figure{margin:0;display:flex;flex-direction:column;align-items:cente
 dialog.zoom img{display:block;max-width:96vw;max-height:calc(100vh - 116px);min-height:0;margin:0;border:0;border-radius:6px;box-shadow:none;background:#fff}
 dialog.zoom figcaption{font-size:15px;text-align:center}
 .zoom-close{position:absolute;top:12px;right:2vw;font:inherit;font-size:15px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.6);border-radius:6px;padding:3px 12px;cursor:pointer}
-@media (min-width:1900px){body{font-size:18px}.content{max-width:1500px}}
+@media (min-width:1900px){body{font-size:18px}.content{flex-basis:1240px}.content.wide{flex-basis:1900px}.shell>.toc{flex-basis:320px}.toc a{font-size:15px}}
 @media (max-width:900px){
  .burger{display:block;cursor:pointer;font-size:24px}
  .side{display:none;position:fixed;inset:52px 0 0 0;height:auto;flex:none;z-index:15;width:100%}
  .menu-toggle:checked ~ .shell .side{display:block}
  .content{padding:20px 18px 40px}
- .content #markdown-toc{columns:1}
+ .content{margin:0;flex:1}
+ .pager{flex-direction:column}
+ .pager a{max-width:none}
 }
-@media print{.topbar,.side{display:none}.content{max-width:none;padding:0}}
+@media print{.topbar,.side,.toc,.pager{display:none}.content{flex:1;padding:0}}

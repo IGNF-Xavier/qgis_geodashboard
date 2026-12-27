@@ -16,12 +16,28 @@
 <div class="shell">
   <nav class="side" aria-label="Navigation">
     {% for group in site.data.nav %}
+    {% if group.folded %}
+    {% assign here = false %}{% for item in group.items %}{% if page.url == item.url %}{% assign here = true %}{% endif %}{% endfor %}
+    <details class="fold"{% if here %} open{% endif %}>
+      <summary class="group">{{ group.title }}</summary>
+      <ul>{% for item in group.items %}{% include lien.html item=item %}{% endfor %}</ul>
+    </details>
+    {% else %}
     <div class="group">{{ group.title }}</div>
     <ul>
       {% for item in group.items %}
-      <li><a href="{{ item.url | relative_url }}"{% if page.url == item.url or page.url == item.url | append: 'index.html' %} class="current" aria-current="page"{% endif %}>{{ item.title }}</a></li>
+      {% if item.children %}
+      {% assign here = false %}{% for child in item.children %}{% if page.url == child.url %}{% assign here = true %}{% endif %}{% endfor %}
+      <li><details class="sub"{% if here %} open{% endif %}>
+        <summary>{{ item.title }}</summary>
+        <ul>{% for child in item.children %}{% include lien.html item=child %}{% endfor %}</ul>
+      </details></li>
+      {% else %}
+      {% include lien.html item=item %}
+      {% endif %}
       {% endfor %}
     </ul>
+    {% endif %}
     {% endfor %}
   </nav>
   <main class="content">
@@ -30,5 +46,6 @@
   </main>
 </div>
 <script src="{{ '/assets/js/agrandir.js' | relative_url }}"></script>
+<script src="{{ '/assets/js/navigation.js' | relative_url }}"></script>
 </body>
 </html>

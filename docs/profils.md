@@ -8,6 +8,9 @@ choisir un profil, de l'**Enregistrer** ou de l'**Enregistrer sous** un autre no
 `<profil QGIS>/geodashboard/profils/<nom>/` (`profil.json`, `lecture.json`, `curation.json`, `libelles.csv`,
 `presentation.geodashboard.json`).
 
+Pour seulement obtenir des couches lisibles, sans dashboard, le bouton « Préparer les couches seulement » ajoute au
+projet une couche par jeu de tables, un champ par statistique.
+
 ## Règles de lecture
 
 Un profil est un fichier JSON qui décrit comment lire un type de couche. Un profil d'exemple (champs fictifs) est livré

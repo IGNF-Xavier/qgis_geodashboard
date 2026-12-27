@@ -101,6 +101,8 @@ Chaque graphique a, en haut à droite, des boutons :
 | **Agrandir** | redessine le graphique à la taille de l'écran |
 | **⋯** | ouvre le menu des exports : **Données (CSV, tableur)**, **Image vectorielle (SVG)**, **Image (PNG)** |
 
+![Menu d'export d'un graphique](assets/img/menu-export.png)
+
 Au clavier, le menu s'ouvre avec Entrée ou Espace, se parcourt avec les flèches haut et bas et se ferme avec
 Échap. Le CSV (séparateur « ; », UTF-8) s'ouvre directement dans Excel ou un autre tableur.
 
