@@ -9,6 +9,9 @@ import { pathToFileURL } from "node:url";
 
 const [browser, folder, screenshot, page] = process.argv.slice(2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// valeur insérée dans du code évalué par la page : rien qui puisse le refermer
+const literal = (value) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g,
+  (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 const profile = mkdtempSync(join(tmpdir(), "gd-e2e-"));
 const child = spawn(browser, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
   "--no-first-run", "--window-size=1366,768", "about:blank"], { stdio: "ignore" });
@@ -29,7 +32,7 @@ try {
   let id = 0;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.id) pending.get(m.id)?.(m);
+    if (m.id) { const reply = pending.get(m.id); if (typeof reply === "function") reply(m); };
     if (m.method === "Network.requestWillBeSent" && !/^(file|data|blob|about):/.test(m.params.request.url)) {
       problems.remote.push(m.params.request.url);
     }
@@ -92,7 +95,7 @@ try {
       await evaluate(`document.querySelector('#tile-${other.id} .link-views').click()`);
     }
     const svg = await evaluate("window.geodashboardMapSvg()");
-    const parsed = await evaluate(`(() => { const d = new DOMParser().parseFromString(${JSON.stringify(svg)}, "image/svg+xml");
+    const parsed = await evaluate(`(() => { const d = new DOMParser().parseFromString(${literal(svg)}, "image/svg+xml");
       return !d.querySelector("parsererror") && d.querySelectorAll("path, circle").length; })()`);
     const legend = /<g class="legend">.*<text /.test(svg);
     check("carte en SVG (entités et légende)", parsed > 0 && legend, `${parsed} formes`);
@@ -107,8 +110,8 @@ try {
     }
     if (chartTile) {
       const chartId = chartTile.replace("tile-", "");
-      const picture = await evaluate(`window.geodashboardChartSvg(${JSON.stringify(chartId)})`);
-      const shapes = await evaluate(`(() => { const d = new DOMParser().parseFromString(${JSON.stringify(picture)}, "image/svg+xml");
+      const picture = await evaluate(`window.geodashboardChartSvg(${literal(chartId)})`);
+      const shapes = await evaluate(`(() => { const d = new DOMParser().parseFromString(${literal(picture)}, "image/svg+xml");
         return !d.querySelector("parsererror") && d.querySelectorAll("text").length; })()`);
       check("graphique exportable en SVG (titre, axes, formes)", shapes > 3, `${shapes} textes`);
       const small = await evaluate(`document.querySelector('#${chartTile} .tile-body > svg').getBoundingClientRect().width`);

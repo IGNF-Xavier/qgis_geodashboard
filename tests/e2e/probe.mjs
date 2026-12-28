@@ -25,7 +25,7 @@ try {
   let id = 0;
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
-    if (m.id) pending.get(m.id)?.(m);
+    if (m.id) { const reply = pending.get(m.id); if (typeof reply === "function") reply(m); };
     if (m.method === "Runtime.exceptionThrown") {
       const d = m.params.exceptionDetails;
       errors.push(d.exception?.description || d.text);

@@ -60,7 +60,7 @@ try {
   await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; });
   const pending = new Map();
   let id = 0;
-  ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) pending.get(m.id)?.(m); };
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { const reply = pending.get(m.id); if (typeof reply === "function") reply(m); }; };
   const send = (method, params = {}) => new Promise((ok) => { const i = ++id; pending.set(i, ok); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async (expression) => (await send("Runtime.evaluate",
     { expression, returnByValue: true, awaitPromise: true })).result.result.value;

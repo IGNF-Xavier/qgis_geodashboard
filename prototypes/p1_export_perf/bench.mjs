@@ -29,7 +29,7 @@ async function session(url, screenshot) {
     let id = 0;
     ws.onmessage = ({ data }) => {
       const message = JSON.parse(data);
-      if (message.id) pending.get(message.id)?.(message);
+      if (message.id) { const reply = pending.get(message.id); if (typeof reply === "function") reply(message); };
       if (message.method === "Network.requestWillBeSent"
           && !/^(file|data|blob|about):/.test(message.params.request.url)) {
         problems.remote.push(message.params.request.url);
