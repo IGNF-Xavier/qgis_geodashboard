@@ -11,6 +11,7 @@ from pathlib import Path
 from osgeo import gdal
 from qgis.core import QgsProject, QgsProviderRegistry, QgsRelationManager, QgsVectorLayer
 
+from ..core import journal
 from ..core.describe.model import DIMENSION, QGIS, Description, FieldDesc, Relation, TableDesc
 from ..core.i18n import tr
 
@@ -112,8 +113,8 @@ def _declared(project: QgsProject, layers: list[QgsVectorLayer]) -> list[Relatio
     found = list(project.relationManager().relations().values())
     try:
         found += list(QgsRelationManager.discoverRelations(found, layers))
-    except FAILURES:
-        pass
+    except FAILURES as error:
+        journal.failure("relations du projet", error, "warning")
     out = []
     for relation in found:
         child, parent = relation.referencingLayer(), relation.referencedLayer()

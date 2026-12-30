@@ -19,10 +19,14 @@ jobs:
         run: |
           pip install pytest numpy
           python -m pytest -q tests/unit --ignore=tests/unit/test_dashboard_render.py \
-            --ignore=tests/unit/test_pyramid_render.py
+            --ignore=tests/unit/test_pyramid_render.py --ignore=tests/unit/test_click_filter.py \
+            --ignore=tests/unit/test_fit_render.py --ignore=tests/unit/test_reserved_names.py
       - name: Contrôles dans un navigateur (indicatifs, vérifiés sous Windows avant publication)
         continue-on-error: true
-        run: python -m pytest -q tests/unit/test_dashboard_render.py tests/unit/test_pyramid_render.py
+        timeout-minutes: 20
+        run: >
+          python -m pytest -q tests/unit/test_dashboard_render.py tests/unit/test_pyramid_render.py
+          tests/unit/test_click_filter.py tests/unit/test_fit_render.py tests/unit/test_reserved_names.py
       - name: Construire le ZIP du plugin
         run: python tools/package.py --out dist
       - name: Publier la version

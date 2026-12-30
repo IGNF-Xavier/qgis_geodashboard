@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.0.9, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.0, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -46,6 +46,12 @@ La fenêtre s'ouvre sur un accueil : des cartes illustrées pour créer un dashb
 - **Reprendre** : « Ouvrir » le dashboard enregistré dans le projet, le « Réexporter » à la place du précédent
   export, ou « Ouvrir un dossier de travail… ».
 - **Profils** : « Gérer les profils… ».
+
+**Fermer l'éditeur.** S'il reste des réglages non enregistrés, l'éditeur demande avant de fermer :
+enregistrer dans le projet, abandonner ou annuler. « Reprendre » ne s'applique qu'à la couche du dashboard ;
+si son fichier a été déplacé, renommé ou supprimé, l'accueil le dit : rétablissez la source dans QGIS.
+Un dashboard écrit par une version plus récente peut porter des réglages inconnus : ils sont nommés à la
+reprise et perdus au prochain enregistrement.
 
 ### L'écran de travail
 
@@ -158,10 +164,16 @@ proportionnels. L'aperçu dans QGIS montre le niveau le plus fin. Format de la d
 
 Chaque champ reçoit un **rôle** proposé, avec la raison : identifiant, code, nom, catégorie,
 effectif, taux, mesure, date ou « ignorer ». Les propositions peu sûres sont marquées « à
-confirmer ». Les unités ne sont jamais devinées.
+confirmer ». Les unités ne sont jamais devinées. La proposition lit le nom du champ et son alias
+QGIS, avec des mots français, anglais, espagnols, portugais et allemands.
+
+Un texte vide ou fait seulement d'espaces compte comme une valeur absente, comme NULL : une seule
+ligne « (vide) » dans les filtres et les graphiques. Un champ sans aucune valeur ne donne pas de
+filtre.
 
 Cochez « Confirmé » quand le rôle vous convient ; modifier le rôle coche la case. Un champ à
-confirmer ne peut pas être cartographié tant qu'il n'est pas confirmé.
+confirmer ne peut pas être cartographié tant qu'il n'est pas confirmé : l'aperçu reste entier,
+mais la carte attend la confirmation et le dit.
 
 Les identifiants, codes, noms et dates ne sont jamais proposés comme variable de carte.
 
@@ -417,6 +429,15 @@ ses valeurs tant qu'elles ne se chevauchent pas, les autres restant au survol.
 sommes sur les entités visibles : le graphique suit le filtre et la sélection. Un graphique dont un
 champ n'est plus numérique est marqué ⚠ et bloque l'export.
 
+#### Cliquer pour filtrer
+
+Dans la page exportée, cliquer une barre, une part, un point de courbe, une
+boîte ou une ligne de la vue en tableau d'un graphique filtre l'onglet sur cette catégorie, comme la
+liste de filtre du même champ ; un second clic annule, et plusieurs valeurs se cumulent. Le graphique
+cliqué garde toutes ses catégories et met en avant la valeur choisie, rappelée par une pastille à
+retirer d'un clic. Au clavier : Tab puis Entrée. La case « Cliquer une valeur filtre l'onglet », dans
+les réglages du graphique, coupe ce comportement. Une ligne de tableau cliquée sélectionne l'entité.
+
 **Table complémentaire** : dans la section Données, « Ajouter la table » lit une autre couche du projet
 (souvent une table sans géométrie, par exemple une pyramide des âges par région) à côté de la couche
 principale. Avec une **jointure** (un champ de la table qui correspond à un champ de la couche, par
@@ -509,6 +530,9 @@ dessous si la place est prise. Un champ dont le rôle reste à confirmer renvoie
   liste à cocher avec effectifs, ou intervalle (de… à…) pour un champ numérique de plus de 12
   valeurs. Les entités écartées disparaissent de la carte. Revenir au mode édition efface filtres
   et sélection.
+Un filtre ajouté se place en haut de l'onglet (les tuiles descendent ; en bas si une tuile est
+verrouillée), et sa liste s'ouvre vers le haut quand la place manque en dessous.
+
 La page exportée reprend la disposition : colonnes proportionnelles à la largeur de la fenêtre,
 hauteurs adaptées au contenu. Un graphique ou un tableau qui a moins à montrer que sa tuile rétrécit et
 la suite de la page remonte ; un graphique plus long que sa tuile l'agrandit (de 16 rangées au plus) au lieu
@@ -546,6 +570,10 @@ Avant d'écrire, la page affiche les **champs diffusés**, ceux qui **restent su
 le volume des attributs. Choisissez un dossier vide ou à créer : un dossier non vide est
 refusé, rien n'est écrasé, sauf un export précédent de l'extension si vous cochez « Remplacer l'export précédent contenu dans ce dossier » : il n'est remplacé qu'une fois le nouveau écrit. Une copie ZIP peut être ajoutée. « Impression » fixe le format (A4, A3, A5, Lettre US) et
 l'orientation utilisés par le bouton « Imprimer » du dashboard.
+
+« Exporter » refuse ce que l'aperçu ne peut pas dessiner (par exemple une carte d'une variable au rôle non
+confirmé) et dit pourquoi. Publiez le dossier **entier** : sans les dossiers `assets` et `data`, ou avec
+JavaScript désactivé, la page n'affiche qu'un avertissement.
 
 Après l'export, l'extension relit le dossier et le compare au manifeste. En cas d'écart, elle
 retire ce qu'elle vient d'écrire et le signale. Le dashboard est aussi enregistré dans le
@@ -606,7 +634,8 @@ et pour un graphique « Données (CSV, tableur) », « Image vectorielle (SVG) �
 (séparateur « ; », UTF-8) s'ouvre directement dans un tableur ; celui d'un tableau contient toutes les lignes.
 « Agrandir » redessine un graphique à la taille de l'écran. Les unités se renseignent dans l'éditeur : champ
 « Unité » d'une carte de chiffres ou d'un graphique. La légende est posée sur la carte. « Imprimer » produit une
-version papier sans filtres ni boutons.
+version papier sans filtres ni boutons : la carte est recadrée à la largeur du papier et les tableaux
+sortent en entier, sur plusieurs pages s'il le faut.
 
 **Lire sans la couleur ni la souris.** Le bouton « Motifs » de l'en-tête ajoute motifs et contours aux classes
 et aux séries, sur les cartes, les légendes et les graphiques ; il est actif d'office quand le système demande
@@ -636,11 +665,28 @@ plus celui de la source.
   ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
   mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
   arrière pendant l'export, et sa fermeture annule l'export.
-- Mesures de performance faites sur données synthétiques (10 000 entités : interface prête en
-  moins de 2 s sur Edge), pas sur vos données.
+- Temps mesurés sur des polygones fictifs (32 sommets chacun), dans Edge, sur un poste de bureau :
+
+  | Entités | Ouverture de la page | Filtrer | Export depuis QGIS | Taille du dossier |
+  |---|---|---|---|---|
+  | 1 000 | 1 s | instantané | 1 s | 1 Mo |
+  | 10 000 | 3 s | 0,2 s | 4 s | 8 Mo |
+  | 50 000 | 5 s | 0,4 à 0,8 s | 15 s | 26 Mo |
+  | 150 000 | 10 s | 1 à 2,5 s | 70 s | 53 Mo |
+
+  Au-delà de quelques dizaines de milliers d'entités, réduisez la couche (sélection, emprise,
+  regroupement) : la page reste utilisable mais lente, et le navigateur consomme beaucoup de mémoire.
 - Deux langues : français et anglais. La documentation en ligne est en français.
 
 ## En cas de problème
+
+Les messages disent ce qui s'est passé et quoi faire ; le détail technique est entre parenthèses. Le
+journal du plugin est dans QGIS, panneau « Journal des messages » (Vue > Panneaux), onglet
+« GeoDashboard Builder » : versions, lectures, aperçus, exports et erreurs, sans valeur de vos données ni
+chemin de dossier. Joignez-le à un signalement.
+
+Un dashboard enregistré par la version 1.1.0 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
+versions 1.0.x sont repris sans rien faire.
 
 | Message | Cause probable |
 |---|---|

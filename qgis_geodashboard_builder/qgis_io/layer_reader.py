@@ -103,7 +103,7 @@ def _spaced(number: int) -> str:
 
 def volume_message(count: int) -> str:
     return (tr("{0} entités : au-delà de {1}, le dashboard peut devenir lent à ouvrir et à filtrer "
-               "(performances non mesurées)").format(
+               "(ouverture mesurée : environ 5 s à 50 000, 10 s à 150 000)").format(
                 _spaced(count),
                 _spaced(DEFAULT_RULES.max_entities)))
 
@@ -135,8 +135,9 @@ def check_layer(info: LayerInfo) -> list[Issue]:
 
 
 def to_python(value: object) -> object:
-    """Valeur d'attribut QGIS -> valeur Python. NULL (QVariant en Qt 5, None en Qt 6) -> None."""
-    if value is None or value == NULL:
+    """Valeur d'attribut QGIS -> valeur Python. NULL (QVariant en Qt 5, None en Qt 6) et texte vide ou
+    fait d'espaces -> None : filtres, graphiques et export comptent ensemble ces valeurs absentes."""
+    if value is None or value == NULL or (isinstance(value, str) and not value.strip()):
         return None
     if isinstance(value, QDateTime):
         return value.toPyDateTime() if value.isValid() else None
@@ -176,6 +177,14 @@ def _collect(source: QgsVectorLayerFeatureSource, indexes: list[int], names: Seq
             if progress and total > 0:
                 progress(min(99, int(100 * done / total)))
     return columns
+
+
+def field_aliases(layer: QgsVectorLayer | None) -> dict[str, str]:
+    """Alias saisis dans QGIS, par nom de champ ; rien si la couche n'est plus là."""
+    try:
+        return {f.name(): f.alias() for f in layer.fields() if f.alias()} if layer is not None else {}
+    except RuntimeError:
+        return {}
 
 
 def read_columns(layer: QgsVectorLayer, names: Sequence[str]) -> dict[str, list]:

@@ -43,7 +43,7 @@ from ..core.i18n import colon, tr
 from ..core.model import Role
 from ..core.profiler import Kind, profile_table
 from ..qgis_io.describe_project import describe_project
-from ..qgis_io.layer_reader import field_names
+from ..qgis_io.layer_reader import field_aliases, field_names
 
 TEXT_ROLES = {DIMENSION: Role.NOMINAL, IDENTIFIER: Role.IDENTIFIER, NAME: Role.NAME, TIME: Role.TEMPORAL}
 NUMERIC_ROLES = {Role.COUNT, Role.RATE, Role.MEASURE}
@@ -332,7 +332,7 @@ class DescriptionActions:
         if self.cleaning is not None:
             cleaned, _report = apply_cleaning(cleaned, self.effective_cleaning())
         entry["columns"] = cleaned
-        entry["table"] = table = profile_table(cleaned)
+        entry["table"] = table = profile_table(cleaned, labels=field_aliases(entry["layer"]))
         self.apply_description_roles(table, self.plan_for(entry["layer"], list(cleaned)), ())
         roles = {name: proposal.role for name, proposal in table.roles.items()}
         for column in table.columns:          # pas de confirmation ici : tout nombre est une mesure

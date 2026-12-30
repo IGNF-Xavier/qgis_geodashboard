@@ -88,6 +88,9 @@ dessous si la place est prise. Un champ dont le rôle reste à confirmer renvoie
   liste à cocher avec effectifs, ou intervalle (de… à…) pour un champ numérique de plus de 12
   valeurs. Les entités écartées disparaissent de la carte. Revenir au mode édition efface filtres
   et sélection.
+Un filtre ajouté se place en haut de l'onglet (les tuiles descendent ; en bas si une tuile est
+verrouillée), et sa liste s'ouvre vers le haut quand la place manque en dessous.
+
 La page exportée reprend la disposition : colonnes proportionnelles à la largeur de la fenêtre,
 hauteurs adaptées au contenu. Un graphique ou un tableau qui a moins à montrer que sa tuile rétrécit et
 la suite de la page remonte ; un graphique plus long que sa tuile l'agrandit (de 16 rangées au plus) au lieu
@@ -129,6 +132,10 @@ Avant d'écrire, la page affiche les **champs diffusés**, ceux qui **restent su
 le volume des attributs. Choisissez un dossier vide ou à créer : un dossier non vide est
 refusé, rien n'est écrasé, sauf un export précédent de l'extension si vous cochez « Remplacer l'export précédent contenu dans ce dossier » : il n'est remplacé qu'une fois le nouveau écrit. Une copie ZIP peut être ajoutée. « Impression » fixe le format (A4, A3, A5, Lettre US) et
 l'orientation utilisés par le bouton « Imprimer » du dashboard.
+
+« Exporter » refuse ce que l'aperçu ne peut pas dessiner (par exemple une carte d'une variable au rôle non
+confirmé) et dit pourquoi. Publiez le dossier **entier** : sans les dossiers `assets` et `data`, ou avec
+JavaScript désactivé, la page n'affiche qu'un avertissement.
 
 Après l'export, l'extension relit le dossier et le compare au manifeste. En cas d'écart, elle
 retire ce qu'elle vient d'écrire et le signale. Le dashboard est aussi enregistré dans le

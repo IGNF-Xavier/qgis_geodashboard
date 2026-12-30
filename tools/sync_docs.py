@@ -26,6 +26,8 @@ PICTURES = {
     "### 6. Dashboard": ("t1-08-mise-en-page.png", "Composer : les réglages du dashboard entier"),
     "### 7. Export": ("t1-09-export.png", "Étape Exporter"),
     "#### Comparer des cartes": ("cartes-comparees.png", "Trois cartes comparées : deux années, un taux"),
+    "#### Cliquer pour filtrer": ("clic-filtre.png",
+                                  "Une région cliquée : la page est filtrée, les autres barres restent"),
 }
 
 lines = guide.splitlines()

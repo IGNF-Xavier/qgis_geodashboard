@@ -4,7 +4,7 @@ title: Guide : prise en main
 
 # Guide : prise en main
 
-Version 1.0.9, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.0, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -45,6 +45,12 @@ La fenêtre s'ouvre sur un accueil : des cartes illustrées pour créer un dashb
 - **Reprendre** : « Ouvrir » le dashboard enregistré dans le projet, le « Réexporter » à la place du précédent
   export, ou « Ouvrir un dossier de travail… ».
 - **Profils** : « Gérer les profils… ».
+
+**Fermer l'éditeur.** S'il reste des réglages non enregistrés, l'éditeur demande avant de fermer :
+enregistrer dans le projet, abandonner ou annuler. « Reprendre » ne s'applique qu'à la couche du dashboard ;
+si son fichier a été déplacé, renommé ou supprimé, l'accueil le dit : rétablissez la source dans QGIS.
+Un dashboard écrit par une version plus récente peut porter des réglages inconnus : ils sont nommés à la
+reprise et perdus au prochain enregistrement.
 
 ## L'écran de travail
 

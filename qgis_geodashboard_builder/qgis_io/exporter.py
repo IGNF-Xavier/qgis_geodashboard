@@ -17,6 +17,7 @@ from ..core.cartogram import CartogramError, distort_geojson
 from ..core.classification import ClassificationResult
 from ..core.cleaning import Cleaning, apply_cleaning
 from ..core.decor import image_problem
+from ..core.explain import in_words
 from ..core.header import header_of, logo_problem
 from ..core.hierarchy import CHUNK_ABOVE, build_tree, geometry_links, level_fields, main_fields
 from ..core.i18n import colon, tr
@@ -349,7 +350,8 @@ class ExportTask(QgsTask):
         except ExportCancelled:
             return False
         except Exception as error:  # noqa: BLE001 - une tâche ne doit jamais lever
-            self.error = str(error) if isinstance(error, FAILURES) else f"{type(error).__name__}: {error}"
+            known = isinstance(error, FAILURES)
+            self.error = in_words(error) if known else f"{type(error).__name__}: {error}"
             return False
         return True
 

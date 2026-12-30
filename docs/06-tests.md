@@ -1,6 +1,6 @@
 # Tests
 
-> **État au 24 décembre 2026 (version 1.0.9)** : 724 tests, dont 495 sans QGIS (`tests/unit`) et 229 avec QGIS
+> **État au 30 décembre 2026 (version 1.1.0)** : 787 tests, dont 542 sans QGIS (`tests/unit`) et 245 avec QGIS
 > (`tests/integration`), tous passés sur 3.44.16 et 4.4.0 sous Windows.
 
 ## Lancer les tests
@@ -20,7 +20,7 @@ La suite complète se lance avec le Python de QGIS : `python-qgis-ltr.bat -m pyt
 | Niveau | Ce qui est vérifié | Environnement |
 |---|---|---|
 | Unitaire | `core`, générateur d'export, vérification, profils, règles | Python seul |
-| Navigateur | Dossier exporté ouvert dans Edge ou Chrome sans fenêtre : filtres, menus, molette, clavier, pyramides | Python seul, Node et un navigateur (ignorés s'ils manquent) |
+| Navigateur | Dossier exporté ouvert dans Edge ou Chrome sans fenêtre (et Firefox pour le clic sur les valeurs) : filtres, menus, molette, clavier, pyramides | Python seul, Node et un navigateur (ignorés s'ils manquent) |
 | Intégration | Lecture des couches, classification, style, export d'une couche réelle, niveaux, projet | Python de QGIS, sans interface |
 | Interface | Accueil, éditeur, assistant, chargement et déchargement du plugin | QGIS, mode hors écran |
 
@@ -36,6 +36,33 @@ Scripts Node (`--experimental-websocket`) de `tests/e2e/`, sur un dossier export
 | `levels.mjs` | Descente et remontée dans les niveaux |
 | `pyramid_origins.mjs` | Origine et échelle communes des barres de pyramide |
 
+## Liste de contrôle du dashboard (10 points)
+
+À dérouler sur un dossier exporté, dans chaque navigateur. Les points 1 à 9 se rejouent sans fenêtre (Edge,
+Chrome, Firefox) :
+
+```
+node --experimental-websocket tests/e2e/probe.mjs NAVIGATEUR DOSSIER tests/e2e/checklist.js
+```
+
+Sur Mac (Safari, Firefox), ils se font à la main en ouvrant `index.html`.
+
+| n° | Point | Edge (Windows) | Firefox 157 (Windows) | Mac |
+|---|---|---|---|---|
+| 1 | La page s'ouvre en double-cliquant `index.html`, sans message d'erreur ni erreur de console | vérifié | vérifié | à faire |
+| 2 | La carte et sa légende sont dessinées | vérifié | vérifié | à faire |
+| 3 | Une liste de filtre change les chiffres, les graphiques et la carte | vérifié | vérifié | à faire |
+| 4 | « Réinitialiser » rend les chiffres de départ | vérifié | vérifié | à faire |
+| 5 | Cliquer une barre filtre, un second clic annule | vérifié | vérifié | à faire |
+| 6 | Au clavier, Entrée sur une valeur filtre et le focus reste en place | vérifié | vérifié | à faire |
+| 7 | Les onglets s'ouvrent et affichent leurs tuiles | vérifié | vérifié | à faire |
+| 8 | Le menu « ⋯ » propose les fichiers CSV, SVG et PNG | vérifié | vérifié | à faire |
+| 9 | En fenêtre étroite (480 px), pas de défilement horizontal | vérifié | vérifié (500 px) | à faire |
+| 10 | « Imprimer » : carte entière, tableau complet (PDF produit et relu) | vérifié | vérifié | à faire |
+
+Relevé du 30 décembre 2026 sur les deux dashboards d'exemple (Valdoré et Freedonie), moteur de la version 1.1.0.
+Le point 10 se rejoue en donnant à `probe.mjs` un fichier `.pdf` en dernier argument. Au point 8, c'est la demande de téléchargement qui est constatée ; les fichiers reçus n'ont pas été rouverts.
+
 ## Points à garder sous test
 
 1. Identifiant numérique jamais proposé comme mesure.
@@ -50,8 +77,8 @@ Scripts Node (`--experimental-websocket`) de `tests/e2e/`, sur un dossier export
 ## Ce qui n'est pas vérifié
 
 - Aucun essai avec un lecteur d'écran, et pas d'audit d'accessibilité complet.
-- Linux et macOS.
-- Interface réelle sous QGIS 4.4, à la main.
+- Linux et macOS (la liste de contrôle ci-dessus reste à dérouler sur un Mac).
+- Interface réelle à la main pour la version 1.1.0 (essais sans fenêtre seulement).
 
 ## Outils et intégration continue
 

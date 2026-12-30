@@ -1,6 +1,6 @@
 # Compatibilité
 
-> **État au 24 décembre 2026 (version 1.0.9)** : la suite complète (724 tests) passe sur QGIS 3.44.16 et 4.4.0
+> **État au 30 décembre 2026 (version 1.1.0)** : la suite complète (787 tests) passe sur QGIS 3.44.16 et 4.4.0
 > sous Windows. Linux n'a pas été essayé ; aucune intégration continue ne lance QGIS.
 
 ## Versions
@@ -18,6 +18,11 @@
 sous macOS (`zip() takes no keyword arguments`) a été corrigée dans la 1.0.4 ; la correction n'a pas été
 revérifiée sur un Mac. Un contrôle statique (`tests/unit/test_python39.py`) refuse les constructions plus
 récentes.
+
+## Navigateurs du dashboard exporté
+
+Edge et Firefox 157 sous Windows : la [liste de contrôle en 10 points](06-tests.md) est passée le 30 décembre 2026.
+Safari, et tout navigateur sous macOS ou Linux, n'ont pas été essayés.
 
 ## Règles de code
 

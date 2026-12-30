@@ -20,6 +20,7 @@ from qgis.core import QgsExpression, QgsFeatureRequest, QgsTask, QgsVectorLayer
 
 from ..core.i18n import language, tr
 from ..core.model import Dashboard
+from ..core.present import join_key
 from ..exporters.html_folder import is_previous_export
 from ..exporters.zip_export import zip_folder
 from .exporter import FAILURES, ExportCancelled, ExportError, ExportJob
@@ -41,11 +42,7 @@ class SeriesReport:
 def _key(value: object) -> str | None:
     """La même écriture d'une valeur que dans la page (1.0 et 1 se rejoignent)."""
     value = to_python(value)
-    if value is None or value == "":
-        return None
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    return str(value)
+    return None if value is None else join_key(value)
 
 
 def series_values(layer: QgsVectorLayer, name: str) -> list[object]:

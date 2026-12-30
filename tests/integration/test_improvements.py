@@ -52,6 +52,18 @@ def test_a_dropped_field_makes_an_element_at_the_drop_cell(project):
     assert canvas.frames[canvas.page_id][filtered].y == 50
 
 
+def test_an_added_filter_goes_to_the_top_and_one_undo_puts_everything_back(project):
+    dialog = ready(project)
+    canvas = dialog.layout_canvas
+    before = dict(canvas.frames[canvas.page_id])
+    added = canvas.add_decor("filter", {"fields": ["ZONE"]})
+    frames = canvas.frames[canvas.page_id]
+    assert frames[added].y == 0
+    assert not any(c != added and f.y < frames[added].h and f.x < frames[added].w for c, f in frames.items())
+    canvas.undo_stack.undo()
+    assert canvas.frames[canvas.page_id] == before
+
+
 def test_series_writes_one_folder_per_value_and_only_its_rows(project, tmp_path):
     dialog = ready(project)
     dialog.go(EXPORT)

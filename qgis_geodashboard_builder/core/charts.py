@@ -72,10 +72,11 @@ MAX_SERIES = 12
 MAX_BANDS = 30
 EXCLUDABLE = ("bar", "stacked", "grouped", "pyramid", "box", *FLOWS)   # lignes à écarter une à une
 MAX_EXCLUDED = 1000
+CLICKABLE = ("bar", "stacked", "grouped", "pyramid", "box")   # une valeur cliquée filtre l'onglet
 OPTION_KEYS = {"kind", "title", "category", "indicator", "series", "bands", "left", "right",
                "leftLabel", "rightLabel", "percent", "unit", "decimals", "source", "dataset", "display",
                "x", "y", "label", "date", "period", "denominator", "bins", "split", "splitValues",
-               "left2", "right2", "origin", "destination", "value", "skipTotals", "exclude"}
+               "left2", "right2", "origin", "destination", "value", "skipTotals", "exclude", "click"}
 
 
 def kind_of(options: Mapping) -> str:
@@ -201,7 +202,7 @@ def check_options(options: Mapping, indicator_ids: set[str]) -> list[tuple[str, 
     for key in ("title", "leftLabel", "rightLabel", "unit", "source"):
         if key in options and not isinstance(options[key], str):
             problems.append((key, tr("texte attendu")))
-    for key in ("percent", "skipTotals"):
+    for key in ("percent", "skipTotals", "click"):
         if key in options and not isinstance(options[key], bool):
             problems.append((key, tr("booléen attendu")))
     decimals = options.get("decimals")

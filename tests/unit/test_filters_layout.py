@@ -56,3 +56,9 @@ def test_tiles_inside_a_group_follow_it_and_do_not_count_as_overlapping():
     assert layout.members(frames, "g") == ["a", "b"]
     assert layout.overlaps(frames, {"g"}) == [("g", "c"), ("b", "c")]
     assert ("g", "a") in layout.overlaps(frames)
+
+
+def test_a_field_without_any_value_gives_no_filter():
+    columns = {"vide": [None, None], "partiel": [None, "a"]}
+    built = filters.build_filters(["vide", "partiel"], columns)
+    assert [f.name for f in built] == ["partiel"]

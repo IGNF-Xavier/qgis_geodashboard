@@ -7,6 +7,7 @@ from qgis.PyQt.QtGui import QAction  # à vérifier sur QGIS 3.44 : voir README
 
 from . import compat
 from .profiles.actions import ProfileActions
+from .qgis_io import log
 from .ui.wizard_dialog import WizardDialog
 
 MENU = "GeoDashboard Builder"
@@ -19,6 +20,7 @@ class GeoDashboardPlugin:
         self.profile_actions = ProfileActions(iface)
 
     def initGui(self):  # noqa: N802 - nom imposé par QGIS
+        log.install()
         self.action = QAction("GeoDashboard Builder", self.iface.mainWindow())
         self.action.triggered.connect(self.run)
         self.iface.addPluginToMenu(MENU, self.action)
@@ -40,4 +42,7 @@ class GeoDashboardPlugin:
         return dialog
 
     def run(self):
-        compat.exec_dialog(self.build_dialog(self.iface.mainWindow()))
+        dialog = self.build_dialog(self.iface.mainWindow())
+        compat.exec_dialog(dialog)
+        if not dialog.busy():       # sinon la tâche en cours doit encore lui répondre
+            dialog.deleteLater()    # fermée : ne pas la garder, avec ses données, jusqu'à la fin

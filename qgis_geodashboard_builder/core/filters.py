@@ -109,7 +109,9 @@ def build_filter(name: str, column: Sequence) -> Filter:
 
 
 def build_filters(names: Sequence[str], columns: Mapping[str, Sequence]) -> list[Filter]:
-    return [build_filter(n, columns[n]) for n in names if n in columns]
+    """Un champ sans aucune valeur ne donne pas de filtre : il n'y aurait rien à choisir."""
+    return [build_filter(n, columns[n]) for n in names
+            if n in columns and any(v is not None for v in columns[n])]
 
 
 def visible(filters: Sequence[Filter], count: int, skip: Filter | None = None) -> list[bool]:

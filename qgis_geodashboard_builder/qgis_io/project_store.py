@@ -40,6 +40,12 @@ def load_from_project(project: QgsProject | None = None) -> Dashboard | None:
     return config.loads(text) if found and text else None
 
 
+def ignored_keys(project: QgsProject | None = None) -> list[str]:
+    """Réglages du dashboard du projet que cette version ne connaît pas."""
+    text, found = (project or QgsProject.instance()).readEntry(SCOPE, KEY, "")
+    return config.ignored_keys(text) if found and text else []
+
+
 FOUND, MISSING, AMBIGUOUS = "found", "missing", "ambiguous"
 
 

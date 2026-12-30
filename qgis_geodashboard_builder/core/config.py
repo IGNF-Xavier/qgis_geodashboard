@@ -41,6 +41,7 @@ from .model import (
 from .seq import zip_strict
 from .templates import MAX_FILTERS
 from .units import MAX_UNIT, MAX_YEAR
+from .version import plugin_version
 
 MAX_OVERLAYS = 5
 Migration = Callable[[dict], dict]
@@ -228,7 +229,7 @@ def validate(raw: object) -> list[Issue]:
         return check.issues
     check.known_keys(
         root,
-        {"format", "formatVersion", "title", "sources", "fields", "indicators", "map",
+        {"format", "formatVersion", "pluginVersion", "title", "sources", "fields", "indicators", "map",
          "components", "interactions", "metadata", "missingValues", "numericText", "missingTexts",
          "humanizeLabels", "valueLabels", "pages", "overlays", "hierarchy"},
         "$",
@@ -501,6 +502,21 @@ def validate(raw: object) -> list[Issue]:
 # ----------------------------------------------------------------- migration
 
 
+def _v1_to_v2(raw: dict) -> dict:
+    """Un texte vide est désormais une valeur absente : un graphique qui l'écartait écarte « (vide) »."""
+    components = raw.get("components")
+    for component in components if isinstance(components, list) else []:
+        options = component.get("options") if isinstance(component, dict) else None
+        excluded = options.get("exclude") if isinstance(options, dict) else None
+        if isinstance(excluded, list):
+            renamed = ["(vide)" if isinstance(v, str) and not v.strip() else v for v in excluded]
+            options["exclude"] = [v for k, v in enumerate(renamed) if v not in renamed[:k]]
+    return raw
+
+
+MIGRATIONS: dict[int, Migration] = {1: _v1_to_v2}
+
+
 def migrate(raw: dict, migrations: Mapping[int, Migration] | None = None,
             target: int = CURRENT_VERSION) -> dict:
     """Amène `raw` à la version `target`. Ne modifie pas l'objet reçu."""
@@ -513,7 +529,7 @@ def migrate(raw: dict, migrations: Mapping[int, Migration] | None = None,
             "future_version", ERROR,
             tr("version {0} plus récente que celle prise en charge ({1})").format(version, target),
             "$.formatVersion")])
-    steps = migrations or {}
+    steps = {**MIGRATIONS, **(migrations or {})}
     result = copy.deepcopy(raw)
     while version < target:
         step = steps.get(version)
@@ -585,6 +601,7 @@ def to_dict(dashboard: Dashboard) -> dict:
     out: dict = {
         "format": FORMAT_NAME,
         "formatVersion": dashboard.format_version,
+        "pluginVersion": plugin_version(),
         "title": dashboard.title,
         "sources": [_clean({"id": s.id, "layerName": s.layer_name, "provider": s.provider or None,
                             "path": s.path or None, "key": s.key,
@@ -659,6 +676,13 @@ def loads(text: str, migrations: Mapping[int, Migration] | None = None) -> Dashb
     if errors(issues):
         raise ConfigError(issues)
     return from_dict(raw)
+
+
+def ignored_keys(text: str) -> list[str]:
+    """Réglages que cette version ne connaît pas (version plus récente du plugin, le plus souvent) :
+    la configuration se lit sans eux, et les perdrait au prochain enregistrement."""
+    return [issue.where.removeprefix("$.") for issue in validate(migrate(json.loads(text)))
+            if issue.code == "unknown_key"]
 
 
 def dumps(dashboard: Dashboard) -> str:

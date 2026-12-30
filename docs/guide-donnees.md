@@ -98,10 +98,16 @@ L'assistant des niveaux géographiques :
 
 Chaque champ reçoit un **rôle** proposé, avec la raison : identifiant, code, nom, catégorie,
 effectif, taux, mesure, date ou « ignorer ». Les propositions peu sûres sont marquées « à
-confirmer ». Les unités ne sont jamais devinées.
+confirmer ». Les unités ne sont jamais devinées. La proposition lit le nom du champ et son alias
+QGIS, avec des mots français, anglais, espagnols, portugais et allemands.
+
+Un texte vide ou fait seulement d'espaces compte comme une valeur absente, comme NULL : une seule
+ligne « (vide) » dans les filtres et les graphiques. Un champ sans aucune valeur ne donne pas de
+filtre.
 
 Cochez « Confirmé » quand le rôle vous convient ; modifier le rôle coche la case. Un champ à
-confirmer ne peut pas être cartographié tant qu'il n'est pas confirmé.
+confirmer ne peut pas être cartographié tant qu'il n'est pas confirmé : l'aperçu reste entier,
+mais la carte attend la confirmation et le dit.
 
 Les identifiants, codes, noms et dates ne sont jamais proposés comme variable de carte.
 

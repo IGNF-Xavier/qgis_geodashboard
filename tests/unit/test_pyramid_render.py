@@ -22,6 +22,8 @@ BROWSERS = [os.environ.get("GD_BROWSER"), shutil.which("chromium"), shutil.which
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+FIREFOX = [shutil.which("firefox"), r"C:\Program Files\Mozilla Firefox\firefox.exe",
+           "/Applications/Firefox.app/Contents/MacOS/firefox"]
 
 
 def test_pyramid_bars_share_their_origin_and_scale(tmp_path):

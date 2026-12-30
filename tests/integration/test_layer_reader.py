@@ -61,7 +61,8 @@ def test_describe_rejects_non_layers():
 def test_to_python_conversions():
     assert to_python(NULL) is None and to_python(None) is None
     assert to_python(0) == 0 and to_python(0.0) == 0.0
-    assert to_python("") == "" and to_python(False) is False
+    assert to_python(False) is False
+    assert to_python("") is None and to_python("  ") is None and to_python(" a ") == " a "
     assert to_python(QDate(2024, 1, 2)) == datetime.date(2024, 1, 2)
     assert to_python(QDateTime(2024, 1, 2, 3, 4, 5)) == datetime.datetime(2024, 1, 2, 3, 4, 5)
     assert to_python(QDate()) is None and to_python(QDateTime()) is None
@@ -78,7 +79,7 @@ def test_read_columns_values_and_nulls(make_layer):
     assert columns["i"] == [1, None, 0]
     assert columns["l"] == [2**40, None, 0]
     assert columns["d"] == [1.5, None, 0.0]
-    assert columns["s"] == ["x", None, ""]
+    assert columns["s"] == ["x", None, None]                # texte vide : une valeur absente
     assert columns["b"] == [True, None, False]
     assert columns["dt"] == [datetime.date(2024, 1, 2), None, datetime.date(2025, 12, 31)]
     assert columns["dtt"][0] == datetime.datetime(2024, 1, 2, 3, 4, 5) and columns["dtt"][1] is None

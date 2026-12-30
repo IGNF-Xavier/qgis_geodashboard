@@ -1,5 +1,34 @@
 # Journal des modifications
 
+## 1.1.0 — version expérimentale
+
+Format de fichier 2 : les dashboards 1.0.x sont repris ; les versions 1.0.x refusent ceux de la 1.1.0.
+
+### Nouveautés
+
+- **Cliquer pour filtrer** dans le dashboard : une barre, une part, un point, une boîte ou une ligne de tableau.
+  Un second clic annule, le clavier fonctionne aussi, et un graphique peut être laissé non cliquable.
+- **Filtre ajouté en haut** de l'onglet ; sa liste s'ouvre vers le haut quand la place manque.
+- **Messages** qui disent quoi faire, et **journal** dans le panneau « Messages » de QGIS (sans valeur de vos
+  données ni chemin de dossier).
+- **Rôles des champs** proposés aussi d'après des noms espagnols, portugais et allemands, et d'après l'alias.
+- **Impression** : la carte est entière et les tableaux sortent sur autant de pages qu'il faut.
+
+### Changements de comportement
+
+- Un texte vide compte comme une valeur absente ; un champ sans aucune valeur ne donne pas de filtre.
+- Une variable au rôle non confirmé n'est pas dessinée sur la carte de l'aperçu : confirmez son rôle.
+
+### Corrections de fiabilité
+
+- Fermer l'éditeur avec des réglages non enregistrés pose la question.
+- Reprendre un dashboard ne l'applique jamais à une autre couche ; couche illisible et réglages inconnus sont
+  annoncés.
+- L'export refuse ce que l'aperçu ne peut pas dessiner ; les jointures sont les mêmes dans les deux.
+- Des valeurs nommées « constructor » ou « __proto__ » ne bloquent plus la page ; symboles et valeurs ne
+  sortent plus des tuiles ; un dossier exporté incomplet est signalé.
+- Éditeur cadré sur les petits écrans, noms de champs accentués reconnus, aperçu plus rapide.
+
 ## 1.0.9 — version expérimentale
 
 - Reprise d'un dashboard : un champ numérique qu'un chiffre enregistré calcule déjà n'est plus signalé « absent ou non numérique ».

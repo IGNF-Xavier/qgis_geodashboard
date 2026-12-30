@@ -3,7 +3,7 @@
   "engine": 1,
   "generator": {
     "name": "QGIS GeoDashboard Builder",
-    "version": "1.0.9"
+    "version": "1.1.0"
   },
   "count": 24,
   "fields": [
@@ -34,9 +34,9 @@
   ],
   "sha256": {
     "assets/a11y.js": "8c7c5542afe51eedb169b8f41c82c8fb13d90b37ed4a601d2d023449ab098e7c",
-    "assets/app.js": "eca1474159063d3a4fccd15a2ab261e73e47d2250038533509fc244b37f4b6f1",
+    "assets/app.js": "546bc420afa4982f5fb82271adbfec1f471fa0f265c6c97540475b8809ad385f",
     "assets/hierarchy.js": "ff86cfe68a785b26cbca38d1638f39dd5c3b67fba8243dc195272fb2e4b02734",
-    "assets/style.css": "73c5576d176657a4b7035276b75d0c020fdbe25a4910d6d7eb5619a3ad8990a2",
+    "assets/style.css": "2dc4be72f7b22ef2c227131eb07db92c56e63c114cd8be87ce475bd158fd7bbf",
     "assets/vendor/LICENSE-leaflet.txt": "8015a4160199d67ea0e2cbe6462aad3cd86b6d28344c96b54e1fe094a9ce6da8",
     "assets/vendor/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
     "assets/vendor/leaflet.js": "3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff",
@@ -44,6 +44,6 @@
     "data/dashboard.js": "9a4f11457530f28fe2901507f4daabd20f2e37ce258b4ecf950058806b4015fd",
     "data/geometry.js": "8eef2db631380710e81e88f78c09caaa129dd505321a7e8c7b35bc823371167f",
     "data/tables.js": "f5a81969260b2e67ff4002d146c8cdac081c8206ee2d4c8b364c7f0ee0724886",
-    "index.html": "c8bc47c57abd6c8abc7f39236ca6454844c29723511cf4ef7bf31eaf81d1e896"
+    "index.html": "55eaacdc4f74d7cf4b4f28de8ef6fc076a840f785e7898e4d2df56b69c9cc2a2"
   }
 }

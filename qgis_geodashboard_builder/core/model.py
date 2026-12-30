@@ -8,7 +8,7 @@ from enum import Enum
 from .thematic import THEMATIC_TEMPLATES
 
 FORMAT_NAME = "geodashboard"
-CURRENT_VERSION = 1
+CURRENT_VERSION = 2   # 2 (1.1.0) : un texte vide n'est plus une valeur à part
 
 
 class Role(str, Enum):

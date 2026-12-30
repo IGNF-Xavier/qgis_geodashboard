@@ -94,4 +94,5 @@ def total_rows(columns: Mapping[str, Sequence], category: str | None) -> list[st
     """Modalités « Total » d'un champ de catégorie."""
     if not category or category not in columns:
         return []
-    return list(dict.fromkeys(str(v) for v in columns[category] if is_total_label(v)))
+    seen = dict.fromkeys(str(v) for v in columns[category] if v is not None)   # peu de modalités
+    return [value for value in seen if is_total_label(value)]

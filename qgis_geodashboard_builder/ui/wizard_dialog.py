@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsProject, QgsProviderRegistry, QgsSettings, QgsVectorLayer
 from qgis.gui import QgsCollapsibleGroupBox
-from qgis.PyQt.QtCore import QSize, Qt, QTimer, QUrl
+from qgis.PyQt.QtCore import QRect, QSize, Qt, QTimer, QUrl
 from qgis.PyQt.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QShortcut
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
@@ -51,6 +52,7 @@ from ..core import catalogue, config, library, reuse, wizard
 from ..core.cartogram import CartogramError, distort
 from ..core.charts import (
     CHART_KINDS,
+    CLICKABLE,
     DEFAULT_BINS,
     DISPLAY_KINDS,
     DISPLAYS,
@@ -79,9 +81,12 @@ from ..core.cleaning import (
     parse_texts,
 )
 from ..core.config import MAX_NOTES, PRINT_ORIENTATIONS, PRINT_SIZES, ConfigError
+from ..core.explain import in_words
 from ..core.header import LOGO_TYPES, MAX_ALT, MAX_BRAND, logo_problem
 from ..core.i18n import colon, tr
 from ..core.indicators import compute
+from ..core.journal import failure as log_failure
+from ..core.journal import note as log_note
 from ..core.maps import MAIN_MAP
 from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
 from ..core.present import format_number
@@ -118,6 +123,7 @@ from ..qgis_io.layer_reader import (
     ReadShapesTask,
     check_layer,
     describe_layer,
+    field_aliases,
     field_names,
 )
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
@@ -219,6 +225,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def __init__(self, parent: QWidget | None = None, project: QgsProject | None = None) -> None:
         super().__init__(parent)
         self.project = project or QgsProject.instance()
+        self.project.layersWillBeRemoved.connect(self.layers_leaving)
         self.setWindowTitle(TITLE)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint)
         self.setSizeGripEnabled(True)
@@ -226,6 +233,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         saved = QgsSettings().value("geodashboard/window")      # taille et position de la dernière fois
         if saved:
             self.restoreGeometry(saved)
+        self.fit_screen()
         self.layer: QgsVectorLayer | None = None
         self.table = None
         self.roles: dict[str, Role] = {}
@@ -264,6 +272,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.pending_export: str | None = None     # réexport demandé depuis l'accueil
         self.pending_example = False
         self.snapshot = ""                # dashboard tel que lu ou tel que le profil l'a posé
+        self.saved_state = ""             # dashboard tel qu'enregistré : sinon, fermer le demande
         self.rendered = ""                # dashboard que montre l'aperçu
         self.refreshing = False
         self.propose_after_read = False    # parcours « à partir d'une couche » : montrer tout de suite
@@ -502,7 +511,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         """True : tout s'applique ; False : en partie ; None : fichier illisible."""
         try:
             saved = wizard.restore(config.load(path))
-        except (ConfigError, OSError, ValueError):
+        except (ConfigError, OSError, ValueError) as error:
+            log_failure("modèle proposé", error, "warning")
             return None
         available: dict = {None: set(self.raw_columns)}
         for table in saved.tables:
@@ -515,7 +525,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             return ""
         try:
             return config.dumps(self.build())
-        except (*FAILURES, ConfigError, ValueError):
+        except (*FAILURES, ConfigError, ValueError) as error:
+            log_failure("état du dashboard", error, "warning")
             return ""
 
     def choose_profile(self, index: int) -> None:
@@ -569,7 +580,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         except (*FAILURES, ConfigError, StoreError, library.LibraryError, OSError) as error:
             self.status_label.setText(tr("Profil non enregistré : {0}").format(error))
             return
-        self.snapshot = self.current_state()
+        self.snapshot = self.saved_state = self.current_state()
         if entry.reading is not None:
             self.profile_actions.register()
         self.fill_profiles(entry.key)
@@ -1086,7 +1097,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             dashboard = project_store.load_from_project(self.project)
         except ConfigError as error:
             self.saved_label.setText(tr("Le dashboard enregistré dans le projet est illisible : {0}").format(
-                                         error))
+                                         in_words(error)))
             self.home.set_saved(self.saved_label.text(), False, "")
             return
         if dashboard is None or not dashboard.sources:
@@ -1100,6 +1111,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                                         "introuvable dans ce projet.").format(dashboard.title, name))
             self.home.set_saved(self.saved_label.text(), False, "")
             return
+        if match.layer is not None and not match.layer.isValid():
+            self.saved_label.setText(tr("Dashboard enregistré « {0} » : sa couche « {1} » est illisible "
+                                        "(fichier déplacé, renommé ou supprimé ?). Rétablissez sa source "
+                                        "dans QGIS, puis rouvrez l'éditeur.").format(dashboard.title, name))
+            self.home.set_saved(self.saved_label.text(), False, "")
+            return
         self.saved_layer = match.layer
         suffix = "" if match.layer is not None else tr(" Plusieurs couches portent ce nom : choisissez "
                                                        "la bonne.")
@@ -1108,6 +1125,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             dashboard.title,
                                      name,
                                      suffix))
+        unknown = project_store.ignored_keys(self.project)
+        if unknown:
+            self.saved_label.setText(self.saved_label.text() + " " + self.ignored_text(unknown))
         self.resume_button.setVisible(True)
         folder = project_store.export_folder(self.project)
         folder = folder if folder and is_previous_export(Path(folder)) else ""
@@ -1117,13 +1137,42 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def resume(self) -> None:
         self.opened_layers = {}
-        layer = self.saved_layer or self.current_layer()
-        if self.saved_dashboard is None or layer is None:
+        if self.saved_dashboard is None:
             return
-        self.layer_combo.setCurrentIndex(max(0, self.layer_combo.findData(layer.id())))
+        layer = self.saved_layer or self.namesake(self.saved_dashboard.sources[0].layer_name)
+        index = -1 if layer is None else self.layer_combo.findData(layer.id())
+        if index < 0:                    # jamais sur une autre couche que celle du dashboard
+            return
+        self.layer_combo.setCurrentIndex(index)
         self.pending_saved = wizard.restore(self.saved_dashboard)
         self.screens.setCurrentIndex(EDITOR)
         self.read_data()
+
+    def namesake(self, name: str) -> QgsVectorLayer | None:
+        """Plusieurs couches de ce nom : celle choisie dans la liste si c'en est une, sinon la première."""
+        current = self.current_layer()
+        if current is not None and current.name() == name:
+            return current
+        return next((x for x in self.project.mapLayersByName(name)
+                     if isinstance(x, QgsVectorLayer) and x.isValid()), None)
+
+    def layers_leaving(self, ids: list[str]) -> None:
+        """La couche lue quitte le projet (autre extension, script) : on repart des données, sans erreur."""
+        try:
+            gone = self.layer is not None and self.layer.id() in ids
+        except RuntimeError:
+            gone = True
+        if not gone:
+            return
+        self.table, self.layer = None, None
+        self.go(0)
+        self.update_buttons()
+        QTimer.singleShot(0, self.layer_gone)
+
+    def layer_gone(self) -> None:
+        self.fill_layers()
+        self.read_status.setText(tr("La couche lue a été retirée du projet. Choisissez une couche puis "
+                                    "relisez les données."))
 
     def current_layer(self) -> QgsVectorLayer | None:
         layer_id = self.layer_combo.currentData()
@@ -1160,6 +1209,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.read_status.setText(tr("Lecture en cours…"))
         self.reading = True
         self.show_reading()
+        log_note(f"Lecture d'une couche ({layer.providerType()}) : {layer.featureCount()} entité(s), "
+                 f"{len(names)} champ(s)")
         self.task = ReadColumnsTask(
             layer,
             names,
@@ -1189,6 +1240,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def read_failed(self, message: str) -> None:
         self.reading = False
         self.show_reading()
+        log_note(f"Lecture impossible : {message}", "error")
         self.read_status.setText(tr("Échec de la lecture : {0}").format(message))
         self.read_button.setEnabled(True)
 
@@ -1274,7 +1326,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.pending_example = False
             self.show_example()
         self.fill_profiles()
-        self.snapshot = self.current_state()
+        self.snapshot = self.saved_state = self.current_state()
         self.update_buttons()
         self.show_reading()
 
@@ -1329,6 +1381,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         except (*FAILURES, ConfigError, workspace.WorkspaceError) as error:
             self.result_label.setText(tr("Dossier de travail non enregistré : {0}").format(error))
             return
+        self.saved_state = self.current_state()
         self.result_label.setText(
             tr("Dossier de travail enregistré : {0}. Rouvrez-le depuis l'accueil (« Ouvrir un dossier "
                "de travail… »). Il contient toutes les données des couches, champs non diffusés compris "
@@ -1345,7 +1398,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             opened = workspace.load(path, self.project)
         except (workspace.WorkspaceError, ConfigError, OSError, ValueError) as error:
-            self.model_report.setText(tr("Ouverture impossible : {0}").format(error))
+            self.model_report.setText(tr("Ouverture impossible : {0}").format(in_words(error)))
             return
         saved = wizard.restore(opened.dashboard)
         decor, gaps = reuse.locate_images(saved.decor, str(opened.folder), os.path.isfile)
@@ -1359,6 +1412,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.pending_saved = replace(saved, decor=decor, header=header)
         lost = [tr("couche « {0} » illisible").format(name) for name in opened.missing] + [str(
                                         g) for g in gaps]
+        lost += [note for note in [self.ignored_note(opened.folder / workspace.CONFIG)] if note]
         self.model_report.setText(tr("Dossier de travail ouvert : {0}").format(opened.folder)
                                   + "".join(f"<br>• {text}" for text in lost))
         self.screens.setCurrentIndex(EDITOR)       # la lecture et sa barre d'attente se voient
@@ -1382,10 +1436,21 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                                   dashboard.metadata)
             config.save(dashboard, path)
         except (*FAILURES, ConfigError) as error:
-            self.result_label.setText(tr("Enregistrement du modèle impossible : {0}").format(error))
+            self.result_label.setText(tr("Enregistrement du modèle impossible : {0}").format(in_words(error)))
             return
+        self.saved_state = self.current_state()
         self.result_label.setText(tr("Modèle enregistré : {0}. Appliquez-le à d'autres données de même "
                                      "structure depuis l'accueil.").format(path))
+
+    def ignored_note(self, path: str | Path) -> str:
+        """Phrase à afficher quand un fichier contient des réglages inconnus de cette version."""
+        keys = config.ignored_keys(Path(path).read_text(encoding="utf-8"))
+        return self.ignored_text(keys) if keys else ""
+
+    @staticmethod
+    def ignored_text(keys: list[str]) -> str:
+        return tr("Réglages inconnus de cette version du plugin, ignorés : {0}. Ils viennent sans doute "
+                  "d'une version plus récente : enregistrer les effacerait.").format(", ".join(keys[:8]))
 
     def apply_model(self, path: str | None = None) -> None:
         """Applique un modèle aux données lues : ce qui manque est retiré et listé."""
@@ -1399,7 +1464,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             saved = wizard.restore(config.load(path))
         except (ConfigError, OSError, ValueError) as error:
-            self.model_report.setText(tr("Modèle illisible : {0}").format(error))
+            self.model_report.setText(tr("Modèle illisible : {0}").format(in_words(error)))
             return
         available: dict = {None: set(self.raw_columns)}
         for table in saved.tables:
@@ -1419,7 +1484,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.restore_tables(adapted.tables)
         self.fill_extra_choices()
         self.model_report.setText(tr("<b>Modèle « {0} » appliqué.</b> ").format(saved.title)
-                                  + reuse.summary(gaps).replace("\n", "<br>"))
+                                  + reuse.summary(gaps).replace("\n", "<br>")
+                                  + "".join(f"<br>• {note}" for note in [self.ignored_note(path)] if note))
         self.update_buttons()
 
     def apply_saved(self, saved: wizard.Saved) -> None:
@@ -1523,7 +1589,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             if entry["raw"] is not None:
                 self.profile_extra(entry)
         kept = {n: self.roles[n] for n in self.confirmed if n in self.roles}
-        self.table = profile_table(self.columns, kept)
+        self.table = profile_table(self.columns, kept, field_aliases(self.layer))
         self.apply_description_roles(self.table, self.data_plan, kept)
         self.adapter_note = ""
         suggestion = default_registry.suggest(self.schema, columns=self.columns)
@@ -2309,6 +2375,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.thresholds_edit.setEnabled(manual)
         self.update_buttons()
 
+    @staticmethod
+    def confirmation_problem(variable: str) -> str:
+        return tr("Confirmez d'abord le rôle de « {0} » (bouton ci-dessous ou section Champs).").format(
+                   variable)
+
     def map_problem(self) -> str:
         if self.table is None:
             return tr("Lisez d'abord les données.")
@@ -2331,8 +2402,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             return tr("Aucun champ cartographiable : confirmez au moins un champ numérique (section "
                       "Champs).")
         if self.needs_confirmation(variable):
-            return tr("Confirmez d'abord le rôle de « {0} » (bouton ci-dessous ou section Champs).").format(
-                       variable)
+            return self.confirmation_problem(variable)
         if self.template_box.currentData() is None:
             return tr("Aucune représentation possible.")
         if self.template_box.currentData() == "choropleth" and self.method_box.currentData() == "manual":
@@ -2813,6 +2883,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             row.addWidget(widget)
             form.addWidget(holder)
             self.chart_rows[key] = holder
+        self.chart_click = QCheckBox(tr("Cliquer une valeur filtre l'onglet"))
+        form.addWidget(self.chart_click)
         self.chart_status = QLabel()
         self.chart_status.setWordWrap(True)
         form.addWidget(self.chart_status)
@@ -2824,6 +2896,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_drop_total = QPushButton(tr("Retirer le total des séries"))
         form.addWidget(self.chart_drop_total)
         self.chart_skip_totals.toggled.connect(self.chart_edited)
+        self.chart_click.toggled.connect(self.chart_edited)
         self.chart_drop_total.clicked.connect(self.drop_chart_totals)
         form.addStretch(1)
         self.chart_list.currentRowChanged.connect(self.load_chart)
@@ -2911,7 +2984,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         widgets = (self.chart_title, self.chart_unit, self.chart_source, self.chart_left_label,
                    self.chart_right_label, self.chart_kind, self.chart_category, self.chart_indicator,
                    self.chart_left, self.chart_right, self.chart_format, self.chart_decimals,
-                   self.chart_percent, self.chart_skip_totals, self.chart_series, self.chart_lines,
+                   self.chart_percent, self.chart_skip_totals, self.chart_click, self.chart_series,
+                   self.chart_lines,
                    self.chart_bands,
                    self.band_add,
                    self.band_remove,
@@ -2974,6 +3048,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.chart_decimals.setCurrentIndex(max(0, self.chart_decimals.findData(o.get("decimals"))))
             self.chart_percent.setChecked(bool(o.get("percent")))
             self.chart_skip_totals.setChecked(bool(o.get("skipTotals")))
+            self.chart_click.setChecked(o.get("click", True))
             self.fill_displays(o.get("kind") or "bar", o.get("display", "bars"))
             chosen = [s.get("field") for s in o.get("series", [])]
             self.chart_series.clear()
@@ -3108,6 +3183,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.fill_displays(kind, self.chart_display.currentData())
         for key, holder in self.chart_rows.items():
             holder.setVisible(shown.get(key, True))
+        self.chart_click.setVisible(kind in CLICKABLE and not wide)
 
     def chart_from_form(self) -> dict:
         kind = self.chart_kind.currentData()
@@ -3190,6 +3266,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             o["display"] = display
         if self.chart_skip_totals.isChecked():
             o["skipTotals"] = True
+        if not self.chart_click.isChecked() and kind in CLICKABLE:
+            o["click"] = False
         excluded = self.excluded_lines(o)
         if excluded:
             o["exclude"] = excluded
@@ -3321,7 +3399,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.sync_structure()
 
     def draw_layout(self) -> None:
-        if self.table is None or self.map_problem():
+        # un rôle seulement à confirmer : l'aperçu reste entier, avec le message ; l'export attend
+        variable = self.variable_box.currentData()
+        waiting = self.table is not None and variable and self.map_problem() == self.confirmation_problem(
+                      variable)
+        if self.table is None or (self.map_problem() and not waiting):
             self.layout_canvas.set_content(None)
             problem = self.map_problem() or tr("Lisez d'abord les données.")
             if self.reading or any(e["table"] is None for e in self.extra):
@@ -3331,14 +3413,21 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             dashboard = self.build()
         except (*FAILURES, ValueError) as error:
+            log_failure("aperçu", error)
             self.layout_canvas.set_content(None)
             self.layout_canvas.status.setText(tr("Aperçu impossible : {0}").format(error))
             return
+        # la variable au rôle non confirmé n'est pas dessinée : la tuile de la carte dit pourquoi
+        def other_maps(current: Dashboard) -> tuple[None, dict]:
+            return None, self.map_blocks(current)[1]
+
+        remap = other_maps if waiting else self.map_blocks
         block, others, note = None, {}, ""
         if dashboard.map is not None:
             try:
-                block, others = self.map_blocks(dashboard)
+                block, others = remap(dashboard)
             except (ExportError, ClassificationError, StyleError, KeyError) as error:
+                log_failure("carte de l'aperçu", error, "warning")
                 note = tr(" Carte non dessinée : {0}").format(error)
         tables = {e["id"]: e["columns"] for e in self.extra if e["columns"] is not None}
         shapes = self.shapes if self.shapes_layer == self.layer.id() else None
@@ -3349,11 +3438,15 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         suggestions.update({e["id"]: self.field_suggestions(e["id"]) for e in self.extra
                             if e["columns"] is not None})
         self.layout_canvas.set_content(Content(dashboard, self.columns, tables, block, shapes, others,
-                                               self.map_blocks, suggestions, self.overlay_shapes()))
+                                               remap, suggestions, self.overlay_shapes(),
+                                               tr("Confirmez le rôle de « {0} » pour dessiner la carte.")
+                                               .format(variable) if waiting else ""))
         if note:
             self.layout_canvas.status.setText(self.layout_canvas.status.text() + note)
         if dashboard.map is not None and shapes is None:
             self.read_shapes()
+        if waiting:
+            self.layout_canvas.status.setText(self.confirmation_problem(variable))
         self.layout_canvas.fit()
 
     def map_blocks(self, dashboard: Dashboard) -> tuple[dict | None, dict]:
@@ -3636,6 +3729,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 extra,
                 kept,
                 plan.attribute_bytes / 1e6))
+        problem = self.map_problem()
+        if problem:
+            self.plan_label.setText(tr("<b>À corriger avant l'export</b> : {0}<br>").format(problem)
+                                    + self.plan_label.text())
 
     def folder_changed(self, text: str) -> None:
         """La case de remplacement n'apparaît que pour un dossier contenant un export, et rien d'autre."""
@@ -3651,6 +3748,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.folder_edit.setText(folder)
 
     def export(self) -> None:
+        problem = self.map_problem() if self.table is not None else ""
+        if problem:                      # « Exporter… » mène ici même quand la section est grisée
+            self.result_label.setText(tr("Export impossible : {0}").format(problem))
+            self.reveal_result()
+            return
         self.start(self.folder_edit.text().strip(), self.zip_box.isChecked(), preview=False)
 
     def preview(self) -> None:
@@ -3701,7 +3803,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         except FAILURES as error:
             self.message_label.setText(tr("{0} impossible : {1}").format(
                                            tr("Aperçu") if preview else tr("Export"),
-                                           error))
+                                           in_words(error)))
             return
         self.run_task(ExportTask(job, on_done=self.export_done, on_error=self.export_failed,
                                  on_cancel=self.export_cancelled),
@@ -3719,8 +3821,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.set_exporting(False)
         try:
             project_store.save_to_project(self.export_dashboard_built, self.project)
+            self.saved_state = self.current_state()
         except FAILURES as error:
-            self.status_label.setText(tr("Enregistrement impossible : {0}").format(error))
+            self.status_label.setText(tr("Enregistrement impossible : {0}").format(in_words(error)))
         notes = "".join(f"<br>• {w}" for w in report.warnings[:20])
         self.result_label.setText(
             tr("{0} dashboards créés dans {1}.").format(len(report.folders), report.target) + notes
@@ -3729,6 +3832,15 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.open_button.setEnabled(True)
         self.folder_changed(self.folder_edit.text())
         self.update_buttons()
+        self.reveal_result()
+
+    def reveal_result(self) -> None:
+        """Le compte rendu est sous les boutons : sur un petit écran, on y fait défiler la page."""
+        area = self.result_label.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            QTimer.singleShot(0, lambda: area.ensureWidgetVisible(self.result_label))
 
     def set_exporting(self, running: bool) -> None:
         """Pendant l'export : pas de second export, pas de navigation, annulation possible."""
@@ -3754,18 +3866,23 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.export_task.cancel()
 
     def export_cancelled(self) -> None:
+        log_note("Export annulé")
         self.set_exporting(False)
         messages = {"export": tr("Export annulé : aucun fichier n'a été écrit."),
                     "series": tr("Série annulée : les dossiers qu'elle avait créés sont retirés.")}
         self.message_label.setText(messages.get(self.export_mode, tr("Aperçu annulé.")))
 
     def export_failed(self, message: str) -> None:
+        log_note(f"Export impossible : {message}", "error")
         self.set_exporting(False)
         self.message_label.setText(tr("{0} impossible : {1}").format(
                                        tr("Aperçu") if self.export_mode == 'preview' else tr("Export"),
                                        message))
+        self.reveal_result()
 
     def export_done(self, report) -> None:
+        log_note(f"Export terminé : {report.count} entité(s), {report.size_bytes / 1e6:.1f} Mo, "
+                 f"{len(report.warnings)} avertissement(s)")
         self.set_exporting(False)
         if self.export_mode == "preview":
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(report.target / "index.html")))
@@ -3779,15 +3896,16 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             project_store.save_to_project(self.export_dashboard_built, self.project)
         except FAILURES as error:
             self.result_label.setText(tr("Export terminé, mais l'enregistrement dans le projet a échoué "
-                                         ": {0}").format(error))
+                                         ": {0}").format(in_words(error)))
         else:
+            self.saved_state = self.current_state()
             notes = "".join(f"<br>• {w}" for w in report.warnings)
             self.result_label.setText(
                 tr("Export terminé : {0} entité(s), {1:.1f} Mo, champs diffusés : {2}.{3}<br>Le "
                    "dashboard est aussi enregistré dans le projet.").format(
                     report.count,
                     report.size_bytes / 1e6,
-                    ', '.join(report.fields),
+                    ', '.join(report.fields) or tr("aucun champ d'attribut"),
                     notes)
                 + (tr("<br>Copie ZIP : {0}").format(report.zip_path) if report.zip_path else ""))
         self.exported = report.target
@@ -3795,31 +3913,76 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         project_store.save_export_folder(str(report.target), self.project)
         self.folder_changed(self.folder_edit.text())
         self.update_buttons()
+        self.reveal_result()
 
-    def save_project(self) -> None:
+    def save_project(self) -> bool:
         """Enregistre la configuration dans le projet, sans exporter : on pourra la reprendre."""
         if self.table is None:
-            return
+            return False
         try:
             dashboard = self.build()
             project_store.save_to_project(dashboard, self.project)
-        except FAILURES as error:
-            self.result_label.setText(tr("Enregistrement impossible : {0}").format(error))
-            return
+        except (*FAILURES, ConfigError) as error:
+            self.result_label.setText(tr("Enregistrement impossible : {0}").format(in_words(error)))
+            return False
+        self.saved_state = self.current_state()
         self.result_label.setText(tr("Dashboard enregistré dans le projet. Enregistrez le projet QGIS "
                                      "pour le conserver ; il pourra être repris depuis l'accueil."))
+        return True
+
+    def may_close(self) -> bool:
+        """Des réglages non enregistrés : les enregistrer, les abandonner, ou rester."""
+        if not self.isVisible() or self.table is None or self.current_state() == self.saved_state:
+            return True
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self, tr("Fermer l'éditeur"),
+            tr("Des réglages ne sont pas enregistrés et seront perdus. Les enregistrer dans le projet "
+               "avant de fermer ?"),
+            buttons.Save | buttons.Discard | buttons.Cancel, buttons.Save)
+        if answer == buttons.Save:
+            return self.save_project()
+        return answer == buttons.Discard
+
+    def reject(self) -> None:                   # Échap, bouton « Fermer » et croix de la fenêtre
+        if self.may_close():
+            super().reject()
 
     def done(self, result: int) -> None:
-        QgsSettings().setValue("geodashboard/window", self.saveGeometry())
+        self.release()
         super().done(result)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - nom imposé par Qt
+        super().closeEvent(event)
+        if event.isAccepted():
+            self.release()
+
+    def fit_screen(self, available: QRect | None = None) -> None:
+        """Toute la fenêtre à l'écran : un portable à 150 % n'offre que 1280 × 672 points."""
+        if self.isMaximized():
+            return
+        area = available or (self.parentWidget() or self).screen().availableGeometry()
+        frame = 40                                       # barre de titre et bordures, pas encore connues
+        width, height = min(self.width(), area.width()), min(self.height(), area.height() - frame)
+        if (width, height) == (self.width(), self.height()):
+            return                                       # elle tient : on ne la déplace pas
+        self.resize(width, height)
+        self.move(area.x() + (area.width() - width) // 2, area.y())
+
+    def release(self) -> None:
+        """À la fermeture : place de la fenêtre retenue, export arrêté, aperçus effacés."""
         QgsSettings().setValue("geodashboard/window", self.saveGeometry())
+        with suppress(TypeError, RuntimeError):                  # déjà détaché, ou projet détruit
+            self.project.layersWillBeRemoved.disconnect(self.layers_leaving)
         if self.export_task is not None:
             self.export_task.cancel()
         else:
             self.drop_previews()
-        super().closeEvent(event)
+
+    def busy(self) -> bool:
+        """Une tâche de fond doit encore répondre à cette fenêtre."""
+        return (self.reading or self.export_task is not None or self.shapes_task is not None
+                or any(entry["table"] is None for entry in self.extra))
 
     def open_export(self) -> None:
         if self.exported is not None:

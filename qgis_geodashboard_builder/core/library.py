@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
+from .explain import in_words
 from .i18n import tr
 from .model import Dashboard
 
@@ -55,7 +56,7 @@ def list_models(folder: str | Path) -> list[ModelInfo]:
         try:
             dashboard = config.load(path)
         except (config.ConfigError, OSError, ValueError) as error:
-            out.append(ModelInfo(path, stem, "", 0, 0, modified, False, str(error)))
+            out.append(ModelInfo(path, stem, "", 0, 0, modified, False, in_words(error)))
             continue
         meta = dashboard.metadata
         out.append(ModelInfo(path, str(meta.get("model_name") or dashboard.title or stem),

@@ -1,6 +1,8 @@
 import datetime
 import math
 
+import pytest
+
 from qgis_geodashboard_builder.core.issues import ERROR, WARNING
 from qgis_geodashboard_builder.core.model import Role
 from qgis_geodashboard_builder.core.profiler import (
@@ -133,3 +135,33 @@ def test_profile_does_not_modify_its_input():
 def test_zero_rows():
     p = profile_column("v", [])
     assert p.kind is Kind.EMPTY and math.isclose(p.null_share, 0.0)
+
+
+def test_accented_field_names_are_read_like_plain_ones():
+    cases = {"Densité": [12.5, 80.1, 3.3], "Ménages": [10, 250, 31], "Libellé": ["a", "b", "c"]}
+    roles = {name: propose_role(profile_column(name, values)).role for name, values in cases.items()}
+    assert roles == {"Densité": Role.RATE, "Ménages": Role.COUNT, "Libellé": Role.NAME}
+
+
+@pytest.mark.parametrize("name, values, role", [
+    ("Población", [1200, 800, 950], Role.COUNT),
+    ("população_total", [1200, 800, 950], Role.COUNT),
+    ("Einwohner", [1200, 800, 950], Role.COUNT),
+    ("tasa_paro", [8.5, 9.1, 10.2], Role.RATE),
+    ("Bevölkerungsdichte_dichte", [85.5, 91.1, 10.2], Role.RATE),
+    ("codigo_municipio", [28001, 28002, 28003], Role.CODE),
+    ("Kennziffer", [1, 5, 9], Role.CODE),
+    ("nombre", ["Ávila", "Burgos", "Cáceres"], Role.NAME),
+    ("Bezeichnung", ["A", "B", "C"], Role.NAME),
+])
+def test_spanish_portuguese_and_german_names_propose_a_role(name, values, role):
+    proposal = propose_role(profile_column(name, values))
+    assert proposal.role is role
+
+
+def test_the_field_alias_is_read_like_the_name():
+    column = profile_column("V1", [1200, 800, 950])
+    assert propose_role(column).role is not Role.COUNT
+    assert propose_role(column, "Population 2021").role is Role.COUNT
+    table = profile_table({"V1": [1200, 800, 950]}, labels={"V1": "Habitantes"})
+    assert table.roles["V1"].role is Role.COUNT

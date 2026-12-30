@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 
 import pytest
 
@@ -297,3 +298,17 @@ def test_field_label_round_trips_and_is_validated():
     assert "label" not in config.to_dict(config.from_dict(VALID))["fields"][0]
     raw["fields"][0]["label"] = 3
     assert any(issue.where == "$.fields[0].label" for issue in config.validate(raw))
+
+
+def test_a_version_1_file_is_migrated_and_an_excluded_empty_text_becomes_missing():
+    old = make(formatVersion=1)
+    old["components"][0].setdefault("options", {})["exclude"] = ["", "  ", "Total"]
+    snapshot = copy.deepcopy(old)
+    migrated = config.migrate(old)
+    assert old == snapshot and migrated["formatVersion"] == 2
+    assert migrated["components"][0]["options"]["exclude"] == ["(vide)", "Total"]
+
+
+def test_the_saved_file_names_the_format_and_the_plugin_version():
+    written = json.loads(config.dumps(config.loads(json.dumps(VALID))))
+    assert written["formatVersion"] == 2 and re.fullmatch(r"\d+\.\d+\.\d+", written["pluginVersion"])

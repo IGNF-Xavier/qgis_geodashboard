@@ -143,7 +143,9 @@ def _manifest(folder: Path) -> dict:
     try:
         manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise WorkspaceError(tr("dossier de travail illisible : {0}").format(error)) from error
+        raise WorkspaceError(tr("dossier de travail illisible : son fichier « travail.json » est abîmé ou "
+                                "absent. Enregistrez de nouveau le dossier de travail depuis le projet "
+                                "d'origine (détail technique : {0})").format(error)) from error
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT \
             or not isinstance(manifest.get("layers"), dict):
         raise WorkspaceError(tr("dossier de travail d'un format inconnu"))

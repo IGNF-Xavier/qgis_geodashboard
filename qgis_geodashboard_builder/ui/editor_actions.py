@@ -174,7 +174,7 @@ class EditorActions:
                 if cid in canvas.tiles:
                     canvas.tiles[cid].setSelected(True)
                     canvas.anchor = cid
-                    canvas.view.ensureVisible(canvas.tiles[cid], 0, 20)
+                    canvas.reveal(cid)
         finally:
             self.refreshing = before
 
@@ -433,7 +433,7 @@ class EditorActions:
             self.update_buttons()
             cid = self._place_new(chart_ids(len(self.charts))[count:], page)
         else:
-            cid = canvas.add_decor("filter", {"fields": [name]})
+            cid = canvas.add_decor("filter", {"fields": [name]}, top=cell is None)
             if cid:
                 self.select_tiles([cid])
                 self.tile_selected()

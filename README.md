@@ -7,13 +7,22 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.0.9, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.1.0, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.0.8
+## 🆕 Nouveau dans la 1.1.0
+
+- **Cliquer pour filtrer** : une barre, une part ou une ligne de tableau filtre la page, un second clic annule.
+- **Messages clairs** et **journal** du plugin dans QGIS.
+- **Rôles des champs** reconnus aussi en espagnol, portugais et allemand.
+- **Impression** complète (carte entière, tableaux sur plusieurs pages) et fiabilité de l'éditeur.
+
+Un dashboard enregistré par la 1.1.0 ne s'ouvre pas avec une version 1.0.x.
+
+## Dans la 1.0.8
 
 - **Chiffres avec évolution** : un chiffre peut se comparer à une période antérieure (« ▲ +4,7 % depuis 2014 »).
 - **Fiche d'une entité ou d'un territoire** dans le dashboard exporté : ses chiffres à côté de ceux de

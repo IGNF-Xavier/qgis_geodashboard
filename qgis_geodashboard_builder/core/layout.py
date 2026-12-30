@@ -118,6 +118,18 @@ def overlaps(frames: Mapping[str, Frame], groups: set[str] | frozenset = frozens
     return out
 
 
+def top_slot(frames: Mapping[str, Frame], w: int, h: int) -> tuple[Frame, dict[str, Frame]]:
+    """Place d'une nouvelle tuile en haut de page (un filtre doit se voir) : une place libre sur la
+    première rangée, sinon tout descend d'autant. Une tuile verrouillée ne bouge pas : la nouvelle va
+    alors en bas. Renvoie son cadre et les cadres à déplacer."""
+    for x in range(COLUMNS - w + 1):
+        if not any(f.y < h and f.x < x + w and x < f.x + f.w for f in frames.values()):
+            return Frame(x, 0, w, h), {}
+    if any(f.locked for f in frames.values()):
+        return Frame(0, page_rows(frames), w, h), {}
+    return Frame(0, 0, w, h), {cid: replace(f, y=f.y + h) for cid, f in frames.items()}
+
+
 def page_rows(frames: Mapping[str, Frame]) -> int:
     return max((f.y + f.h for f in frames.values()), default=0)
 

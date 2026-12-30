@@ -70,3 +70,20 @@ def test_clamp_and_page_rows():
     assert layout.clamp(Frame(-3, -1, 20, 0), "map") == Frame(0, 0, 12, 4)
     assert layout.page_rows({"a": Frame(0, 3, 2, 5)}) == 8
     assert layout.default_frames(Page("p", "P", ["x"]), {"x": "legend"}) == {}
+
+
+def test_a_new_filter_takes_a_free_place_on_the_first_row():
+    frames = {"a": Frame(0, 0, 6, 4)}
+    assert layout.top_slot(frames, 4, 1) == (Frame(6, 0, 4, 1), {})
+
+
+def test_a_new_filter_pushes_the_page_down_when_the_first_row_is_full():
+    frames = {"a": Frame(0, 0, 8, 4), "b": Frame(8, 0, 4, 2), "c": Frame(0, 4, 12, 3)}
+    frame, moved = layout.top_slot(frames, 4, 1)
+    assert frame == Frame(0, 0, 4, 1)
+    assert moved == {"a": Frame(0, 1, 8, 4), "b": Frame(8, 1, 4, 2), "c": Frame(0, 5, 12, 3)}
+
+
+def test_a_locked_tile_is_not_moved_the_filter_goes_below():
+    frames = {"a": Frame(0, 0, 12, 4, locked=True)}
+    assert layout.top_slot(frames, 4, 1) == (Frame(0, 4, 4, 1), {})

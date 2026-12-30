@@ -9,18 +9,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..core.i18n import language, tr, web_texts
+from ..core.version import plugin_version as generator_version
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
 ENGINE_FILES = ("app.js", "a11y.js", "hierarchy.js", "style.css")
 VENDOR_FILES = ("leaflet.js", "leaflet.css", "LICENSE-leaflet.txt")
 MANIFEST_NAME = "geodashboard-export.json"
-
-
-def generator_version() -> str:
-    for line in (WEB_ROOT.parent / "metadata.txt").read_text(encoding="utf-8").splitlines():
-        if line.startswith("version="):
-            return line.split("=", 1)[1].strip()
-    return "inconnue"
 
 
 def js_assignment(name: str, json_text: str) -> str:

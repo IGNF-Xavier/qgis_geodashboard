@@ -61,6 +61,15 @@ def format_number(value: object, unit: str | None = None, decimals: int | None =
     return f"{text} {unit}" if unit else text
 
 
+def join_key(value: object) -> str:
+    """Une clé de jointure écrite comme dans la page exportée : 1.0 et 1 se rejoignent."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
 def rows_for(dashboard: Dashboard, dataset: str | None, main_rows: Sequence[int], main_count: int,
              main_columns: Mapping[str, Sequence], table_columns: Mapping[str, Sequence],
              selected: bool = False) -> list[int]:
@@ -73,7 +82,7 @@ def rows_for(dashboard: Dashboard, dataset: str | None, main_rows: Sequence[int]
     every = list(range(count))
     if source is None or not source.join_field or (not selected and len(main_rows) == main_count):
         return every
-    keys = {str(main_columns[source.join_to][i]) for i in main_rows
+    keys = {join_key(main_columns[source.join_to][i]) for i in main_rows
             if main_columns[source.join_to][i] is not None}
     column = table_columns[source.join_field]
-    return [r for r in every if column[r] is not None and str(column[r]) in keys]
+    return [r for r in every if column[r] is not None and join_key(column[r]) in keys]

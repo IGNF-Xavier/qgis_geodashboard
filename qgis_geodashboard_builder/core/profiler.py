@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
+import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -70,18 +71,34 @@ class RoleProposal:
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 
-_ID_HINTS = {"id", "fid", "gid", "oid", "objectid", "uuid", "pk", "identifiant"}
-_CODE_HINTS = {"code", "cod", "insee", "iso", "siren", "siret"}
-_NAME_HINTS = {"nom", "name", "libelle", "lib", "label", "intitule", "title"}
+# Mots reconnus dans les noms et les alias de champs, sans accents : français et anglais, puis espagnol,
+# portugais et allemand. Ils proposent un rôle, que l'utilisateur confirme. « nombre » : un effectif en
+# français (champ numérique), un nom en espagnol (champ texte) ; le type du champ tranche.
+_ID_HINTS = {"id", "fid", "gid", "oid", "objectid", "uuid", "pk", "identifiant",
+             "identificador", "kennung"}
+_CODE_HINTS = {"code", "cod", "insee", "iso", "siren", "siret",
+               "codigo", "schlussel", "schluessel", "kennziffer", "ags", "plz"}
+_NAME_HINTS = {"nom", "name", "libelle", "lib", "label", "intitule", "title",
+               "nombre", "denominacion", "etiqueta", "titulo",             # espagnol
+               "nome", "designacao",                                       # portugais
+               "bezeichnung", "titel"}                                     # allemand
 _RATE_HINTS = {"taux", "pct", "pourcent", "pourcentage", "part", "ratio", "densite", "density",
-               "rate", "percent"}
+               "rate", "percent",
+               "tasa", "porcentaje", "densidad", "proporcion",
+               "taxa", "percentagem", "percentual", "densidade", "proporcao",
+               "quote", "anteil", "prozent", "dichte"}
 _COUNT_HINTS = {"pop", "population", "nb", "nbre", "nombre", "effectif", "count", "total",
-                "habitants", "hab", "menages"}
+                "habitants", "hab", "menages", "households",
+                "poblacion", "habitantes", "cantidad", "hogares",
+                "populacao", "quantidade", "domicilios",
+                "einwohner", "einwohnerzahl", "anzahl", "bevolkerung", "bevoelkerung", "haushalte"}
 
 
 def _tokens(name: str) -> set[str]:
     # « CODE_COM », « codeCom », « nom-commune » -> {"code", "com"}, {"code", "com"}, ...
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    # « Densité », « Ménages » : sans les accents, sinon le mot est coupé et plus reconnu
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", plain)
     return {t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t}
 
 
@@ -172,9 +189,10 @@ def _hashable(value: object) -> object:
 # --------------------------------------------------------------------- rôles
 
 
-def propose_role(profile: ColumnProfile) -> RoleProposal:
-    """Propose un rôle avec ses raisons. Jamais d'unité, jamais de certitude abusive."""
-    tokens = _tokens(profile.name)
+def propose_role(profile: ColumnProfile, label: str = "") -> RoleProposal:
+    """Propose un rôle avec ses raisons. Jamais d'unité, jamais de certitude abusive. `label` : l'alias
+    du champ dans QGIS, lu comme le nom (un champ « V1 » intitulé « Population » est un effectif)."""
+    tokens = _tokens(profile.name) | _tokens(label)
     has_id, has_code = bool(tokens & _ID_HINTS), bool(tokens & _CODE_HINTS)
     has_name, has_rate = bool(tokens & _NAME_HINTS), bool(tokens & _RATE_HINTS)
     has_count = bool(tokens & _COUNT_HINTS)
@@ -296,12 +314,13 @@ class TableProfile:
 
 
 def profile_table(columns: dict[str, Sequence[object]],
-                  confirmed_roles: dict[str, Role] | None = None) -> TableProfile:
+                  confirmed_roles: dict[str, Role] | None = None,
+                  labels: dict[str, str] | None = None) -> TableProfile:
     """Profil de toutes les colonnes. Un rôle confirmé par l'utilisateur prime."""
     result, confirmed = TableProfile(), confirmed_roles or {}
     for name, values in columns.items():
         column = profile_column(name, values)
-        proposal = propose_role(column)
+        proposal = propose_role(column, (labels or {}).get(name, ""))
         role = confirmed.get(name, proposal.role)
         result.columns.append(column)
         result.roles[name] = (RoleProposal(role, "high", (tr("confirmé par l'utilisateur"),))

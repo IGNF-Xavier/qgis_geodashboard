@@ -93,6 +93,17 @@ ses valeurs tant qu'elles ne se chevauchent pas, les autres restant au survol.
 sommes sur les entités visibles : le graphique suit le filtre et la sélection. Un graphique dont un
 champ n'est plus numérique est marqué ⚠ et bloque l'export.
 
+### Cliquer pour filtrer
+
+![Une région cliquée : la page est filtrée, les autres barres restent](assets/img/clic-filtre.png)
+
+Dans la page exportée, cliquer une barre, une part, un point de courbe, une
+boîte ou une ligne de la vue en tableau d'un graphique filtre l'onglet sur cette catégorie, comme la
+liste de filtre du même champ ; un second clic annule, et plusieurs valeurs se cumulent. Le graphique
+cliqué garde toutes ses catégories et met en avant la valeur choisie, rappelée par une pastille à
+retirer d'un clic. Au clavier : Tab puis Entrée. La case « Cliquer une valeur filtre l'onglet », dans
+les réglages du graphique, coupe ce comportement. Une ligne de tableau cliquée sélectionne l'entité.
+
 **Table complémentaire** : dans la section Données, « Ajouter la table » lit une autre couche du projet
 (souvent une table sans géométrie, par exemple une pyramide des âges par région) à côté de la couche
 principale. Avec une **jointure** (un champ de la table qui correspond à un champ de la couche, par

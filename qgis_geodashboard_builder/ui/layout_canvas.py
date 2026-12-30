@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from qgis.core import Qgis
+from qgis.core import Qgis, QgsGeometry
 from qgis.PyQt.QtCore import QDate, QEvent, QPoint, QPointF, QRectF, QSizeF, Qt, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import (
     QBrush,
@@ -67,6 +67,7 @@ try:                                                     # Qt 5 : QtWidgets ; Qt
 except ImportError:                                      # pragma: no cover - dépend de la version de Qt
     from qgis.PyQt.QtGui import QUndoCommand, QUndoStack
 
+from ..core import journal
 from ..core.charts import compute_chart, default_title
 from ..core.config import MAX_PAGES
 from ..core.decor import IMAGE_TYPES, MAX_ALT, MAX_TEXT, TEXT_STYLES
@@ -89,6 +90,7 @@ from ..core.layout import (
     overlaps,
     page_rows,
     shift,
+    top_slot,
 )
 from ..core.maps import MAIN_MAP, MAX_EXTRA_MAPS, comparable, is_category
 from ..core.markup import facts, first_line, to_html
@@ -153,12 +155,13 @@ def shape_of(geometry) -> QPainterPath | QPointF | None:
         return QPointF(point.x(), point.y())
     if geometry.type() != _POLYGON:
         return None
-    polygons = geometry.asMultiPolygon() if geometry.isMultipart() else [geometry.asPolygon()]
+    if geometry.constGet().hasCurvedSegments():          # arcs : en segments, comme à l'export
+        geometry = QgsGeometry(geometry.constGet().segmentize())
     path = QPainterPath()
     path.setFillRule(Qt.FillRule.OddEvenFill)
-    for polygon in polygons:
-        for ring in polygon:
-            path.addPolygon(QPolygonF([QPointF(p.x(), p.y()) for p in ring]))
+    for part in geometry.constParts():                   # conversion native : sans un objet par sommet
+        for ring in [part.exteriorRing(), *map(part.interiorRing, range(part.numInteriorRings()))]:
+            path.addPolygon(ring.asQPolygonF())
             path.closeSubpath()
     return path
 
@@ -214,6 +217,7 @@ class Content:
     remap: Callable | None = None                    # recalcule les cartes après une modification
     suggestions: dict = field(default_factory=dict)  # champs utiles par source (None : principale)
     overlays: list = field(default_factory=list)     # (couleur, nom, formes) posées sur les cartes
+    map_message: str = ""                            # pourquoi la carte principale n'est pas dessinée
 
     def names(self, dataset: str | None = None) -> dict[str, str]:
         """Libellés saisis pour les champs d'une source (la couche principale par défaut)."""
@@ -325,6 +329,7 @@ class Tile(QGraphicsObject):
                 self.canvas.scope = self.cid              # lignes retenues par les filtres de cette tuile
                 getattr(self, f"_paint_{self.kind}")(painter, content)
         except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as error:
+            journal.failure(f"dessin de la tuile {self.cid}", error)
             self._message(painter, tr("Affichage impossible : {0}").format(error))
         self.canvas.scope = None
         if self.canvas.editing and self.frame.locked:     # cadenas : ni déplacement ni poignée
@@ -945,7 +950,8 @@ class Tile(QGraphicsObject):
         body = self.body()
         painter.fillRect(body, QColor("#eef1f4"))
         if block is None:
-            self._message(painter, tr("Carte non dessinée"))
+            why = content.map_message if self.cid == MAIN_MAP else ""
+            self._message(painter, why or tr("Carte non dessinée"))
             return
         if content.shapes is None:
             self._message(painter, tr("Lecture des géométries…"))
@@ -1916,6 +1922,19 @@ class LayoutCanvas(QWidget):
         self.view.resetTransform()
         self.view.scale(scale, scale)
         self.view.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        if self.anchor in self.tiles and self.tiles[self.anchor].isSelected():
+            self.reveal(self.anchor)                  # l'échelle a changé : la tuile réglée reste en vue
+
+    def reveal(self, cid: str) -> None:
+        """Fait voir une tuile : depuis le haut de la page si elle y tient, sinon depuis son début."""
+        area, bar = self.tiles[cid].sceneBoundingRect(), self.view.verticalScrollBar()
+        height = self.view.viewport().height()
+        if (area.bottom() - self.scene.sceneRect().top()) * self.view.transform().m11() <= height:
+            bar.setValue(bar.minimum())
+            return
+        seen = height / self.view.transform().m11()
+        area.setHeight(min(area.height(), max(1.0, seen - 40)))
+        self.view.ensureVisible(area, 0, 20)
 
     def show_status(self) -> None:
         frames = self.frames.get(self.page_id, {})
@@ -2051,7 +2070,8 @@ class LayoutCanvas(QWidget):
                 for c in self.content.dashboard.components
                 if c.type in DECOR_TYPES and c.id not in ("filter", "table", MAIN_MAP)]
 
-    def add_decor(self, kind: str, options: dict | None = None) -> str | None:
+    def add_decor(self, kind: str, options: dict | None = None, top: bool = True) -> str | None:
+        """`top` : un filtre se pose en haut de l'onglet ; faux quand l'appelant choisit sa place."""
         if self.content is None or self.page_id is None:
             return None
         options = dict(options or {})
@@ -2089,8 +2109,18 @@ class LayoutCanvas(QWidget):
         sizes = {"title": (12, 1), "text": (6, 3)}
         w, h = {"filter": (4, 1), "table": (6, 8), "group": (6, 6), "map": (6, 10)}.get(kind) or \
             sizes.get(options.get("style"), (3, 3))
-        frame = Frame(0, page_rows(self.frames[self.page_id]), w, h)
-        self.undo_stack.push(DecorCommand(self, self.page_id, Component(cid, kind, options), frame, True))
+        frame, moved = Frame(0, page_rows(self.frames[self.page_id]), w, h), {}
+        if kind == "filter" and top:                         # un filtre se pose en haut, où on le voit
+            frame, moved = top_slot(self.frames[self.page_id], w, h)
+        command = DecorCommand(self, self.page_id, Component(cid, kind, options), frame, True)
+        if moved:                                            # une seule étape d'annulation
+            self.undo_stack.beginMacro(command.text())
+            for other, after in moved.items():
+                self.push(other, self.frames[self.page_id][other], after)
+            self.undo_stack.push(command)
+            self.undo_stack.endMacro()
+        else:
+            self.undo_stack.push(command)
         return cid
 
     def suggestions(self, dataset: str | None) -> dict[str, list[str]]:

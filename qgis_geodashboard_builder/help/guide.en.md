@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.0.9, experimental. This guide describes what the extension does today, including its
+Version 1.1.0, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on
@@ -45,6 +45,11 @@ The window opens on a home page: illustrated cards to create a dashboard or try 
 - **Resume**: “Open” the dashboard saved in the project, “Export again” over the previous export, or “Open a
   work folder…”.
 - **Profiles**: “Manage profiles…”.
+
+**Closing the editor.** If some settings are not saved, the editor asks before closing: save in the project,
+discard or cancel. “Resume” applies only to the layer of the dashboard; if its file was moved, renamed or
+deleted, the home page says so: restore the source in QGIS. A dashboard written by a later version may carry
+settings unknown to this one: they are named when resumed and lost at the next save.
 
 ### The working screen
 
@@ -152,10 +157,15 @@ documentation (`docs/hierarchie-territoriale.md`, in French).
 ### 2. Fields and cleaning
 
 Each field gets a proposed **role**, with the reason: identifier, code, name, category, count, rate,
-measure, date or “ignore”. Uncertain proposals are marked “to confirm”. Units are never guessed.
+measure, date or “ignore”. Uncertain proposals are marked “to confirm”. Units are never guessed. The
+proposal reads the field name and its QGIS alias, with French, English, Spanish, Portuguese and German
+words.
+
+An empty text, or one made of spaces only, counts as a missing value, like NULL: a single “(vide)”
+(empty) line in filters and charts. A field with no value at all gives no filter.
 
 Tick “Confirmed” when the role suits you; changing the role ticks the box. A field to confirm cannot be
-mapped until it is confirmed.
+mapped until it is confirmed: the preview stays whole, but the map waits for the confirmation and says so.
 
 Identifiers, codes, names and dates are never proposed as a map variable.
 
@@ -386,6 +396,15 @@ others remaining on hover.
 visible features: the chart follows the filter and the selection. A chart with a field that is no longer
 numeric is marked ⚠ and blocks the export.
 
+#### Click to filter
+
+In the exported page, clicking a bar, a slice, a point of a line, a box or a row of
+the table view of a chart filters the tab on that category, like the filter list of the same field; a
+second click undoes it, and several values add up. The clicked chart keeps all its categories and
+highlights the chosen value, recalled by a tag that one click removes. With the keyboard: Tab then Enter.
+The box “Clicking a value filters the tab”, in the chart settings, turns this off. A clicked table row
+selects the feature.
+
 **Complementary table**: in the Data section, “Add the table” reads another layer of the project (often a
 table without geometry, for instance an age pyramid by region) next to the main layer. With a **join** (a
 field of the table matching a field of the layer, for instance the region code), its charts and figure cards
@@ -466,6 +485,9 @@ just below if the place is taken. A field whose role is still to be confirmed le
   filters: tick list with counts, or range (from… to…) for a numeric field with more than 12 values. Features
   left out disappear from the map. Going back to editing mode clears filters and selection.
 
+An added filter goes to the top of the tab (tiles move down; to the bottom when a tile is locked), and
+its list opens upwards when there is no room below.
+
 The exported page follows the layout: columns proportional to the window width, heights adapted to the
 content. A chart or table with less to show than its tile shrinks and the rest of the page moves up; a chart
 longer than its tile enlarges it (16 rows more at most) instead of scrolling. Side-by-side tiles of the same
@@ -500,6 +522,10 @@ the attributes. Choose an empty folder or one to create: a non-empty folder is r
 overwritten, except a previous export of the extension if you tick “Replace the previous export in this
 folder”: it is only replaced once the new one is written. A ZIP copy can be added. The print format sets the
 size (A4, A3, A5, US Letter) and orientation used by the “Print” button of the dashboard.
+
+“Export” refuses what the preview cannot draw (for instance a map of a variable whose role is not confirmed)
+and says why. Publish the **whole** folder: without the `assets` and `data` folders, or with JavaScript
+disabled, the page only shows a warning.
 
 After the export, the extension reads the folder back and compares it with the manifest. If there is a
 difference, it removes what it has just written and reports it. The dashboard is also saved in the QGIS
@@ -555,7 +581,7 @@ Each block is a **tile** with its title, source line and actions: “Recentre”
 (SVG)” or “Image (PNG)”. The CSV (separator “;”, UTF-8) opens directly in a spreadsheet; that of a table holds
 all the rows. “Enlarge” redraws a chart at screen size. Units are entered in the editor: “Unit” field of a
 figure card or a chart. The legend sits on the map. “Print” produces a paper version without filters or
-buttons.
+buttons: the map is framed to the paper width and tables come out whole, over several pages if needed.
 
 **Reading without relying on colour or the mouse.** The “Patterns” button in the header adds patterns and
 outlines to classes and series, on the maps, legends and charts; it is on by itself when the system asks for
@@ -581,11 +607,27 @@ that is not exposed). Boundaries are kept between neighbours, but the line is no
 - The export runs in the background with a progress bar and a “Cancel the export” button; a cancellation
   leaves no file. The outline simplification step cannot be interrupted: cancelling may take a few seconds on
   a large layer. The dialog does not let you go back during the export, and closing it cancels the export.
-- Performance measured on synthetic data (10,000 features: interface ready in under 2 s on Edge), not on
-  yours.
+- Times measured on made-up polygons (32 vertices each), in Edge, on a desktop computer:
+
+  | Features | Page opening | Filtering | Export from QGIS | Folder size |
+  |---|---|---|---|---|
+  | 1,000 | 1 s | instant | 1 s | 1 MB |
+  | 10,000 | 3 s | 0.2 s | 4 s | 8 MB |
+  | 50,000 | 5 s | 0.4 to 0.8 s | 15 s | 26 MB |
+  | 150,000 | 10 s | 1 to 2.5 s | 70 s | 53 MB |
+
+  Beyond a few tens of thousands of features, reduce the layer (selection, extent, grouping): the page still
+  works but is slow, and the browser uses a lot of memory.
 - Two languages: French and English. The online documentation is in French.
 
 ## Troubleshooting
+
+Messages say what happened and what to do; the technical detail is in brackets. The plugin log is in
+QGIS, “Log Messages” panel (View > Panels), tab “GeoDashboard Builder”: versions, reads, previews,
+exports and errors, with no value from your data and no folder path. Attach it to a report.
+
+A dashboard saved by version 1.1.0 does not open with a 1.0.x version, which says so. Dashboards from
+1.0.x versions are taken over as they are.
 
 | Message | Likely cause |
 |---|---|

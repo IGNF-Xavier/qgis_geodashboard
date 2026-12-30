@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 24 décembre 2026 (version 1.0.9).**
+> **État au 30 décembre 2026 (version 1.1.0).**
 
 ## Règle de dépendance
 
@@ -21,7 +21,8 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
   plugin.py                     # actions, chargement, déchargement
   compat.py
   core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes, anamorphoses,
-               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, texte mis en forme, langue (i18n.py) ;
+               # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, texte mis en forme, langue (i18n.py),
+               # messages d'erreur (explain.py), journal (journal.py), version ;
                # describe/ : lecture des descriptions (SDMX, ISO 19110, Data Package) et fusion
   qgis_io/     # lecture des couches, classification, style, géométries, rattachement géométrique,
                # export, génération en série, projet, dossier de travail, description tirée du projet QGIS
@@ -52,7 +53,7 @@ JSON, validé par du code Python (sans dépendance à `jsonschema`).
 ```json
 {
   "format": "geodashboard",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "title": "Communes — exemple synthétique",
   "sources": [
     {"id": "s1", "layerName": "communes", "provider": "ogr",
@@ -101,7 +102,9 @@ L'exemple est volontairement réduit : la référence est `core/config.py` (mod�
 - Chemins relatifs au fichier de configuration ; couche introuvable → l'utilisateur en désigne une autre.
 - Les identifiants de connexion à une base ne sont **jamais** enregistrés.
 - `valueLabels` (facultatif) : pour un champ, les libellés à afficher à la place des codes.
-- `formatVersion` augmente à chaque rupture, avec une fonction de migration testée.
+- `formatVersion` augmente quand un réglage change de sens, avec une fonction de migration testée. La version 2
+  (plugin 1.1.0) confond le texte vide et la valeur absente ; `pluginVersion` dit quelle version a écrit le fichier.
+  Un fichier d'une version de format plus récente est refusé avec un message clair.
 
 ## Mise en page et calculs
 

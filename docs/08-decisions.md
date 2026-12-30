@@ -1,6 +1,6 @@
 # Décisions
 
-> **État au 24 décembre 2026 (version 1.0.9).** Les décisions proposées au départ sont indiquées telles qu'elles
+> **État au 30 décembre 2026 (version 1.1.0).** Les décisions proposées au départ sont indiquées telles qu'elles
 > ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
@@ -34,3 +34,7 @@
 | D22 | Versions | Versions expérimentales, publiées en pré-version |
 | D23 | Descriptions de données | Facultatives : SDMX, ISO 19110, projet QGIS, Data Package, dans cet ordre de priorité ; elles proposent, les réglages à la main l'emportent |
 | D24 | Langues | Français (langue source) et anglais, choisis d'après QGIS ou à l'accueil ; catalogues JSON ; les noms de champs et les textes des données ne sont pas traduits ; le site de documentation reste en français |
+| D25 | Clic sur les graphiques | Cliquer une valeur filtre l'onglet comme la liste du même champ ; le graphique cliqué garde toutes ses catégories ; réglable par graphique |
+| D26 | Valeurs absentes | Un texte vide est une valeur absente ; un champ sans aucune valeur ne donne pas de filtre |
+| D27 | Rôle non confirmé | L'aperçu reste entier mais la variable n'est pas dessinée tant que son rôle n'est pas confirmé ; l'export attend |
+| D28 | Format de fichier | Version 2 quand un réglage change de sens, avec migration ; un fichier plus récent est refusé |

@@ -44,11 +44,28 @@ plus celui de la source.
   ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
   mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
   arrière pendant l'export, et sa fermeture annule l'export.
-- Mesures de performance faites sur données synthétiques (10 000 entités : interface prête en
-  moins de 2 s sur Edge), pas sur vos données.
+- Temps mesurés sur des polygones fictifs (32 sommets chacun), dans Edge, sur un poste de bureau :
+
+  | Entités | Ouverture de la page | Filtrer | Export depuis QGIS | Taille du dossier |
+  |---|---|---|---|---|
+  | 1 000 | 1 s | instantané | 1 s | 1 Mo |
+  | 10 000 | 3 s | 0,2 s | 4 s | 8 Mo |
+  | 50 000 | 5 s | 0,4 à 0,8 s | 15 s | 26 Mo |
+  | 150 000 | 10 s | 1 à 2,5 s | 70 s | 53 Mo |
+
+  Au-delà de quelques dizaines de milliers d'entités, réduisez la couche (sélection, emprise,
+  regroupement) : la page reste utilisable mais lente, et le navigateur consomme beaucoup de mémoire.
 - Deux langues : français et anglais. La documentation en ligne est en français.
 
 ## En cas de problème
+
+Les messages disent ce qui s'est passé et quoi faire ; le détail technique est entre parenthèses. Le
+journal du plugin est dans QGIS, panneau « Journal des messages » (Vue > Panneaux), onglet
+« GeoDashboard Builder » : versions, lectures, aperçus, exports et erreurs, sans valeur de vos données ni
+chemin de dossier. Joignez-le à un signalement.
+
+Un dashboard enregistré par la version 1.1.0 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
+versions 1.0.x sont repris sans rien faire.
 
 | Message | Cause probable |
 |---|---|
