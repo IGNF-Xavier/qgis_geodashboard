@@ -11,7 +11,10 @@ const [browser, folder] = process.argv.slice(2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), "gd-pyr-"));
 const child = spawn(browser, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
-  "--no-first-run", "about:blank"], { stdio: "ignore" });
+  "--no-first-run", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+// les derniers messages du navigateur, rapportés s'il ne démarre pas
+let said = "";
+child.stderr.on("data", (chunk) => { said = (said + chunk).slice(-4000); });
 
 const measure = `(() => [...new Set([...document.querySelectorAll(".pyr")].map((row) => row.parentElement))].map((grid) => {
   const bars = [...grid.querySelectorAll(".pyr")].map((row) => [...row.querySelectorAll("i:not(.outline)")]);
@@ -27,6 +30,7 @@ const measure = `(() => [...new Set([...document.querySelectorAll(".pyr")].map((
 try {
   const portFile = join(profile, "DevToolsActivePort");
   for (let i = 0; i < 200 && !existsSync(portFile); i++) await sleep(100);
+  if (!existsSync(portFile)) throw new Error(`${browser} n'a pas démarré :\n${said}`);
   await sleep(400);
   const port = readFileSync(portFile, "utf8").split("\n")[0];
   const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -49,6 +53,7 @@ try {
   ws.close();
 } finally {
   child.kill();
+  child.stderr.destroy();   // un processus fils du navigateur peut garder le tube ouvert
   await sleep(300);
   try { rmSync(profile, { recursive: true, force: true }); } catch { /* le navigateur garde parfois un verrou */ }
 }

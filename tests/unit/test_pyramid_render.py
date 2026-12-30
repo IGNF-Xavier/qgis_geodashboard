@@ -18,7 +18,9 @@ from qgis_geodashboard_builder.exporters.manifest import build_payload
 
 SCRIPT = Path(__file__).resolve().parents[1] / "e2e" / "pyramid_origins.mjs"
 NODES = [r"C:\Program Files\nodejs\node.exe", "/usr/local/bin/node"]
-BROWSERS = [os.environ.get("GD_BROWSER"), shutil.which("chromium"), shutil.which("google-chrome"),
+# google-chrome avant chromium : sur les machines Ubuntu de GitHub, /usr/bin/chromium est une archive sans
+# profil AppArmor, que son bac à sable empêche de démarrer.
+BROWSERS = [os.environ.get("GD_BROWSER"), shutil.which("google-chrome"), shutil.which("chromium"),
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
