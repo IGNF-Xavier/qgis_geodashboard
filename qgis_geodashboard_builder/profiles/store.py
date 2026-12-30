@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core import config, library
+from ..core import files as safe_files
 from ..core.i18n import colon, tr
 from .install import classify
 from .profile import PROFILES_DIR
@@ -134,13 +135,13 @@ class ProfileStore:
         if folder.exists() and not replace:
             raise StoreError(tr("un profil « {0} » existe déjà").format(name.strip()))
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / META).write_text(json.dumps(
+        safe_files.write_text(folder / META, json.dumps(
             {"name": name.strip(), "description": description.strip()[:MAX_DESCRIPTION]},
-            ensure_ascii=False, indent=2), encoding="utf-8")
+            ensure_ascii=False, indent=2))
         for part, source in (files or {}).items():
             target = folder / PARTS[part]
             if Path(source).resolve() != target.resolve():
-                shutil.copy2(source, target)
+                safe_files.copy(source, target)
         if dashboard is not None:
             config.save(dashboard, folder / PRESENTATION)
         return self.get(f"profil:{folder.name}")
@@ -196,14 +197,15 @@ class ProfileStore:
                 folder = self._folder(name)
                 folder.mkdir(parents=True, exist_ok=True)
                 for info in infos:
-                    (folder / info.filename).write_bytes(zipped.read(info))
+                    safe_files.write_bytes(folder / info.filename, zipped.read(info))
                 entry = self.save(name, str(meta.get("description", "")), replace=True)
         except (OSError, ValueError, zipfile.BadZipFile) as error:
             return None, [tr("{0} : illisible ({1})").format(archive.name, error)]
         return entry, []
 
     def export(self, entry: Entry, target: Path) -> Path:
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zipped:
+        with safe_files.replacing(target) as temporary, \
+                zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as zipped:
             zipped.writestr(META, json.dumps({"name": entry.name, "description": entry.description},
                                              ensure_ascii=False))
             for part, filename in PARTS.items():

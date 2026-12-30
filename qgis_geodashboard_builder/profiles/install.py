@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..core import files as safe_files
 from ..core.i18n import colon, tr
 from .curation import parse as parse_curation
 from .curation import read_labels
@@ -81,9 +81,9 @@ def classify(path: Path) -> tuple[str, dict | None, str]:
 def _put(source: Path, target: Path, outcome: Outcome) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_file():
-        shutil.copy2(target, target.with_name(target.name + ".bak"))
+        safe_files.copy(target, target.with_name(target.name + ".bak"))
         outcome.replaced = True
-    shutil.copy2(source, target)
+    safe_files.copy(source, target)
     outcome.destination, outcome.done = target, True
 
 
@@ -135,7 +135,7 @@ def export_example(destination: Path) -> Path:
     destination = Path(destination)
     if destination.is_dir():
         destination = destination / "mon-modele.json"
-    shutil.copy2(DEFAULT_PATH, destination)
+    safe_files.copy(DEFAULT_PATH, destination)
     return destination
 
 
@@ -149,7 +149,7 @@ def export_example_set(folder: Path) -> list[Path]:
     written = []
     for source in sorted(EXAMPLE_DIR.iterdir()):
         if source.is_file():
-            shutil.copy2(source, folder / source.name)
+            safe_files.copy(source, folder / source.name)
             written.append(folder / source.name)
-    shutil.copy2(DEFAULT_PATH, folder / "profil_exemple.json")
+    safe_files.copy(DEFAULT_PATH, folder / "profil_exemple.json")
     return [*written, folder / "profil_exemple.json"]

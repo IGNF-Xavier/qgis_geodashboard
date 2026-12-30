@@ -102,7 +102,9 @@ boîte ou une ligne de la vue en tableau d'un graphique filtre l'onglet sur cett
 liste de filtre du même champ ; un second clic annule, et plusieurs valeurs se cumulent. Le graphique
 cliqué garde toutes ses catégories et met en avant la valeur choisie, rappelée par une pastille à
 retirer d'un clic. Au clavier : Tab puis Entrée. La case « Cliquer une valeur filtre l'onglet », dans
-les réglages du graphique, coupe ce comportement. Une ligne de tableau cliquée sélectionne l'entité.
+les réglages du graphique, coupe ce comportement. Le clic n'est proposé que s'il change **autre chose** dans
+l'onglet : un graphique seul, sans carte, chiffre, tableau ni autre graphique à filtrer, ne se clique pas.
+Une ligne de tableau cliquée sélectionne l'entité.
 
 **Table complémentaire** : dans la section Données, « Ajouter la table » lit une autre couche du projet
 (souvent une table sans géométrie, par exemple une pyramide des âges par région) à côté de la couche

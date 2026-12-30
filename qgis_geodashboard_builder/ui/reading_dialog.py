@@ -55,6 +55,7 @@ def detect_series(names: list[str]) -> tuple[str, list[str]]:
 class ReadingDialog(QDialog):
     def __init__(self, project: QgsProject, store: ProfileStore, parent=None) -> None:
         super().__init__(parent)
+        self.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         self.project, self.store = project, store
         self.saved = None                       # profil créé
         self.setWindowTitle(TITLE)

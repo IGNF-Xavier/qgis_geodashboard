@@ -154,6 +154,19 @@ class Overlay:
 
 
 @dataclass
+class Computed:
+    """Champ calculé de la couche principale : une expression QGIS, ou le total d'une table liée (1-N)."""
+
+    name: str
+    expression: str = ""
+    layer: str = ""          # total : nom de la couche liée
+    key: str = ""            # champ de la couche liée
+    match: str = ""          # champ de la couche principale qu'il désigne
+    operation: str = ""      # count, sum, mean, min, max
+    field: str = ""          # champ totalisé (sans objet pour « count »)
+
+
+@dataclass
 class Dashboard:
     title: str
     sources: list[Source] = field(default_factory=list)
@@ -172,3 +185,4 @@ class Dashboard:
     format_version: int = CURRENT_VERSION
     overlays: list[Overlay] = field(default_factory=list)
     hierarchy: dict | None = None                        # niveaux géographiques (voir core/hierarchy.py)
+    computed: list[Computed] = field(default_factory=list)

@@ -1,7 +1,8 @@
 # Tests
 
-> **État au 30 décembre 2026 (version 1.1.0)** : 787 tests, dont 542 sans QGIS (`tests/unit`) et 245 avec QGIS
-> (`tests/integration`), tous passés sur 3.44.16 et 4.4.0 sous Windows.
+> **État au 30 décembre 2026 (version 1.1.1)** : 828 tests, dont 554 sans QGIS (`tests/unit`) et 274 avec QGIS
+> (`tests/integration`), tous passés sur 3.44.16 et 4.4.0 sous Windows ; ceux sans QGIS passent aussi sous Linux
+> (Debian, Chromium et Firefox).
 
 ## Lancer les tests
 
@@ -78,7 +79,7 @@ Le point 10 se rejoue en donnant à `probe.mjs` un fichier `.pdf` en dernier arg
 
 - Aucun essai avec un lecteur d'écran, et pas d'audit d'accessibilité complet.
 - Linux et macOS (la liste de contrôle ci-dessus reste à dérouler sur un Mac).
-- Interface réelle à la main pour la version 1.1.0 (essais sans fenêtre seulement).
+- Interface réelle à la main pour la version 1.1.1 (essais sans fenêtre seulement).
 
 ## Outils et intégration continue
 

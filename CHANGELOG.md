@@ -1,5 +1,21 @@
 # Journal des modifications
 
+## 1.1.1 — version expérimentale
+
+### Nouveautés
+
+- **Champs calculés** par une expression QGIS, utilisables comme les autres champs ; la couche n'est pas
+  modifiée, seule la définition est enregistrée.
+- **Totaux d'une table liée (1-N)** : nombre, somme, moyenne, minimum, maximum ; relations du projet
+  préremplies ; la table suit dans le dossier de travail.
+- **Éditeur non bloquant** : fenêtre à part, qui suit les couches ajoutées, retirées ou modifiées, demande avant
+  que le projet se ferme ou que QGIS soit quitté, et propose de relire des données changées.
+
+### Corrections
+
+- Un graphique n'est cliquable que si le clic change autre chose dans son onglet.
+- Les fichiers sont écrits à côté puis mis en place : une interruption laisse l'ancien entier.
+
 ## 1.1.0 — version expérimentale
 
 Format de fichier 2 : les dashboards 1.0.x sont repris ; les versions 1.0.x refusent ceux de la 1.1.0.

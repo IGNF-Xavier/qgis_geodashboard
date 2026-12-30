@@ -11,13 +11,12 @@ import copy
 import json
 import os
 import re
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from qgis.core import QgsProject, QgsVectorFileWriter, QgsVectorLayer
 
-from ..core import config, reuse
+from ..core import config, files, reuse
 from ..core.i18n import tr
 from ..core.model import Dashboard
 from .layer_reader import FID_COLUMN
@@ -100,13 +99,15 @@ def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | 
             table = _table_name(name, used)
             _write(layer, gpkg, table, project)
         tables[key] = table
-        layer.saveNamedStyle(str(folder / "styles" / f"{key}.qml"))
+        with files.replacing(folder / "styles" / f"{key}.qml") as temporary:
+            if not layer.saveNamedStyle(str(temporary))[1]:
+                temporary.unlink(missing_ok=True)       # style non écrit : l'ancien reste
 
     saved = copy.deepcopy(dashboard)
     _copy_images(saved, folder)
     config.save(saved, str(folder / CONFIG))
     manifest = {"format": FORMAT, "layers": tables}
-    (folder / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write_text(folder / MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=1))
     return folder
 
 
@@ -115,7 +116,13 @@ def _entries(dashboard: Dashboard) -> list[tuple[str, str]]:
     levels = (dashboard.hierarchy or {}).get("levels", [])
     return [(s.id, s.layer_name) for s in dashboard.sources] \
         + [(o.id, o.layer_name) for o in dashboard.overlays] \
-        + [(f"level-{x['id']}", x["layerName"]) for x in levels]
+        + [(f"level-{x['id']}", x["layerName"]) for x in levels] \
+        + [(f"computed-{k}", name) for k, name in enumerate(related_names(dashboard))]
+
+
+def related_names(dashboard: Dashboard) -> list[str]:
+    """Couches liées des champs calculés (totaux), une fois chacune."""
+    return list(dict.fromkeys(c.layer for c in dashboard.computed if c.layer))
 
 
 def _copy_images(dashboard: Dashboard, folder: Path) -> None:
@@ -134,7 +141,7 @@ def _copy_images(dashboard: Dashboard, folder: Path) -> None:
         while target.exists() and target.read_bytes() != source.read_bytes():
             target, n = images / f"{source.stem}_{n}{source.suffix}", n + 1
         if not target.exists():
-            shutil.copyfile(source, target)
+            files.copy(source, target)
         options[key] = str(target.resolve())
     reuse.relative_images(dashboard.components, str(folder.resolve()), dashboard.metadata)
 

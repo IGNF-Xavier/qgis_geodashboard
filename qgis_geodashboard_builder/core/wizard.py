@@ -78,6 +78,7 @@ class Saved:
     years: dict[str, str] = field(default_factory=dict)    # année saisie, par nom de champ
     overlays: list[Overlay] = field(default_factory=list)  # couches posées sur la carte
     hierarchy: dict | None = None                          # niveaux géographiques
+    computed: list = field(default_factory=list)           # champs calculés (model.Computed)
 
     @property
     def filter_field(self) -> str | None:
@@ -199,6 +200,7 @@ def restore(dashboard: Dashboard) -> Saved:
         years={f.name: f.year for f in dashboard.fields if f.year},
         overlays=list(dashboard.overlays),
         hierarchy=dashboard.hierarchy,
+        computed=list(dashboard.computed),
     )
 
 

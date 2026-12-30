@@ -1,6 +1,6 @@
 # Décisions
 
-> **État au 30 décembre 2026 (version 1.1.0).** Les décisions proposées au départ sont indiquées telles qu'elles
+> **État au 30 décembre 2026 (version 1.1.1).** Les décisions proposées au départ sont indiquées telles qu'elles
 > ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |
@@ -38,3 +38,6 @@
 | D26 | Valeurs absentes | Un texte vide est une valeur absente ; un champ sans aucune valeur ne donne pas de filtre |
 | D27 | Rôle non confirmé | L'aperçu reste entier mais la variable n'est pas dessinée tant que son rôle n'est pas confirmé ; l'export attend |
 | D28 | Format de fichier | Version 2 quand un réglage change de sens, avec migration ; un fichier plus récent est refusé |
+| D29 | Champs calculés | Expressions QGIS et totaux de tables liées, sans langage propre ; évalués dans le fil principal ; la couche n'est pas modifiée |
+| D30 | Éditeur | Fenêtre à part, non bloquante ; une seule ; à la fermeture du projet elle propose d'enregistrer puis se ferme |
+| D31 | Écriture des fichiers | À côté puis mis en place (`os.replace`) : jamais un fichier à moitié écrit |

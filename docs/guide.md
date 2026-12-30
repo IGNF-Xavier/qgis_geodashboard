@@ -4,7 +4,7 @@ title: Guide : prise en main
 
 # Guide : prise en main
 
-Version 1.1.0, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.1, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -74,6 +74,18 @@ zone de la fenêtre a un seul rôle :
 
 Les choix sont conservés d'une section à l'autre ; si un changement rend un choix impossible, une note
 l'explique. L'aperçu dans le navigateur exporte dans un dossier temporaire, supprimé à la fermeture.
+
+## Travailler dans QGIS pendant ce temps
+
+L'éditeur est une fenêtre à part : il ne bloque pas QGIS. Vous pouvez le réduire, passer derrière, filtrer ou
+corriger vos couches ; l'icône de l'extension le ramène devant. Il suit le projet :
+
+- une couche **ajoutée** apparaît dans ses listes, sans toucher à vos réglages ;
+- une couche lue **modifiée** (saisie, filtre de couche, rechargement) affiche un bandeau avec « Relire les
+  données » : l'aperçu montre les anciennes valeurs tant que vous n'avez pas relu, l'export relit toujours ;
+- une couche **retirée** emporte ce qui s'appuyait sur elle, et l'éditeur le dit ;
+- avant de **fermer ou remplacer le projet**, ou de **quitter QGIS**, il demande que faire d'un travail non
+  enregistré. À la fermeture du projet, c'est la dernière occasion d'en faire un dossier de travail.
 
 ## Profils
 

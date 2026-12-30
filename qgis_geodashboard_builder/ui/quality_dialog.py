@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
@@ -20,6 +19,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 
+from ..core import files
 from ..core.i18n import tr
 from ..core.quality import HEADERS, SEVERITIES, Finding, Table, to_csv, to_html
 
@@ -28,6 +28,7 @@ class QualityDialog(QDialog):
     def __init__(self, findings: Sequence[Finding], tables: Sequence[Table], title: str,
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         self.findings, self.tables, self.title = list(findings), list(tables), title
         self.setWindowTitle(tr("Qualité des données"))
         self.resize(1100, 560)
@@ -77,9 +78,9 @@ class QualityDialog(QDialog):
                 return
         try:
             if kind == "html":
-                Path(path).write_bytes(to_html(self.findings, self.title, self.tables).encode("utf-8"))
+                files.write_bytes(path, to_html(self.findings, self.title, self.tables).encode("utf-8"))
             else:
-                Path(path).write_bytes(to_csv(self.findings).encode("utf-8-sig"))
+                files.write_bytes(path, to_csv(self.findings).encode("utf-8-sig"))
         except OSError as error:
             self.summary.setText(tr("Rapport non enregistré : {0}").format(error))
             return

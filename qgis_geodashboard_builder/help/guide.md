@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.1.0, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.1, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -75,6 +75,18 @@ zone de la fenêtre a un seul rôle :
 
 Les choix sont conservés d'une section à l'autre ; si un changement rend un choix impossible, une note
 l'explique. L'aperçu dans le navigateur exporte dans un dossier temporaire, supprimé à la fermeture.
+
+### Travailler dans QGIS pendant ce temps
+
+L'éditeur est une fenêtre à part : il ne bloque pas QGIS. Vous pouvez le réduire, passer derrière, filtrer ou
+corriger vos couches ; l'icône de l'extension le ramène devant. Il suit le projet :
+
+- une couche **ajoutée** apparaît dans ses listes, sans toucher à vos réglages ;
+- une couche lue **modifiée** (saisie, filtre de couche, rechargement) affiche un bandeau avec « Relire les
+  données » : l'aperçu montre les anciennes valeurs tant que vous n'avez pas relu, l'export relit toujours ;
+- une couche **retirée** emporte ce qui s'appuyait sur elle, et l'éditeur le dit ;
+- avant de **fermer ou remplacer le projet**, ou de **quitter QGIS**, il demande que faire d'un travail non
+  enregistré. À la fermeture du projet, c'est la dernière occasion d'en faire un dossier de travail.
 
 ### Profils
 
@@ -238,6 +250,29 @@ Décocher une case rétablit les valeurs d'origine. Le choix est enregistré ave
 rejoué à l'export ; l'export indique combien de valeurs ont été traitées. La couche source n'est
 jamais modifiée. Attention : une année écrite en texte (`2026`) devient aussi un nombre, son
 rôle reste à confirmer.
+
+#### Champs calculés et totaux de tables liées
+
+Le bouton « Champs calculés… » ajoute à la couche lue des champs qui s'utilisent comme les autres : carte,
+chiffres, graphiques, filtres, tableau, export. La couche n'est **pas modifiée** : les valeurs sont calculées
+à chaque lecture et à chaque export, et seule la définition est enregistrée avec le dashboard.
+
+- **Une expression** QGIS, saisie ou composée avec le constructeur d'expression : `"actifs" / "pop" * 100`,
+  `$area / 10000`, `if("pop" > 2000, 'urbain', 'rural')`, `"pop" / sum("pop")`.
+- **Le total d'une table liée** (relation 1-N) : pour chaque entité, le nombre de lignes d'une autre couche
+  du projet qui la désignent, ou la somme, la moyenne, le minimum ou le maximum d'un de leurs champs
+  (les écoles d'une commune, les logements d'un quartier). Si le projet QGIS définit une **relation** vers la
+  couche, elle est préremplie ; sinon, choisissez les deux champs qui se correspondent. Une entité sans ligne
+  compte zéro (nombre, somme) ou « sans donnée » (moyenne, minimum, maximum).
+
+Un champ nouveau reçoit un rôle proposé, à confirmer comme les autres. Retirer un champ retire du dashboard
+ce qui l'utilisait, et la liste en est donnée. Un champ impossible à calculer (table retirée, champ renommé)
+est expliqué sous le bouton, et l'export s'arrête s'il en a besoin.
+
+À savoir : les champs calculés portent sur la couche principale ; une expression ne lit pas un autre champ
+calculé ; les valeurs sont calculées dans la fenêtre, avant la lecture, ce qui se sent sur une grosse
+couche. Préférez un total de table liée à `relation_aggregate` ou `aggregate` : il est plus rapide et le
+dossier de travail emporte la table avec lui.
 
 #### Rapport de qualité des données
 
@@ -436,7 +471,9 @@ boîte ou une ligne de la vue en tableau d'un graphique filtre l'onglet sur cett
 liste de filtre du même champ ; un second clic annule, et plusieurs valeurs se cumulent. Le graphique
 cliqué garde toutes ses catégories et met en avant la valeur choisie, rappelée par une pastille à
 retirer d'un clic. Au clavier : Tab puis Entrée. La case « Cliquer une valeur filtre l'onglet », dans
-les réglages du graphique, coupe ce comportement. Une ligne de tableau cliquée sélectionne l'entité.
+les réglages du graphique, coupe ce comportement. Le clic n'est proposé que s'il change **autre chose** dans
+l'onglet : un graphique seul, sans carte, chiffre, tableau ni autre graphique à filtrer, ne se clique pas.
+Une ligne de tableau cliquée sélectionne l'entité.
 
 **Table complémentaire** : dans la section Données, « Ajouter la table » lit une autre couche du projet
 (souvent une table sans géométrie, par exemple une pyramide des âges par région) à côté de la couche
@@ -663,8 +700,8 @@ plus celui de la source.
   exportée le fait.
 - L'export se fait en arrière-plan avec une barre de progression et un bouton « Annuler l'export » ; une annulation
   ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
-  mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
-  arrière pendant l'export, et sa fermeture annule l'export.
+  mettre quelques secondes à prendre effet sur une grosse couche. L'éditeur ne permet pas de revenir en
+  arrière pendant l'export, et sa fermeture annule l'export ; QGIS reste utilisable.
 - Temps mesurés sur des polygones fictifs (32 sommets chacun), dans Edge, sur un poste de bureau :
 
   | Entités | Ouverture de la page | Filtrer | Export depuis QGIS | Taille du dossier |
@@ -685,8 +722,13 @@ journal du plugin est dans QGIS, panneau « Journal des messages » (Vue > Panne
 « GeoDashboard Builder » : versions, lectures, aperçus, exports et erreurs, sans valeur de vos données ni
 chemin de dossier. Joignez-le à un signalement.
 
-Un dashboard enregistré par la version 1.1.0 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
-versions 1.0.x sont repris sans rien faire.
+Un dashboard enregistré par la version 1.1 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
+versions 1.0.x sont repris sans rien faire. La version 1.1.0 ouvre un dashboard de la 1.1.1 ; s'il a des
+champs calculés, elle les signale comme réglages inconnus et ne sait pas les calculer.
+
+Un enregistrement interrompu (panne, disque plein, arrêt de QGIS) laisse l'ancien fichier entier : la
+configuration, le manifeste du dossier de travail, les profils, le catalogue, les rapports et les ZIP sont
+écrits à côté, puis mis à la place d'un seul geste.
 
 | Message | Cause probable |
 |---|---|

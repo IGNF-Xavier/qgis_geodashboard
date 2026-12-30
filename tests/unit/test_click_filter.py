@@ -233,3 +233,55 @@ def test_a_list_opened_near_the_bottom_opens_upwards(tmp_path):
     assert not found["errors"], found["errors"]
     seen = found["value"]
     assert seen["up"] and seen["top"] >= 0 and seen["bottom"] <= seen["high"], seen
+
+
+ALONE = """(async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 250));
+  await wait();
+  const out = {};
+  for (const tab of [...document.querySelectorAll("#tabs button")]) {
+    tab.click();
+    await wait();
+    for (const tile of document.querySelectorAll("main .tile")) {
+      if (tile.hidden || !tile.querySelector(".tile-body.chart")) continue;
+      out[tile.id.slice(5)] = tile.querySelectorAll("[data-category][role=button]").length;
+    }
+  }
+  return out;
+})()"""
+
+
+def test_a_click_that_would_change_nothing_else_is_not_offered(tmp_path):
+    node = shutil.which("node") or next((p for p in NODES if Path(p).is_file()), None)
+    browser = next((b for b in BROWSERS if b and Path(b).is_file()), None)
+    if not node or not browser:
+        pytest.skip("Node.js ou navigateur introuvable")
+    on_main = {"kind": "bar", "category": "quartier", "indicator": "n"}
+    on_table = {"kind": "grouped", "category": "annee", "series": series("v"), "dataset": "s2"}
+    components = [Component("seul", "chart", dict(on_main)), Component("avec", "chart", dict(on_main)),
+                  Component("n", "indicator", {"indicator": "n"}),
+                  Component("table-seule", "chart", dict(on_table)),
+                  Component("m", "indicator", {"indicator": "n"}),
+                  Component("paire-a", "chart", dict(on_table)),
+                  Component("paire-b", "chart", dict(on_table))]
+    places = {"p1": ["seul"], "p2": ["avec", "n"], "p3": ["table-seule", "m"], "p4": ["paire-a", "paire-b"]}
+    d = Dashboard(
+        "t", sources=[Source("s1", "zones"), Source("s2", "annees")],
+        fields=[FieldSpec("s1", "quartier", Role.NOMINAL), FieldSpec("s2", "annee", Role.NOMINAL),
+                FieldSpec("s2", "v", Role.COUNT)],
+        indicators=[Indicator("n", "Entités", "count")], components=components,
+        pages=[Page(pid, pid, cids) for pid, cids in places.items()])
+    payload = build_payload(d, {"quartier": COLUMNS["quartier"]}, len(NAMES), None,
+                            tables={"s2": {"annee": ["2014", "2024"], "v": [1, 2]}})
+    target = tmp_path / "out"
+    html_folder.write_export(target, payload, "[]")
+    script = tmp_path / "probe.js"
+    script.write_text(ALONE, encoding="utf-8")
+    run = subprocess.run([node, "--experimental-websocket", str(PROBE), browser, str(target), str(script)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=180)
+    assert run.returncode == 0, run.stderr
+    found = json.loads(run.stdout.strip().splitlines()[-1])
+    assert not found["errors"], found["errors"]
+    seen = found["value"]
+    assert seen["seul"] == 0 and seen["table-seule"] == 0, seen      # rien d'autre ne changerait
+    assert seen["avec"] == 4 and seen["paire-a"] == 2 and seen["paire-b"] == 2, seen

@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from qgis.core import Qgis, QgsTask, QgsVectorLayer
+from qgis.core import Qgis, QgsProject, QgsTask, QgsVectorLayer
 
 from ..core import config
 from ..core.cartogram import CartogramError, distort_geojson
@@ -41,6 +41,7 @@ from ..exporters.manifest import (
 from ..exporters.verify import verify_export
 from ..exporters.zip_export import zip_folder
 from .classification import classify_values
+from .computed import evaluate, needed
 from .geometry_export import (
     DEFAULT_TOLERANCE_RATIO,
     GeometryExportError,
@@ -82,7 +83,9 @@ class ExportJob:
                  tables: Mapping[str, QgsVectorLayer] | None = None,
                  overlays: Mapping[str, QgsVectorLayer] | None = None,
                  levels: Mapping[str, QgsVectorLayer] | None = None,
-                 replace: bool = False) -> None:
+                 replace: bool = False, project: QgsProject | None = None,
+                 computed: Mapping[str, Mapping[int, object]] | None = None,
+                 related: Mapping[str, QgsVectorLayer] | None = None) -> None:
         problems = errors(config.validate(config.to_dict(dashboard)))
         if problems:
             raise ExportError("; ".join(f"{p.where}: {p.message}" for p in problems))
@@ -101,12 +104,17 @@ class ExportJob:
                 tr("le dossier {0} existe et n'est pas vide").format(self.target)
                 + (tr(" (export précédent : cochez « Remplacer l'export précédent »)")
                    if is_previous_export(self.target) else ""))
+        if computed is None:            # champs calculés : évalués ici, dans le fil principal
+            computed, problems = evaluate(layer, needed(dashboard), related, project)
+            if problems:
+                raise ExportError("; ".join(problems))
+        self.computed = computed
         names = required_fields(dashboard)
-        unknown = [n for n in names if info.field(n) is None]
+        unknown = [n for n in names if info.field(n) is None and n not in computed]
         if unknown:
             raise ExportError(tr("champ(s) absent(s) de la couche : {0}").format(', '.join(unknown)))
         citation_field = dashboard.sources[0].citation_field
-        if citation_field and info.field(citation_field) is None:
+        if citation_field and info.field(citation_field) is None and citation_field not in computed:
             raise ExportError(tr("champ de citation absent de la couche : {0}").format(
                                   citation_field))
         self.style = None
@@ -153,7 +161,7 @@ class ExportJob:
         self.hierarchy_extra: list[str] = []
         if dashboard.hierarchy:
             spec = dashboard.hierarchy
-            missing = [n for n in main_fields(spec) if info.field(n) is None]
+            missing = [n for n in main_fields(spec) if info.field(n) is None and n not in computed]
             if missing:
                 raise ExportError(tr("niveaux géographiques : champ(s) absent(s) de la couche : {0}").format(
                                       ', '.join(missing)))
@@ -230,7 +238,8 @@ class ExportJob:
 
         columns, geometries = read_features_from(
             self.source, self.fields, self.names + self.extra + self.hierarchy_extra, self.total, is_canceled,
-            lambda p: report(p * 0.3), with_geometry=dashboard.map is not None or bool(
+            lambda p: report(p * 0.3), computed=self.computed,
+            with_geometry=dashboard.map is not None or bool(
                 dashboard.hierarchy and any(a is None for a, _b in geometry_links(dashboard.hierarchy))))
         citations = distinct_citations(columns[self.citation_field]) if self.citation_field else []
         cleaning = Cleaning(tuple(dashboard.missing_values), tuple(dashboard.numeric_text),
@@ -325,10 +334,11 @@ def export_dashboard(dashboard: Dashboard, layer: QgsVectorLayer, target: str | 
                      make_zip: bool = False,
                      tables: Mapping[str, QgsVectorLayer] | None = None,
                      overlays: Mapping[str, QgsVectorLayer] | None = None,
-                     levels: Mapping[str, QgsVectorLayer] | None = None) -> ExportReport:
+                     levels: Mapping[str, QgsVectorLayer] | None = None,
+                     project: QgsProject | None = None) -> ExportReport:
     """Écrit le dossier `target` (vide ou absent). Lève ExportError ou FileExistsError."""
-    return ExportJob(dashboard, layer, target, tolerance_ratio=tolerance_ratio,
-                     make_zip=make_zip, tables=tables, overlays=overlays, levels=levels).run()
+    return ExportJob(dashboard, layer, target, tolerance_ratio=tolerance_ratio, make_zip=make_zip,
+                     tables=tables, overlays=overlays, levels=levels, project=project).run()
 
 
 class ExportTask(QgsTask):

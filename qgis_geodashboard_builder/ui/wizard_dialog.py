@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 
@@ -129,6 +128,7 @@ from ..qgis_io.layer_reader import (
 from ..qgis_io.layer_style import StyleError, has_custom_style, read_layer_style, style_problem
 from ..qgis_io.series import MAX_SERIES, SeriesJob, SeriesTask, previous_series
 from .catalogue_dialog import CatalogueDialog, user_catalogue_path
+from .computed_dialog import ComputedActions
 from .descriptions import DescriptionActions, gone
 from .editor_actions import ELEMENT_PANEL, EditorActions
 from .field_list import FieldList
@@ -139,6 +139,7 @@ from .levels import LevelActions
 from .library_folder import library_folder
 from .overlays import OverlayActions
 from .profiles_dialog import ProfilesDialog
+from .project_watch import ProjectWatch
 from .quality_dialog import QualityDialog
 from .structure_panel import StructurePanel
 
@@ -219,15 +220,17 @@ class _Heading(QLabel):
         painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignVCenter), self.shown())
 
 
-class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActions, QDialog):
+class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActions, ComputedActions,
+                   ProjectWatch, QDialog):
     canvas_sections = CANVAS_SECTIONS
 
     def __init__(self, parent: QWidget | None = None, project: QgsProject | None = None) -> None:
         super().__init__(parent)
         self.project = project or QgsProject.instance()
-        self.project.layersWillBeRemoved.connect(self.layers_leaving)
+        self.watch_project()
         self.setWindowTitle(TITLE)
-        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint
+                            | Qt.WindowType.WindowMinimizeButtonHint)
         self.setSizeGripEnabled(True)
         self.resize(1320, 780)
         saved = QgsSettings().value("geodashboard/window")      # taille et position de la dernière fois
@@ -283,6 +286,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self._keep: dict | None = None
         self.table_columns: list[str] | None = None   # colonnes du tableau, si reprises d'un dashboard
         self.opened_layers: dict[str, QgsVectorLayer] = {}   # dossier de travail ouvert : couche par source
+        self.computed: list = []                  # champs calculés de la couche lue (model.Computed)
+        self.computed_added: set[str] = set()     # leurs noms, parmi les colonnes lues
+        self.computed_problems: list[str] = []
+        self.related_opened: dict[str, QgsVectorLayer] = {}  # tables liées d'un dossier de travail ouvert
+        self.read_fids: list[int] = []            # identifiants des entités, dans l'ordre des colonnes
 
         outer = QHBoxLayout(self)
         self.screens = QStackedWidget()
@@ -295,6 +303,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         editor_layout = QVBoxLayout(self.editor)
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.addWidget(self._profile_bar())
+        editor_layout.addWidget(self._stale_bar())
         root = QHBoxLayout()
         editor_layout.addLayout(root, 1)
         self.sidebar = QListWidget()
@@ -445,6 +454,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
 
     def manage_profiles(self) -> None:
         dialog = ProfilesDialog(self.profile_actions.store(library_folder()), self, self.project)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         compat.exec_dialog(dialog)
         self.profiles_changed()
 
@@ -979,12 +989,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                  "raw": None, "roles": {}, "join_field": join_field, "join_to": join_to,
                  "notes": list(notes or [])}
         self.extra.append(entry)
-        names = field_names(layer)[:MAX_FIELDS]
-        task = ReadColumnsTask(layer, names, on_done=lambda c, e=entry: self.extra_read(e, c),
-                               on_error=lambda m, e=entry: self.extra_failed(e, m),
-                               description=tr("Lecture d'une table complémentaire"))
-        self.extra_tasks.append(task)
-        QgsApplication.taskManager().addTask(task)
+        self.read_extra(entry)
         self.extra_note.setText(tr("Lecture de « {0} »…").format(layer.name()))
         self.fill_extra_list()
         self.fill_extra_choices()
@@ -1135,8 +1140,26 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.folder_edit.setText(folder)
         self.home.set_saved(self.saved_label.text(), True, folder)
 
+    def read_extra(self, entry: dict) -> None:
+        """Lit (ou relit) une table complémentaire en tâche de fond."""
+        layer = entry["layer"]
+        entry["table"] = entry["raw"] = None
+
+        def done(columns, e=entry):
+            if any(x is e for x in self.extra):          # retirée entre-temps : rien à faire
+                self.extra_read(e, columns)
+
+        def failed(message, e=entry):
+            if any(x is e for x in self.extra):
+                self.extra_failed(e, message)
+
+        task = ReadColumnsTask(layer, field_names(layer)[:MAX_FIELDS], on_done=done, on_error=failed,
+                               description=tr("Lecture d'une table complémentaire"))
+        self.extra_tasks.append(task)
+        QgsApplication.taskManager().addTask(task)
+
     def resume(self) -> None:
-        self.opened_layers = {}
+        self.opened_layers, self.related_opened = {}, {}
         if self.saved_dashboard is None:
             return
         layer = self.saved_layer or self.namesake(self.saved_dashboard.sources[0].layer_name)
@@ -1155,24 +1178,6 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             return current
         return next((x for x in self.project.mapLayersByName(name)
                      if isinstance(x, QgsVectorLayer) and x.isValid()), None)
-
-    def layers_leaving(self, ids: list[str]) -> None:
-        """La couche lue quitte le projet (autre extension, script) : on repart des données, sans erreur."""
-        try:
-            gone = self.layer is not None and self.layer.id() in ids
-        except RuntimeError:
-            gone = True
-        if not gone:
-            return
-        self.table, self.layer = None, None
-        self.go(0)
-        self.update_buttons()
-        QTimer.singleShot(0, self.layer_gone)
-
-    def layer_gone(self) -> None:
-        self.fill_layers()
-        self.read_status.setText(tr("La couche lue a été retirée du projet. Choisissez une couche puis "
-                                    "relisez les données."))
 
     def current_layer(self) -> QgsVectorLayer | None:
         layer_id = self.layer_combo.currentData()
@@ -1257,11 +1262,21 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 and self.cleaning is not None)
         before = (self.proposal, self.cleaning, set(self.confirmed), dict(self.roles)) if same else None
         self.layer = layer
+        fresh = self.task is not None and self.task.columns is columns     # lues à l'instant
+        if fresh:
+            self.read_fids = self.task.fids
+        kept_state = (self.saved_state, self.snapshot) if same and self.pending_saved is None else None
+        if self.pending_saved is not None:
+            self.computed = list(self.pending_saved.computed)
+        elif not same:
+            self.computed, self.related_opened = [], {}
+        columns, computed_fields = self.with_computed(layer, columns)
         self.raw_columns = columns
         self.reading = False
         info = describe_layer(layer)
+        described = [*info.fields, *computed_fields]
         self.schema = LayerSchema(info.name, info.geometry,
-                                  tuple(FieldSchema(f.name, f.kind) for f in info.fields))
+                                  tuple(FieldSchema(f.name, f.kind) for f in described))
         spec = default_registry.cleaning_spec(self.schema)
         found = self.read_descriptions(layer, columns)
         codes, texts = self.split_missing(found.missing)
@@ -1307,6 +1322,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.read_button.setEnabled(True)
         self.fill_cleaning()
         self.fill_fields_page()
+        self.fill_computed_row()
         self.fill_citation_choices()
         self.fill_map_page()
         pending, self.pending_saved = self.pending_saved, None
@@ -1326,7 +1342,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.pending_example = False
             self.show_example()
         self.fill_profiles()
-        self.snapshot = self.saved_state = self.current_state()
+        if kept_state is None:
+            self.snapshot = self.saved_state = self.current_state()
+        else:                               # une relecture n'enregistre rien
+            self.saved_state, self.snapshot = kept_state
+        if fresh:
+            self.watch_layers()
         self.update_buttons()
         self.show_reading()
 
@@ -1376,7 +1397,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         try:
             dashboard = self.build()
             layers = {dashboard.sources[0].id: self.layer, **self.extra_layers(), **self.overlay_map(),
-                      **{f"level-{k}": v for k, v in self.level_layers().items()}}
+                      **{f"level-{k}": v for k, v in self.level_layers().items()},
+                      **self.computed_layers(dashboard)}
             folder = workspace.save(dashboard, layers, path, self.project)
         except (*FAILURES, ConfigError, workspace.WorkspaceError) as error:
             self.result_label.setText(tr("Dossier de travail non enregistré : {0}").format(error))
@@ -1403,6 +1425,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         saved = wizard.restore(opened.dashboard)
         decor, gaps = reuse.locate_images(saved.decor, str(opened.folder), os.path.isfile)
         self.opened_layers = opened.layers
+        self.related_opened = {name: opened.layers[f"computed-{k}"]
+                               for k, name in enumerate(workspace.related_names(opened.dashboard))
+                               if f"computed-{k}" in opened.layers}
         self.fill_layers()
         main = opened.layers[opened.dashboard.sources[0].id]
         self.layer_combo.setCurrentIndex(max(0, self.layer_combo.findData(main.id())))
@@ -1466,6 +1491,10 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         except (ConfigError, OSError, ValueError) as error:
             self.model_report.setText(tr("Modèle illisible : {0}").format(in_words(error)))
             return
+        if saved.computed:                  # les champs calculés du modèle, en plus de ceux d'ici
+            names = {c.name for c in saved.computed}
+            self.set_computed([*(c for c in self.computed if c.name not in names), *saved.computed])
+        saved = replace(saved, computed=list(self.computed))
         available: dict = {None: set(self.raw_columns)}
         for table in saved.tables:
             layer = self.table_layer(table)
@@ -1734,6 +1763,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         layout.addWidget(self.manual_edit)
         layout.addWidget(self.manual_texts_edit)
         layout.addWidget(self.manual_note)
+        layout.addWidget(self._computed_row())
         self.fields_table = QTableWidget(0, 9)
         self.fields_table.setHorizontalHeaderLabels(
             [tr("Champ"), tr("Alias existant"), tr("Libellé du dashboard"), tr("Rôle"), tr("Confirmé"),
@@ -3645,6 +3675,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if dashboard.map is not None:
             dashboard.overlays = self.overlay_specs()
         dashboard.hierarchy = self.hierarchy_spec() if not self.hierarchy_problem() else None
+        dashboard.computed = list(self.computed)
         header = self.header_settings()
         if header:
             dashboard.metadata["header"] = header
@@ -3691,7 +3722,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if self.table is not None and not self.hierarchy_spec():
             size = len(next(iter(self.columns.values()), []))
             for column in self.table.columns:
-                if (self.roles.get(column.name) not in (Role.COUNT, Role.MEASURE, Role.RATE)
+                if (column.name not in self.computed_added
+                        and self.roles.get(column.name) not in (Role.COUNT, Role.MEASURE, Role.RATE)
                         and 1 < column.distinct <= MAX_SERIES and column.distinct < size):
                     self.series_box.addItem(self.display(column.name), column.name)
         self.series_box.setCurrentIndex(max(0, self.series_box.findData(chosen)))
@@ -3792,11 +3824,12 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 self.run_task(SeriesTask(
                     SeriesJob(self.export_dashboard_built, self.layer, series, target, make_zip=make_zip,
                               tables=self.extra_layers(), overlays=self.overlay_map(),
-                              replace_previous=self.replace_box.isChecked()),
+                              replace_previous=self.replace_box.isChecked(), project=self.project),
                     on_done=self.series_done, on_error=self.export_failed, on_cancel=self.export_cancelled),
                     tr("Série en cours… la couche n'est pas modifiée."))
                 return
             job = ExportJob(self.export_dashboard_built, self.layer, target, make_zip=make_zip,
+                            project=self.project, related=self.related_opened,
                             tables=self.extra_layers(), overlays=self.overlay_map(),
                             levels=self.level_layers(),
                             replace=not preview and self.replace_box.isChecked())
@@ -3972,8 +4005,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
     def release(self) -> None:
         """À la fermeture : place de la fenêtre retenue, export arrêté, aperçus effacés."""
         QgsSettings().setValue("geodashboard/window", self.saveGeometry())
-        with suppress(TypeError, RuntimeError):                  # déjà détaché, ou projet détruit
-            self.project.layersWillBeRemoved.disconnect(self.layers_leaving)
+        self.unwatch_project()
         if self.export_task is not None:
             self.export_task.cancel()
         else:

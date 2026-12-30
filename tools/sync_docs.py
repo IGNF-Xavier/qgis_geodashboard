@@ -18,6 +18,8 @@ PICTURES = {
     "### Profils": ("profils.png", "Gestion des profils"),
     "### 1. Données": ("t1-02-donnees-lues.png", "Étape Données, après la lecture de la couche"),
     "#### Niveaux géographiques (filtre imbriqué)": ("niveaux-declaration.png", "Niveaux, étape Données"),
+    "#### Champs calculés et totaux de tables liées": ("champs-calcules.png",
+        "Une expression et le total d'une table liée"),
     "#### Rapport de qualité des données": ("rapport-qualite.png", "Rapport de qualité des données"),
     "### 2. Champs et nettoyage": ("t1-04-champs-confirmes.png", "Champs : rôles et libellés"),
     "### 3. Carte": ("t1-05-carte.png", "Composer : la carte et ses réglages"),

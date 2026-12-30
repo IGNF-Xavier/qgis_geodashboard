@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from qgis.core import QgsProject, QgsSettings
-from qgis.PyQt.QtCore import QUrl
+from qgis.PyQt.QtCore import Qt, QUrl
 from qgis.PyQt.QtGui import QDesktopServices
 from qgis.PyQt.QtWidgets import (
     QDialog,
@@ -32,6 +32,7 @@ TITLE = tr("Gérer les profils")
 class ProfilesDialog(QDialog):
     def __init__(self, store: ProfileStore, parent=None, project=None) -> None:
         super().__init__(parent)
+        self.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         self.store, self.project = store, project or QgsProject.instance()
         self.entries: list = []
         self.setWindowTitle(TITLE)

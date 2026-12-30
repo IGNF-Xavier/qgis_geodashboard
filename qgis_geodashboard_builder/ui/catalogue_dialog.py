@@ -30,6 +30,7 @@ class CatalogueDialog(QDialog):
     def __init__(self, numeric: list[str], counts: list[str], taken: set[str], parent=None,
                  path: Path | None = None) -> None:
         super().__init__(parent)
+        self.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         self.setWindowTitle(tr("Catalogue d'indicateurs"))
         self.resize(560, 520)
         self.numeric, self.taken = numeric, taken

@@ -2119,6 +2119,29 @@
     var o = c.options || {};
     return pickField(o) === f.name && (isMain(o.dataset) ? null : o.dataset) === (f.dataset || null);
   }
+  // Le clic ne se propose que s'il change autre chose dans l'onglet (un élément filtré, ou la même valeur
+  // mise en évidence dans un autre graphique) : sinon il souligne la valeur et semble être sans effet.
+  function datasetShown(c) {              // jeu de données montré par un élément ; undefined : aucun
+    var o = c.options || {};
+    if (c.type === "map") return null;
+    if (c.type === "indicator") return indicators[o.indicator] ? indicators[o.indicator].dataset || null : undefined;
+    return c.type === "chart" || c.type === "table" ? o.dataset || null : undefined;
+  }
+  function reaches(state) {
+    var cid = state.component.id, o = state.component.options, name = pickField(o);
+    if (!name) return false;
+    var ds = isMain(o.dataset) ? null : o.dataset, list = filterFor(cid, name, o.dataset);
+    if (list && !list.cid) return true;                                   // filtre d'en-tête : tout le dashboard
+    var spreads = ds === null || !!(sourceById[ds] || {}).join;           // atteint la couche principale
+    return current.components.some(function (other) {
+      var c = componentById[other];
+      if (other === cid || !c || (list && !appliesTo(list, other))) return false;
+      var theirs = datasetShown(c);
+      if (theirs === undefined) return false;
+      if (isMain(theirs)) return spreads;
+      return theirs === ds || (spreads && follows(theirs));
+    });
+  }
   function toggle(state, key) {
     var o = state.component.options, cid = state.component.id, name = pickField(o);
     var f = filterFor(cid, name, o.dataset);
@@ -2135,8 +2158,8 @@
     applyFilters();
   }
   function pickFrom(state, e) {
-    var name = pickField(state.component.options), node = e.target.closest ? e.target.closest("[data-category]") : null;
-    if (!name || !node || !state.body.contains(node)) return false;
+    var node = e.target.closest ? e.target.closest("[data-category]") : null;
+    if (!node || !state.body.contains(node) || !reaches(state)) return false;
     var category = node.getAttribute("data-category"), keyboard = e.type === "keydown";
     toggle(state, keyFor(category));
     if (keyboard) {                           // le dessin a été refait : le clavier reste sur la même valeur
@@ -2149,7 +2172,7 @@
     return true;
   }
   function showPicks(state) {
-    var o = state.component.options, name = pickField(o);
+    var o = state.component.options, name = reaches(state) ? pickField(o) : null;
     var f = name ? filterFor(state.component.id, name, o.dataset) : null;
     var chosen = f && chosenCount(f) ? f.chosen : null;
     if (name) {

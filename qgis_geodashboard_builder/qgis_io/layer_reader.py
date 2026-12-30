@@ -8,7 +8,7 @@ utilisé depuis le fil de travail.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from qgis.core import (
@@ -159,7 +159,13 @@ def _indexes(fields: QgsFields, names: Sequence[str]) -> list[int]:
 def _collect(source: QgsVectorLayerFeatureSource, indexes: list[int], names: Sequence[str],
              is_canceled: Callable[[], bool] = lambda: False,
              progress: Callable[[int], None] | None = None,
-             total: int = 0, geometries: list | None = None) -> dict[str, list] | None:
+             total: int = 0, geometries: list | None = None, fids: list | None = None,
+             computed: Mapping[str, Mapping[int, object]] | None = None) -> dict[str, list] | None:
+    """`names` : champs de la couche, dans l'ordre de `indexes`, et champs calculés (déjà évalués, par
+    identifiant d'entité). `fids` reçoit les identifiants dans l'ordre de lecture."""
+    computed = computed or {}
+    real = [name for name in names if name not in computed]
+    added = [name for name in names if name in computed]
     request = QgsFeatureRequest()
     if geometries is None:
         request.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
@@ -169,8 +175,12 @@ def _collect(source: QgsVectorLayerFeatureSource, indexes: list[int], names: Seq
         attributes = feature.attributes()
         if geometries is not None:
             geometries.append(feature.geometry() if feature.hasGeometry() else None)
-        for name, index in zip_strict(names, indexes):
+        for name, index in zip_strict(real, indexes):
             columns[name].append(to_python(attributes[index]))
+        for name in added:
+            columns[name].append(computed[name].get(feature.id()))
+        if fids is not None:
+            fids.append(feature.id())
         if done % _PROGRESS_STEP == 0:
             if is_canceled():
                 return None
@@ -213,13 +223,16 @@ def feature_source(layer: QgsVectorLayer) -> QgsVectorLayerFeatureSource:
 def read_features_from(source: QgsVectorLayerFeatureSource, fields: QgsFields, names: Sequence[str],
                        total: int = 0, is_canceled: Callable[[], bool] = lambda: False,
                        progress: Callable[[int], None] | None = None, *,
-                       with_geometry: bool = True) -> tuple[dict[str, list], list]:
+                       with_geometry: bool = True,
+                       computed: Mapping[str, Mapping[int, object]] | None = None
+                       ) -> tuple[dict[str, list], list]:
     """Comme `read_features`, sur une source déjà créée. Lève `ExportCancelled` si annulé.
     Sans géométrie (dashboard sans carte), la liste des géométries reste vide."""
     names = list(names)
     geometries: list = []
-    columns = _collect(source, _indexes(fields, names), names, is_canceled, progress, total,
-                       geometries=geometries if with_geometry else None)
+    indexes = _indexes(fields, [n for n in names if n not in (computed or {})])
+    columns = _collect(source, indexes, names, is_canceled, progress, total,
+                       geometries=geometries if with_geometry else None, computed=computed)
     if columns is None:
         raise ExportCancelled()
     return columns, geometries
@@ -241,12 +254,13 @@ class ReadColumnsTask(QgsTask):
         self._total = int(layer.featureCount())
         self._on_done, self._on_error = on_done, on_error
         self.columns: dict[str, list] | None = None
+        self.fids: list[int] = []
         self.error: str | None = None
 
     def run(self) -> bool:
         try:
             self.columns = _collect(self._source, self._indexes, self._names, self.isCanceled,
-                                    lambda percent: self.setProgress(percent), self._total)
+                                    lambda percent: self.setProgress(percent), self._total, fids=self.fids)
         except Exception as error:  # noqa: BLE001 - une tâche ne doit jamais lever
             self.error = f"{type(error).__name__}: {error}"
             return False

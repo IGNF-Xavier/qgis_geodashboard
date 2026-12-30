@@ -42,8 +42,8 @@ plus celui de la source.
   exportée le fait.
 - L'export se fait en arrière-plan avec une barre de progression et un bouton « Annuler l'export » ; une annulation
   ne laisse aucun fichier. L'étape de simplification des contours n'est pas interruptible : l'annulation peut
-  mettre quelques secondes à prendre effet sur une grosse couche. Le dialogue ne permet pas de revenir en
-  arrière pendant l'export, et sa fermeture annule l'export.
+  mettre quelques secondes à prendre effet sur une grosse couche. L'éditeur ne permet pas de revenir en
+  arrière pendant l'export, et sa fermeture annule l'export ; QGIS reste utilisable.
 - Temps mesurés sur des polygones fictifs (32 sommets chacun), dans Edge, sur un poste de bureau :
 
   | Entités | Ouverture de la page | Filtrer | Export depuis QGIS | Taille du dossier |
@@ -64,8 +64,13 @@ journal du plugin est dans QGIS, panneau « Journal des messages » (Vue > Panne
 « GeoDashboard Builder » : versions, lectures, aperçus, exports et erreurs, sans valeur de vos données ni
 chemin de dossier. Joignez-le à un signalement.
 
-Un dashboard enregistré par la version 1.1.0 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
-versions 1.0.x sont repris sans rien faire.
+Un dashboard enregistré par la version 1.1 ne s'ouvre pas avec une version 1.0.x, qui le dit. Ceux des
+versions 1.0.x sont repris sans rien faire. La version 1.1.0 ouvre un dashboard de la 1.1.1 ; s'il a des
+champs calculés, elle les signale comme réglages inconnus et ne sait pas les calculer.
+
+Un enregistrement interrompu (panne, disque plein, arrêt de QGIS) laisse l'ancien fichier entier : la
+configuration, le manifeste du dossier de travail, les profils, le catalogue, les rapports et les ZIP sont
+écrits à côté, puis mis à la place d'un seul geste.
 
 | Message | Cause probable |
 |---|---|

@@ -7,13 +7,20 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.1.0, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.1.1, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.1.0
+## 🆕 Nouveau dans la 1.1.1
+
+- **Champs calculés** par une expression QGIS, et **totaux d'une table liée** (1-N) : écoles par commune,
+  logements par quartier.
+- **L'éditeur ne bloque plus QGIS** : on corrige ses couches à côté, il le signale et relit.
+- Un graphique n'est cliquable que si le clic sert ; un enregistrement interrompu n'abîme plus les fichiers.
+
+## Dans la 1.1.0
 
 - **Cliquer pour filtrer** : une barre, une part ou une ligne de tableau filtre la page, un second clic annule.
 - **Messages clairs** et **journal** du plugin dans QGIS.
@@ -47,6 +54,7 @@ Détail dans le [journal des modifications](CHANGELOG.md).
 - **Quatorze types de graphiques**, du diagramme en barres au diagramme de Sankey.
 - **Chiffres clés, graphiques, tableau et filtres** liés entre eux : un filtre, un territoire ou une sélection
   sur la carte met tout à jour.
+- **Champs calculés** (expressions QGIS) et **totaux de tables liées** (1-N), sans modifier la couche.
 - **Descriptions de données** facultatives : projet QGIS, SDMX, ISO 19110, Data Package.
 - **Tables complémentaires** jointes à la couche, **modèles réutilisables** et **rapport de qualité** des données.
 - **Export hors ligne** : un dossier, vérifié après écriture (fichiers, champs, absence d'appel réseau).

@@ -173,6 +173,31 @@ rejoué à l'export ; l'export indique combien de valeurs ont été traitées. L
 jamais modifiée. Attention : une année écrite en texte (`2026`) devient aussi un nombre, son
 rôle reste à confirmer.
 
+### Champs calculés et totaux de tables liées
+
+![Une expression et le total d'une table liée](assets/img/champs-calcules.png)
+
+Le bouton « Champs calculés… » ajoute à la couche lue des champs qui s'utilisent comme les autres : carte,
+chiffres, graphiques, filtres, tableau, export. La couche n'est **pas modifiée** : les valeurs sont calculées
+à chaque lecture et à chaque export, et seule la définition est enregistrée avec le dashboard.
+
+- **Une expression** QGIS, saisie ou composée avec le constructeur d'expression : `"actifs" / "pop" * 100`,
+  `$area / 10000`, `if("pop" > 2000, 'urbain', 'rural')`, `"pop" / sum("pop")`.
+- **Le total d'une table liée** (relation 1-N) : pour chaque entité, le nombre de lignes d'une autre couche
+  du projet qui la désignent, ou la somme, la moyenne, le minimum ou le maximum d'un de leurs champs
+  (les écoles d'une commune, les logements d'un quartier). Si le projet QGIS définit une **relation** vers la
+  couche, elle est préremplie ; sinon, choisissez les deux champs qui se correspondent. Une entité sans ligne
+  compte zéro (nombre, somme) ou « sans donnée » (moyenne, minimum, maximum).
+
+Un champ nouveau reçoit un rôle proposé, à confirmer comme les autres. Retirer un champ retire du dashboard
+ce qui l'utilisait, et la liste en est donnée. Un champ impossible à calculer (table retirée, champ renommé)
+est expliqué sous le bouton, et l'export s'arrête s'il en a besoin.
+
+À savoir : les champs calculés portent sur la couche principale ; une expression ne lit pas un autre champ
+calculé ; les valeurs sont calculées dans la fenêtre, avant la lecture, ce qui se sent sur une grosse
+couche. Préférez un total de table liée à `relation_aggregate` ou `aggregate` : il est plus rapide et le
+dossier de travail emporte la table avec lui.
+
 ### Rapport de qualité des données
 
 ![Rapport de qualité des données](assets/img/rapport-qualite.png)

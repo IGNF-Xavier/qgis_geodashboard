@@ -16,13 +16,16 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from qgis.core import QgsExpression, QgsFeatureRequest, QgsTask, QgsVectorLayer
+from qgis.core import QgsExpression, QgsFeatureRequest, QgsProject, QgsTask, QgsVectorLayer
 
+from ..core import files
 from ..core.i18n import language, tr
 from ..core.model import Dashboard
 from ..core.present import join_key
+from ..core.seq import zip_strict
 from ..exporters.html_folder import is_previous_export
 from ..exporters.zip_export import zip_folder
+from .computed import evaluate, needed
 from .exporter import FAILURES, ExportCancelled, ExportError, ExportJob
 from .layer_reader import to_python
 
@@ -97,7 +100,8 @@ class SeriesJob:
     def __init__(self, dashboard: Dashboard, layer: QgsVectorLayer, field: str, target: str | Path, *,
                  tables: Mapping[str, QgsVectorLayer] | None = None,
                  overlays: Mapping[str, QgsVectorLayer] | None = None,
-                 make_zip: bool = False, replace_previous: bool = False) -> None:
+                 make_zip: bool = False, replace_previous: bool = False,
+                 project: QgsProject | None = None) -> None:
         if dashboard.hierarchy:
             raise ExportError(tr("la série n'est pas disponible avec des niveaux géographiques"))
         values = series_values(layer, field)
@@ -114,11 +118,21 @@ class SeriesJob:
         self.stale = []
         self.jobs: list[tuple[str, str, bool, ExportJob]] = []   # (valeur, dossier, nouveau, export)
         taken: set[str] = set()
+        # calculés une fois sur la couche entière : chaque dashboard de la série a les mêmes chiffres
+        computed, problems = evaluate(layer, needed(dashboard), project=project)
+        if problems:
+            raise ExportError("; ".join(problems))
         for value in values:
             key = _key(value)
             name = folder_name(key, taken)
             expression = QgsExpression.createFieldEqualityExpression(field, value)
-            part = _part(layer, QgsFeatureRequest().setFilterExpression(expression))
+            request = QgsFeatureRequest().setFilterExpression(expression).addOrderBy("$id")
+            part = _part(layer, request)
+            own = {}
+            if computed:            # les mêmes entités, sous les identifiants de la copie
+                pairs = list(zip_strict([f.id() for f in layer.getFeatures(request)],
+                                        sorted(f.id() for f in part.getFeatures())))
+                own = {name: {new: found.get(old) for old, new in pairs} for name, found in computed.items()}
             if dashboard.map is not None and dashboard.map.template == "qgis":
                 part.setRenderer(layer.renderer().clone())
             joined = dict(tables or {})
@@ -132,7 +146,7 @@ class SeriesJob:
             folder = self.target / name
             new = not folder.exists()
             job = ExportJob(replace(dashboard, title=f"{dashboard.title} — {key}"), part, folder,
-                            tables=joined, overlays=overlays, replace=name in before)
+                            tables=joined, overlays=overlays, replace=name in before, computed=own)
             self.jobs.append((key, name, new, job))
         kept = {name for _v, name, _n, _j in self.jobs}
         self.stale = [name for name in before if name not in kept and is_previous_export(self.target / name)]
@@ -160,11 +174,11 @@ class SeriesJob:
         if self.stale:
             warnings.append(tr("dossiers d'une série précédente, qui ne sont plus listés : {0}").format(
                                 ", ".join(self.stale)))
-        (self.target / "index.html").write_bytes(index_page(self.title, done).encode("utf-8"))
+        files.write_bytes(self.target / "index.html", index_page(self.title, done).encode("utf-8"))
         listing = {"format": "geodashboard-series", "version": 1, "field": self.field,
                    "folders": [name for _v, name, _c in done]}
         text = json.dumps(listing, ensure_ascii=False, indent=2) + "\n"
-        (self.target / SERIES_MANIFEST).write_bytes(text.encode("utf-8"))
+        files.write_bytes(self.target / SERIES_MANIFEST, text.encode("utf-8"))
         zip_path = zip_folder(self.target) if self.make_zip else None
         return SeriesReport(self.target, tuple(done), tuple(warnings), zip_path)
 

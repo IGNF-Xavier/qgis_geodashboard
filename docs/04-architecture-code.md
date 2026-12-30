@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 30 décembre 2026 (version 1.1.0).**
+> **État au 30 décembre 2026 (version 1.1.1).**
 
 ## Règle de dépendance
 
@@ -22,16 +22,18 @@ qgis_geodashboard_builder/      # dossier livré dans le ZIP du plugin
   compat.py
   core/        # modèle, configuration, profilage, règles, indicateurs, graphiques, cartes, anamorphoses,
                # niveaux géographiques, filtres, mise en page, unités et totaux, qualité, modèles, texte mis en forme, langue (i18n.py),
-               # messages d'erreur (explain.py), journal (journal.py), version ;
+               # messages d'erreur (explain.py), journal (journal.py), version ; champs calculés (computed.py),
+               # écriture sûre des fichiers (files.py) ;
                # describe/ : lecture des descriptions (SDMX, ISO 19110, Data Package) et fusion
   qgis_io/     # lecture des couches, classification, style, géométries, rattachement géométrique,
-               # export, génération en série, projet, dossier de travail, description tirée du projet QGIS
+               # export, génération en série, projet, dossier de travail, description tirée du projet QGIS,
+               # évaluation des champs calculés
   exporters/   # dossier HTML, manifeste, niveaux, vérification, ZIP
   adapters/    # interface publique et registre
   profiles/    # moteur des modèles de données : profil, lecture, normalisation, proposition, curation ;
                # builtin/ (profil fictif) et example/ (jeu d'exemple)
   ui/          # accueil, éditeur, canevas de mise en page, assistant des niveaux, profils, catalogue,
-               # qualité, description des données, liste des champs, aide
+               # qualité, description des données, liste des champs, champs calculés, suivi du projet, aide
   web/         # moteur JavaScript (app.js, hierarchy.js, a11y.js, style.css) et Leaflet
   help/        # guide lu par le volet d'aide, en français (guide.md) et en anglais (guide.en.md)
   i18n/        # textes anglais de l'interface (en.json) et du dashboard exporté (web_en.json)
@@ -102,6 +104,10 @@ L'exemple est volontairement réduit : la référence est `core/config.py` (mod�
 - Chemins relatifs au fichier de configuration ; couche introuvable → l'utilisateur en désigne une autre.
 - Les identifiants de connexion à une base ne sont **jamais** enregistrés.
 - `valueLabels` (facultatif) : pour un champ, les libellés à afficher à la place des codes.
+- `computed` (facultatif) : champs calculés de la couche principale, chacun avec une `expression` QGIS, ou
+  le total d'une table liée (`layerName`, `key`, `match`, `operation`, `field`). Les valeurs ne sont pas
+  enregistrées : elles sont calculées dans le fil principal avant chaque lecture, car une expression peut lire
+  d'autres couches.
 - `formatVersion` augmente quand un réglage change de sens, avec une fonction de migration testée. La version 2
   (plugin 1.1.0) confond le texte vide et la valeur absente ; `pluginVersion` dit quelle version a écrit le fichier.
   Un fichier d'une version de format plus récente est refusé avec un message clair.

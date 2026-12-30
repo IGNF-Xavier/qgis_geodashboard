@@ -1,12 +1,13 @@
 """Fermer l'éditeur : un travail non enregistré n'est jamais abandonné sans question."""
 
-from qgis.core import QgsApplication, QgsGeometry, QgsProject
+import pytest
+from qgis.core import QgsApplication, QgsGeometry
 from qgis.PyQt.QtCore import QPointF, QRect, Qt
 from qgis.PyQt.QtTest import QTest
-from qgis.PyQt.QtWidgets import QAbstractButton, QMainWindow, QMessageBox
+from qgis.PyQt.QtWidgets import QAbstractButton, QApplication, QMainWindow, QMessageBox
 from test_wizard_ui import project, read  # noqa: F401 - projet de quarante communes
 
-from qgis_geodashboard_builder.plugin import GeoDashboardPlugin
+from qgis_geodashboard_builder.plugin import GeoDashboardPlugin, _QuitGuard
 from qgis_geodashboard_builder.qgis_io import project_store
 from qgis_geodashboard_builder.ui import wizard_dialog
 from qgis_geodashboard_builder.ui.layout_canvas import shape_of
@@ -68,21 +69,59 @@ def test_nothing_is_asked_after_saving(project, monkeypatch):  # noqa: F811
     assert not asked and not dialog.isVisible()
 
 
-def test_the_plugin_frees_a_closed_editor(monkeypatch):
-    class Iface:
-        window = QMainWindow()
+class Iface:
+    def __init__(self):
+        self.window = QMainWindow()
 
-        def mainWindow(self):  # noqa: N802 - interface QGIS
-            return self.window
+    def mainWindow(self):  # noqa: N802 - interface QGIS
+        return self.window
 
-    plugin = GeoDashboardPlugin(Iface())
-    monkeypatch.setattr(wizard_dialog.QgsProject, "instance", staticmethod(QgsProject))
-    monkeypatch.setattr("qgis_geodashboard_builder.compat.exec_dialog", lambda dialog: 0)
-    for _ in range(3):
-        plugin.run()
+
+def editors():
+    return [w for w in QApplication.topLevelWidgets() if isinstance(w, WizardDialog) and w.isVisible()]
+
+
+def flush():
+    QgsApplication.processEvents()
     QgsApplication.sendPostedEvents(None, 52)            # QEvent.Type.DeferredDelete
     QgsApplication.processEvents()
-    assert plugin.iface.mainWindow().findChildren(WizardDialog) == []
+
+
+@pytest.fixture
+def plugin(project, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(wizard_dialog.QgsProject, "instance", staticmethod(lambda: project))
+    built = GeoDashboardPlugin(Iface())
+    yield built
+    if built.dialog is not None:
+        built.dialog.release()
+        built.dialog.hide()
+    flush()
+
+
+def test_the_editor_does_not_block_qgis_and_is_opened_once(plugin):
+    plugin.run()                                         # revient tout de suite
+    first = plugin.dialog
+    assert first.isVisible() and not first.isModal() and first.parentWidget() is None
+    first.showMinimized()
+    plugin.run()
+    assert plugin.dialog is first and not first.isMinimized() and editors() == [first]
+    first.reject()
+    flush()
+    assert plugin.dialog is None and not plugin.closed_dialogs and editors() == []
+
+
+def test_quitting_qgis_asks_about_unsaved_work(plugin, monkeypatch):
+    plugin.guard = _QuitGuard(plugin)
+    plugin.iface.window.installEventFilter(plugin.guard)
+    plugin.run()
+    read(plugin.dialog)
+    plugin.dialog.title_edit.setText("Travail en cours")
+    monkeypatch.setattr(wizard_dialog.QMessageBox, "question", lambda *a: BUTTONS.Cancel)
+    plugin.iface.window.show()
+    assert not plugin.iface.window.close() and plugin.dialog.isVisible()       # QGIS reste ouvert
+    monkeypatch.setattr(wizard_dialog.QMessageBox, "question", lambda *a: BUTTONS.Discard)
+    assert plugin.iface.window.close() and not plugin.dialog.isVisible()
+    plugin.iface.window.removeEventFilter(plugin.guard)
 
 
 def test_export_refuses_what_the_preview_refuses(project, monkeypatch, tmp_path):  # noqa: F811

@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.1.0, experimental. This guide describes what the extension does today, including its
+Version 1.1.1, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on
@@ -73,6 +73,18 @@ window has one role:
 
 Choices are kept from one section to another; if a change makes a choice impossible, a note explains it.
 The browser preview exports to a temporary folder, deleted when the window closes.
+
+### Working in QGIS meanwhile
+
+The editor is a window of its own: it does not block QGIS. You can minimise it, put it behind, filter or
+correct your layers; the extension icon brings it back. It follows the project:
+
+- a layer **added** shows up in its lists, without touching your settings;
+- a read layer **modified** (edits, layer filter, reload) shows a banner with "Read the data again": the
+  preview keeps the old values until you do, the export always reads the layers again;
+- a layer **removed** takes with it what relied on it, and the editor says so;
+- before the **project is closed or replaced**, or **QGIS is quit**, it asks what to do with unsaved work.
+  When the project closes, this is the last chance to make a working folder of it.
 
 ### Profiles
 
@@ -221,6 +233,29 @@ provided by separate extensions (see `docs/04-architecture-code.md`).
 Unticking a box restores the original values. The choice is saved with the dashboard and replayed at export;
 the export says how many values were processed. The source layer is never modified. Note: a year written as
 text (`2026`) also becomes a number, its role remains to be confirmed.
+
+#### Calculated fields and totals of related tables
+
+The "Calculated fields…" button adds to the layer read fields that are used like the others: map, figures,
+charts, filters, table, export. The layer is **not modified**: the values are calculated at every read and
+every export, and only the definition is saved with the dashboard.
+
+- **A QGIS expression**, typed or composed with the expression builder: `"actifs" / "pop" * 100`,
+  `$area / 10000`, `if("pop" > 2000, 'urban', 'rural')`, `"pop" / sum("pop")`.
+- **The total of a related table** (1-N relation): for each feature, the number of rows of another layer of
+  the project that refer to it, or the sum, mean, minimum or maximum of one of their fields (the schools of a
+  municipality, the dwellings of a district). If the QGIS project defines a **relation** to the layer, it is
+  filled in; otherwise choose the two fields that match. A feature without rows counts zero (number, sum) or
+  "no data" (mean, minimum, maximum).
+
+A new field gets a proposed role, to be confirmed like the others. Removing a field removes from the
+dashboard what used it, and lists it. A field that cannot be calculated (table removed, field renamed) is
+explained under the button, and the export stops if it needs it.
+
+Good to know: calculated fields belong to the main layer; an expression does not read another calculated
+field; values are calculated in the window, before the reading, which shows on a large layer. Prefer the
+total of a related table to `relation_aggregate` or `aggregate`: it is faster and the working folder takes
+the table with it.
 
 #### Data quality report
 
@@ -402,8 +437,9 @@ In the exported page, clicking a bar, a slice, a point of a line, a box or a row
 the table view of a chart filters the tab on that category, like the filter list of the same field; a
 second click undoes it, and several values add up. The clicked chart keeps all its categories and
 highlights the chosen value, recalled by a tag that one click removes. With the keyboard: Tab then Enter.
-The box “Clicking a value filters the tab”, in the chart settings, turns this off. A clicked table row
-selects the feature.
+The box “Clicking a value filters the tab”, in the chart settings, turns this off. A click is only
+offered if it changes **something else** in the tab: a chart on its own, with no map, figure, table or other
+chart to filter, cannot be clicked. A clicked table row selects the feature.
 
 **Complementary table**: in the Data section, “Add the table” reads another layer of the project (often a
 table without geometry, for instance an age pyramid by region) next to the main layer. With a **join** (a
@@ -606,7 +642,8 @@ that is not exposed). Boundaries are kept between neighbours, but the line is no
 - The preview in QGIS does not stack tiles as on a narrow screen: only the exported page does.
 - The export runs in the background with a progress bar and a “Cancel the export” button; a cancellation
   leaves no file. The outline simplification step cannot be interrupted: cancelling may take a few seconds on
-  a large layer. The dialog does not let you go back during the export, and closing it cancels the export.
+  a large layer. The editor does not let you go back during the export, and closing it cancels the export;
+  QGIS stays usable.
 - Times measured on made-up polygons (32 vertices each), in Edge, on a desktop computer:
 
   | Features | Page opening | Filtering | Export from QGIS | Folder size |
@@ -626,8 +663,13 @@ Messages say what happened and what to do; the technical detail is in brackets. 
 QGIS, “Log Messages” panel (View > Panels), tab “GeoDashboard Builder”: versions, reads, previews,
 exports and errors, with no value from your data and no folder path. Attach it to a report.
 
-A dashboard saved by version 1.1.0 does not open with a 1.0.x version, which says so. Dashboards from
-1.0.x versions are taken over as they are.
+A dashboard saved by version 1.1 does not open with a 1.0.x version, which says so. Dashboards from
+1.0.x versions are taken over as they are. Version 1.1.0 opens a dashboard from 1.1.1; if it has calculated
+fields, it reports them as unknown settings and cannot calculate them.
+
+An interrupted save (crash, full disk, QGIS stopping) leaves the old file whole: the configuration, the
+working folder manifest, profiles, catalogue, reports and ZIP files are written aside, then put in place in
+one step.
 
 | Message | Likely cause |
 |---|---|

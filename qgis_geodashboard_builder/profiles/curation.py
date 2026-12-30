@@ -26,6 +26,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ..core import files
 from ..core.i18n import colon, tr
 
 
@@ -304,7 +305,7 @@ def write_labels(path: Path, seen: dict, known: tuple[tuple[str, str], ...] = ()
     (celles saisies précédemment sont conservées). Retourne le nombre de lignes."""
     done = {k.casefold(): v for k, v in known}
     texts = sorted(seen, key=str.casefold)
-    with Path(path).open("w", encoding="utf-8-sig", newline="") as handle:
+    with files.replacing(path) as temporary, temporary.open("w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.writer(handle, delimiter=";")
         writer.writerow(LABEL_COLUMNS)
         writer.writerows([[t, done.get(t.casefold(), "")] for t in texts])

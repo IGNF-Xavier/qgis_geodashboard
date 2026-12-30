@@ -8,8 +8,10 @@ import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from . import files
 from .charts import OPTION_KEYS
 from .charts import check_options as check_chart
+from .computed import MAX_COMPUTED, MAX_NAME, OPERATIONS
 from .decor import IMAGE_KEYS, TEXT_KEYS, check_image, check_text
 from .header import check_header
 from .hierarchy import check as check_hierarchy
@@ -27,6 +29,7 @@ from .model import (
     MAP_TEMPLATES,
     PALETTES,
     Component,
+    Computed,
     Dashboard,
     FieldSpec,
     Frame,
@@ -152,6 +155,36 @@ def _check_overlays(check: _Check, raw: object) -> None:
                                                    MAX_OVERLAYS))
 
 
+def _check_computed(check: _Check, raw: object) -> None:
+    names: set[str] = set()
+    items = check.sequence(raw, "$.computed")
+    if len(items) > MAX_COMPUTED:
+        check.error("bad_value", "$.computed", tr("au plus {0} champs calculés").format(MAX_COMPUTED))
+    for i, item in enumerate(items):
+        where = f"$.computed[{i}]"
+        obj = check.mapping(item, where)
+        if obj is None:
+            continue
+        check.known_keys(obj, {"name", "expression", "layerName", "key", "match", "operation", "field"},
+                         where)
+        name = check.text(obj, "name", where)
+        if name is not None:
+            if name in names or len(name) > MAX_NAME:
+                check.error("bad_value", f"{where}.name",
+                            tr("nom de champ calculé en double ou trop long"))
+            names.add(name)
+        if (obj.get("expression") is None) == (obj.get("layerName") is None):
+            check.error("bad_value", where, tr("une expression, ou le total d'une table liée"))
+        elif obj.get("expression") is not None:
+            check.text(obj, "expression", where)
+        else:
+            for key in ("layerName", "key", "match", "operation"):
+                check.text(obj, key, where)
+            check.choice(obj.get("operation"), tuple(OPERATIONS), f"{where}.operation")
+            if obj.get("operation") != "count":
+                check.text(obj, "field", where)
+
+
 def _check_pages(check: _Check, raw: object, known: set[str], types: dict[str | None, str | None]) -> None:
     if raw is None:
         return
@@ -231,7 +264,7 @@ def validate(raw: object) -> list[Issue]:
         root,
         {"format", "formatVersion", "pluginVersion", "title", "sources", "fields", "indicators", "map",
          "components", "interactions", "metadata", "missingValues", "numericText", "missingTexts",
-         "humanizeLabels", "valueLabels", "pages", "overlays", "hierarchy"},
+         "humanizeLabels", "valueLabels", "pages", "overlays", "hierarchy", "computed"},
         "$",
     )
     if root.get("format") != FORMAT_NAME:
@@ -479,6 +512,7 @@ def validate(raw: object) -> list[Issue]:
             for pairs in labels.values())):
         check.error("bad_value", "$.valueLabels", tr("objet « champ : {code : libellé} » attendu"))
     _check_overlays(check, root.get("overlays"))
+    _check_computed(check, root.get("computed"))
     if root.get("hierarchy") is not None:
         for where, message in check_hierarchy(root["hierarchy"]):
             check.error("bad_value", f"$.hierarchy.{where}".rstrip("."), message)
@@ -590,6 +624,9 @@ def from_dict(raw: dict) -> Dashboard:
                           o.get("nameField", ""), list(o.get("fields", [])))
                   for o in raw.get("overlays", [])],
         hierarchy=copy.deepcopy(raw.get("hierarchy")),
+        computed=[Computed(c["name"], c.get("expression", ""), c.get("layerName", ""), c.get("key", ""),
+                           c.get("match", ""), c.get("operation", ""), c.get("field", ""))
+                  for c in raw.get("computed", [])],
     )
 
 
@@ -621,6 +658,11 @@ def to_dict(dashboard: Dashboard) -> dict:
                                "previousDenominator": i.previous_denominator})
                        for i in dashboard.indicators],
     }
+    if dashboard.computed:
+        out["computed"] = [_clean({"name": c.name, "expression": c.expression or None,
+                                   "layerName": c.layer or None, "key": c.key or None,
+                                   "match": c.match or None, "operation": c.operation or None,
+                                   "field": c.field or None}) for c in dashboard.computed]
     if dashboard.hierarchy:
         out["hierarchy"] = copy.deepcopy(dashboard.hierarchy)
     if dashboard.overlays:
@@ -694,7 +736,7 @@ def load(path: str | Path, migrations: Mapping[int, Migration] | None = None) ->
 
 
 def save(dashboard: Dashboard, path: str | Path) -> None:
-    Path(path).write_bytes(dumps(dashboard).encode("utf-8"))
+    files.write_bytes(path, dumps(dashboard).encode("utf-8"))
 
 
 def relative_source_path(config_file: str | Path, data_file: str | Path) -> str:

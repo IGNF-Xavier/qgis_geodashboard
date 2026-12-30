@@ -66,7 +66,14 @@ Au-dessus du tableau, deux zones : **codes de valeur manquante** (`-9999, 99999`
 manquants** (`inconnu; non renseigné`, séparés par « ; »). L'extension propose aussi, d'elle-même, les codes
 suspects qu'elle repère.
 
+**Champs calculés…**, au-dessus du tableau, ajoute un champ par une **expression QGIS** ou le **total d'une table
+liée** (nombre, somme, moyenne, minimum, maximum). La couche n'est pas modifiée. Voir le
+[guide](guide-donnees.md).
+
 Au bas de l'étape, **Rapport de qualité des données…** contrôle les couches lues et s'exporte en HTML ou CSV.
+
+L'éditeur ne bloque pas QGIS : il suit les couches ajoutées, modifiées ou retirées, et demande avant que le
+projet se ferme.
 
 ## Carte {#carte}
 

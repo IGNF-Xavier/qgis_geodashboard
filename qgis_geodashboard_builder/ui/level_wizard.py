@@ -85,6 +85,7 @@ def _table(headers: tuple[str, ...]) -> QTableWidget:
 class LevelWizard(QWizard):
     def __init__(self, dialog) -> None:
         super().__init__(dialog)
+        self.setWindowModality(Qt.WindowModality.WindowModal)       # QGIS reste utilisable
         self.setWindowTitle(tr("Assistant des niveaux géographiques"))
         self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.resize(860, 520)

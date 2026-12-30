@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import files
 from .i18n import tr
 from .model import Indicator
 
@@ -183,4 +184,4 @@ def load_file(path: str | Path) -> list[Entry]:
 def save_file(path: str | Path, entries: Sequence[Entry]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(dumps(entries).encode("utf-8"))
+    files.write_bytes(path, dumps(entries).encode("utf-8"))
