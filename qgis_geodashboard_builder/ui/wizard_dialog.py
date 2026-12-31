@@ -304,6 +304,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         editor_layout.setContentsMargins(0, 0, 0, 0)
         editor_layout.addWidget(self._profile_bar())
         editor_layout.addWidget(self._stale_bar())
+        editor_layout.addWidget(self._gone_bar())
         root = QHBoxLayout()
         editor_layout.addLayout(root, 1)
         self.sidebar = QListWidget()
@@ -1387,27 +1388,30 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if lines:
             self.about_facts_edit.setPlainText("\n".join(filter(None, [known, *lines])))
 
-    def save_workspace(self, path: str | None = None) -> None:
+    def save_workspace(self, path: str | None = None, *, partial: bool = False) -> list[str] | None:
+        """Écrit le dossier de travail. Rend les couches dont les données n'ont pas pu y être écrites
+        (seulement avec `partial`), ou None si rien n'est enregistré."""
         if self.table is None:
-            return
+            return None
         if path is None:
             path = QFileDialog.getExistingDirectory(self, tr("Dossier de travail (vide ou déjà ouvert)"))
             if not path:
-                return
+                return None
         try:
             dashboard = self.build()
             layers = {dashboard.sources[0].id: self.layer, **self.extra_layers(), **self.overlay_map(),
                       **{f"level-{k}": v for k, v in self.level_layers().items()},
                       **self.computed_layers(dashboard)}
-            folder = workspace.save(dashboard, layers, path, self.project)
+            folder = workspace.save(dashboard, layers, path, self.project, partial=partial)
         except (*FAILURES, ConfigError, workspace.WorkspaceError) as error:
             self.result_label.setText(tr("Dossier de travail non enregistré : {0}").format(error))
-            return
+            return None
         self.saved_state = self.current_state()
         self.result_label.setText(
             tr("Dossier de travail enregistré : {0}. Rouvrez-le depuis l'accueil (« Ouvrir un dossier "
                "de travail… »). Il contient toutes les données des couches, champs non diffusés compris "
                ": ne le publiez pas.").format(folder))
+        return workspace.absent(dashboard, layers)
 
     def open_workspace(self, path: str | None = None) -> None:
         """Charge les couches d'un dossier de travail dans le projet et reprend sa configuration."""

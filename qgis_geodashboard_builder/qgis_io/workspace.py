@@ -72,8 +72,11 @@ def _write(layer: QgsVectorLayer, gpkg: Path, table: str, project: QgsProject) -
 
 
 def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | Path,
-         project: QgsProject | None = None) -> Path:
-    """Écrit le dossier de travail. `layers` : couche de chaque source du dashboard, par identifiant."""
+         project: QgsProject | None = None, *, partial: bool = False) -> Path:
+    """Écrit le dossier de travail. `layers` : couche de chaque source du dashboard, par identifiant.
+
+    `partial` : une couche absente autre que la principale n'arrête rien (dernière chance d'enregistrer
+    quand le projet se ferme) ; un dossier déjà écrit garde alors la table qu'il avait pour elle."""
     project = project or QgsProject.instance()
     folder = Path(folder)
     gpkg = folder / DATA
@@ -84,6 +87,7 @@ def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | 
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "styles").mkdir(exist_ok=True)
 
+    kept = _tables_by_name(folder) if update and partial else {}
     tables: dict[str, str] = {}
     entries = _entries(dashboard)
     current = {key: _table_of(layers[key], gpkg) for key, _name in entries if key in layers}
@@ -93,7 +97,11 @@ def save(dashboard: Dashboard, layers: dict[str, QgsVectorLayer], folder: str | 
     for key, name in entries:
         layer = layers.get(key)
         if layer is None:
-            raise WorkspaceError(tr("couche de « {0} » indisponible").format(name))
+            if not partial:
+                raise WorkspaceError(tr("couche de « {0} » indisponible").format(name))
+            if name in kept:
+                tables[key] = kept[name]
+            continue
         table = current[key]
         if table is None:
             table = _table_name(name, used)
@@ -118,6 +126,18 @@ def _entries(dashboard: Dashboard) -> list[tuple[str, str]]:
         + [(o.id, o.layer_name) for o in dashboard.overlays] \
         + [(f"level-{x['id']}", x["layerName"]) for x in levels] \
         + [(f"computed-{k}", name) for k, name in enumerate(related_names(dashboard))]
+
+
+def absent(dashboard: Dashboard, layers: dict[str, QgsVectorLayer]) -> list[str]:
+    """Noms des couches à garder avec le dashboard qui ne sont pas fournies."""
+    return list(dict.fromkeys(name for key, name in _entries(dashboard) if key not in layers))
+
+
+def _tables_by_name(folder: Path) -> dict[str, str]:
+    """La table de chaque couche d'un dossier déjà écrit."""
+    tables = _manifest(folder)["layers"]
+    written = config.load(str(folder / CONFIG))
+    return {name: tables[key] for key, name in _entries(written) if key in tables}
 
 
 def related_names(dashboard: Dashboard) -> list[str]:

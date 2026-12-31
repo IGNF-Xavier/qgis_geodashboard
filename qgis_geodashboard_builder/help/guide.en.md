@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.1.1, experimental. This guide describes what the extension does today, including its
+Version 1.1.2, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on
@@ -84,7 +84,9 @@ correct your layers; the extension icon brings it back. It follows the project:
   preview keeps the old values until you do, the export always reads the layers again;
 - a layer **removed** takes with it what relied on it, and the editor says so;
 - before the **project is closed or replaced**, or **QGIS is quit**, it asks what to do with unsaved work.
-  When the project closes, this is the last chance to make a working folder of it.
+  When the project closes, this is the last chance to make a working folder of it: the question comes back
+  until the work is saved or discarded, and a related table already removed from the project does not
+  prevent saving (its data is not copied into the folder).
 
 ### Profiles
 
@@ -250,7 +252,8 @@ every export, and only the definition is saved with the dashboard.
 
 A new field gets a proposed role, to be confirmed like the others. Removing a field removes from the
 dashboard what used it, and lists it. A field that cannot be calculated (table removed, field renamed) is
-explained under the button, and the export stops if it needs it.
+explained under the button, and the export stops if it needs it. A related table removed from the project is
+reported at once by a banner.
 
 Good to know: calculated fields belong to the main layer; an expression does not read another calculated
 field; values are calculated in the window, before the reading, which shows on a large layer. Prefer the

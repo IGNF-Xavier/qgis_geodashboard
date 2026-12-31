@@ -29,6 +29,7 @@ from ..core import reuse, wizard
 from ..core.computed import MAX_COMPUTED, MAX_NAME, OPERATIONS, describe, is_total
 from ..core.i18n import tr
 from ..core.model import Computed
+from ..core.profiler import names_a_key
 from ..qgis_io import workspace
 from ..qgis_io.computed import columns_for, evaluate, field_info, related_layer
 from ..qgis_io.layer_reader import field_names
@@ -150,6 +151,7 @@ class TotalForm(_Form):
         self.layer_box.currentIndexChanged.connect(lambda _i: self.fill_fields())
         self.operation_box.currentIndexChanged.connect(lambda _i: self.operation_changed())
         self.relation_box.currentIndexChanged.connect(lambda _i: self.relation_chosen())
+        self.key_box.currentIndexChanged.connect(lambda _i: self.pick_field())
         self.fill_fields()
         if spec is None:
             if self.relation_box.count() > 1:
@@ -158,8 +160,8 @@ class TotalForm(_Form):
             self.name_edit.setText(spec.name)
             self.layer_box.setCurrentIndex(max(0, self.layer_box.findText(spec.layer)))
             self.operation_box.setCurrentIndex(max(0, self.operation_box.findData(spec.operation)))
-            self.field_box.setCurrentText(spec.field)
             self.key_box.setCurrentText(spec.key)
+            self.field_box.setCurrentText(spec.field)
             self.match_box.setCurrentText(spec.match)
         self.operation_changed()
 
@@ -174,6 +176,24 @@ class TotalForm(_Form):
             return
         self.field_box.addItems([f.name() for f in child.fields() if f.isNumeric()])
         self.key_box.addItems(field_names(child))
+        self.field_box.setCurrentIndex(-1)
+        self.pick_field()
+
+    def pick_field(self) -> None:
+        """Proposer un champ qu'on peut totaliser : ni identifiant, ni code, ni la clé de la liaison.
+        Faute d'en trouver un, rien n'est proposé."""
+        child = self.child()
+        if child is None:
+            return
+        keys = {child.fields()[i].name() for i in child.primaryKeyAttributes()} | {self.key_box.currentText()}
+
+        def fits(name: str) -> bool:
+            return name not in keys and not names_a_key(name)
+
+        if fits(self.field_box.currentText()) and self.field_box.currentIndex() >= 0:
+            return
+        self.field_box.setCurrentIndex(next(
+            (i for i in range(self.field_box.count()) if fits(self.field_box.itemText(i))), -1))
 
     def operation_changed(self) -> None:
         self.field_box.setEnabled(self.operation_box.currentData() != "count")
@@ -196,6 +216,9 @@ class TotalForm(_Form):
     def accept(self) -> None:
         if self.child() is None:
             self.status.setText(tr("Ajoutez d'abord la table liée au projet."))
+            return
+        if self.operation_box.currentData() != "count" and self.field_box.currentIndex() < 0:
+            self.status.setText(tr("Choisissez le champ à totaliser."))
             return
         super().accept()
 

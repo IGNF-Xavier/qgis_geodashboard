@@ -189,6 +189,11 @@ def _hashable(value: object) -> object:
 # --------------------------------------------------------------------- rôles
 
 
+def names_a_key(name: str) -> bool:
+    """Le nom évoque un identifiant ou un code : un nombre qu'on ne totalise pas."""
+    return bool(_tokens(name) & (_ID_HINTS | _CODE_HINTS))
+
+
 def propose_role(profile: ColumnProfile, label: str = "") -> RoleProposal:
     """Propose un rôle avec ses raisons. Jamais d'unité, jamais de certitude abusive. `label` : l'alias
     du champ dans QGIS, lu comme le nom (un champ « V1 » intitulé « Population » est un effectif)."""

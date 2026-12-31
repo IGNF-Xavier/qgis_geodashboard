@@ -83,6 +83,37 @@ def test_the_project_relation_prefills_the_total(project):  # noqa: F811
     assert dialog.columns["ELEVES"][35] == 0                               # commune sans école
 
 
+def test_a_sum_never_proposes_a_key(project):  # noqa: F811
+    child = QgsVectorLayer("NoGeometry?field=fid:integer&field=commune:integer&field=code_insee:integer"
+                           "&field=eleves:integer", "cantines", "memory")
+    feature = QgsFeature(child.fields())
+    feature.setAttributes([1, 1, 75056, 12])
+    child.dataProvider().addFeatures([feature])
+    project.addMapLayer(child)
+    keys = QgsVectorLayer("NoGeometry?field=id:integer&field=commune:integer", "liens", "memory")
+    project.addMapLayer(keys)
+    dialog = opened(project)
+    listing = dialog.open_computed(show=False)
+    form = listing.form(TotalForm)
+    form.operation_box.setCurrentIndex(form.operation_box.findData("sum"))
+    form.layer_box.setCurrentIndex(form.layer_box.findData(child.id()))
+    form.key_box.setCurrentText("commune")
+    assert form.field_box.currentText() == "eleves"
+    form.field_box.setCurrentText("fid")                 # choisi à la main : respecté
+    form.name_edit.setText("N")
+    form.accept()
+    assert form.spec.field == "fid"
+    listing.keep(form.spec)
+    assert listing.form(TotalForm, 0).field_box.currentText() == "fid"
+    form = listing.form(TotalForm)
+    form.operation_box.setCurrentIndex(form.operation_box.findData("sum"))
+    form.layer_box.setCurrentIndex(form.layer_box.findData(keys.id()))
+    form.key_box.setCurrentText("commune")               # reste « id » : rien à sommer
+    form.name_edit.setText("M")
+    form.accept()
+    assert form.field_box.currentIndex() == -1 and "Choisissez le champ" in form.status.text()
+
+
 def test_a_form_explains_what_is_wrong(project):  # noqa: F811
     dialog = opened(project)
     listing = dialog.open_computed(show=False)

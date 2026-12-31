@@ -1,6 +1,6 @@
 # Architecture du code
 
-> **État au 30 décembre 2026 (version 1.1.1).**
+> **État au 31 décembre 2026 (version 1.1.2).**
 
 ## Règle de dépendance
 

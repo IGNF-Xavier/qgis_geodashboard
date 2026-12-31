@@ -191,7 +191,8 @@ chiffres, graphiques, filtres, tableau, export. La couche n'est **pas modifiée*
 
 Un champ nouveau reçoit un rôle proposé, à confirmer comme les autres. Retirer un champ retire du dashboard
 ce qui l'utilisait, et la liste en est donnée. Un champ impossible à calculer (table retirée, champ renommé)
-est expliqué sous le bouton, et l'export s'arrête s'il en a besoin.
+est expliqué sous le bouton, et l'export s'arrête s'il en a besoin. Une table liée retirée du projet est
+signalée aussitôt par un bandeau.
 
 À savoir : les champs calculés portent sur la couche principale ; une expression ne lit pas un autre champ
 calculé ; les valeurs sont calculées dans la fenêtre, avant la lecture, ce qui se sent sur une grosse

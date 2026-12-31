@@ -7,13 +7,20 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.1.1, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.1.2, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.1.1
+## 🆕 Nouveau dans la 1.1.2
+
+- **Fermer le projet QGIS ne fait plus perdre un dashboard non enregistré** : la question revient tant qu'il
+  n'est ni enregistré ni abandonné.
+- Une table liée retirée est signalée aussitôt ; un total ne propose plus un identifiant à sommer ; l'éditeur
+  agrandi le reste.
+
+## Dans la 1.1.1
 
 - **Champs calculés** par une expression QGIS, et **totaux d'une table liée** (1-N) : écoles par commune,
   logements par quartier.

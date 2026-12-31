@@ -3,7 +3,7 @@
   "engine": 1,
   "generator": {
     "name": "QGIS GeoDashboard Builder",
-    "version": "1.1.1"
+    "version": "1.1.2"
   },
   "count": 6,
   "fields": [
@@ -82,7 +82,7 @@
     "assets/vendor/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
     "assets/vendor/leaflet.js": "3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff",
     "data/attributes.js": "089e7dd1e5f7cc0b7fb8238cb6d355fdaa907e68394ce1da4e94172d3dc3210c",
-    "data/dashboard.js": "33451c8ae977818c55f9c202fe95d5f36760adec54c01a4b2b046952497dd855",
+    "data/dashboard.js": "fbdf51d5f0b026494e0bb4de96f00f35e81e63bd043f93b8e9edfed5d1b094d9",
     "data/geometry.js": "3e3f2b4dad1701491f4b38559409439c340433c46884e41ac21fdfd74baa6e5f",
     "data/tables.js": "fd69e7e50554e75fcaadbed7abeaa0a59ea909c740fcdea6e75d74b4af091375",
     "index.html": "c742ab3fb14e79330de9d8aaee684bea5453adfc9b26e3207b2d0c5980fddf73"

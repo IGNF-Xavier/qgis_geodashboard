@@ -1,5 +1,17 @@
 # Journal des modifications
 
+## 1.1.2 — version expérimentale
+
+### Corrections
+
+- Fermeture du projet : un choix de dossier annulé ou un enregistrement refusé ne ferme plus l'éditeur sur un
+  travail perdu, la question est reposée ; le dossier de travail s'enregistre même si une table liée a été
+  retirée.
+- Retirer la table d'un total l'annonce tout de suite, et plus seulement à l'export.
+- Un éditeur agrandi puis réduit revient agrandi.
+- Le total d'une table liée ne propose plus un identifiant ou un code à sommer.
+- Retirer une couche n'efface plus le bandeau « Les données ont changé ».
+
 ## 1.1.1 — version expérimentale
 
 ### Nouveautés

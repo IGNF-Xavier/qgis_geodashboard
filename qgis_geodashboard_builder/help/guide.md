@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.1.1, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.2, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -86,7 +86,9 @@ corriger vos couches ; l'icône de l'extension le ramène devant. Il suit le pro
   données » : l'aperçu montre les anciennes valeurs tant que vous n'avez pas relu, l'export relit toujours ;
 - une couche **retirée** emporte ce qui s'appuyait sur elle, et l'éditeur le dit ;
 - avant de **fermer ou remplacer le projet**, ou de **quitter QGIS**, il demande que faire d'un travail non
-  enregistré. À la fermeture du projet, c'est la dernière occasion d'en faire un dossier de travail.
+  enregistré. À la fermeture du projet, c'est la dernière occasion d'en faire un dossier de travail : la
+  question revient tant qu'il n'est ni enregistré ni abandonné, et une table liée déjà retirée du projet
+  n'empêche pas l'enregistrement (ses données n'y sont pas recopiées).
 
 ### Profils
 
@@ -267,7 +269,8 @@ chiffres, graphiques, filtres, tableau, export. La couche n'est **pas modifiée*
 
 Un champ nouveau reçoit un rôle proposé, à confirmer comme les autres. Retirer un champ retire du dashboard
 ce qui l'utilisait, et la liste en est donnée. Un champ impossible à calculer (table retirée, champ renommé)
-est expliqué sous le bouton, et l'export s'arrête s'il en a besoin.
+est expliqué sous le bouton, et l'export s'arrête s'il en a besoin. Une table liée retirée du projet est
+signalée aussitôt par un bandeau.
 
 À savoir : les champs calculés portent sur la couche principale ; une expression ne lit pas un autre champ
 calculé ; les valeurs sont calculées dans la fenêtre, avant la lecture, ce qui se sent sur une grosse

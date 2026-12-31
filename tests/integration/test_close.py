@@ -105,6 +105,14 @@ def test_the_editor_does_not_block_qgis_and_is_opened_once(plugin):
     first.showMinimized()
     plugin.run()
     assert plugin.dialog is first and not first.isMinimized() and editors() == [first]
+    first.showMaximized()                                # agrandi puis réduit : il revient agrandi
+    first.showMinimized()
+    plugin.run()
+    assert first.isMaximized() and not first.isMinimized()
+    first.showNormal()                                   # la taille retenue sert aux essais suivants
+    first.showMinimized()                                # non agrandi : il revient comme il était
+    plugin.run()
+    assert not first.isMaximized() and not first.isMinimized()
     first.reject()
     flush()
     assert plugin.dialog is None and not plugin.closed_dialogs and editors() == []

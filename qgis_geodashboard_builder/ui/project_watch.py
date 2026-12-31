@@ -1,8 +1,9 @@
 """L'éditeur reste ouvert pendant qu'on travaille dans QGIS : il suit ce que devient le projet.
 
 `ProjectWatch` est mêlée à `WizardDialog`. Couches ajoutées : les listes suivent. Couches retirées : ce qui
-en dépend est retiré, sans erreur. Couches modifiées : un bandeau propose de relire. Projet fermé ou
-remplacé : un travail non enregistré peut encore l'être, ses couches étant là, puis l'éditeur se ferme."""
+en dépend est retiré, sans erreur ; la table d'un total manque : un bandeau le dit. Couches modifiées : un
+bandeau propose de relire. Projet fermé ou remplacé : un travail non enregistré peut encore l'être, ses
+couches étant là ; l'éditeur ne se ferme qu'une fois le travail enregistré ou abandonné."""
 
 from __future__ import annotations
 
@@ -12,7 +13,9 @@ from qgis.core import QgsVectorLayer
 from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QWidget
 
+from ..core.computed import is_total
 from ..core.i18n import tr
+from ..qgis_io.computed import related_layer
 from .descriptions import gone
 
 CHANGES = ("layerModified", "editingStopped", "dataChanged", "subsetStringChanged", "updatedFields")
@@ -48,6 +51,31 @@ class ProjectWatch:
         self.stale_bar.hide()
         return self.stale_bar
 
+    # ---- table d'un total absente
+    def _gone_bar(self) -> QWidget:
+        self.gone_bar = QFrame()
+        self.gone_bar.setFrameShape(QFrame.Shape.StyledPanel)
+        row = QHBoxLayout(self.gone_bar)
+        self.gone_label = QLabel()
+        self.gone_label.setWordWrap(True)
+        row.addWidget(self.gone_label, 1)
+        self.gone_bar.hide()
+        return self.gone_bar
+
+    def report_lost_totals(self) -> None:
+        """Dire tout de suite, pas à l'export, qu'un total a perdu sa table."""
+        lost: dict[str, list[str]] = {}
+        for spec in self.computed if self.table is not None else []:
+            if is_total(spec) and related_layer(spec, self.related_opened, self.project) is None:
+                lost.setdefault(spec.layer, []).append(spec.name)
+        if lost:
+            self.gone_label.setText(
+                tr("Table liée « {0} » absente du projet : champ(s) impossible(s) à calculer : {1}. L'export "
+                   "sera refusé si le dashboard s'en sert. Remettez la table, ou retirez ces champs (étape "
+                   "des champs, « Champs calculés… »).").format(
+                       ", ".join(lost), ", ".join(n for names in lost.values() for n in names)))
+        self.gone_bar.setVisible(bool(lost))
+
     def watch_layers(self) -> None:
         """Après une lecture : suivre les couches lues."""
         self.unwatch_layers()
@@ -60,6 +88,7 @@ class ProjectWatch:
                 for name in CHANGES:
                     getattr(layer, name).connect(self.data_changed)
                 self.watched.append(layer)
+        self.report_lost_totals()
 
     def unwatch_layers(self) -> None:
         for layer in self.watched:
@@ -101,6 +130,10 @@ class ProjectWatch:
 
     def layers_joining(self, _layers) -> None:
         self.refresh_layer_choices()
+        if not self.gone_bar.isHidden():
+            self.report_lost_totals()
+            if self.gone_bar.isHidden():            # la table est revenue : ses valeurs sont à relire
+                self.stale_bar.show()
 
     def layers_leaving(self, ids: list[str]) -> None:
         """Des couches quittent le projet (vous, une autre extension, un script) : l'éditeur retire ce qui
@@ -118,6 +151,7 @@ class ProjectWatch:
         if left(self.layer):                        # la couche lue : on repart des données
             self.table, self.layer = None, None
             self.stale_bar.hide()
+            self.gone_bar.hide()
             self.go(0)
             self.update_buttons()
             QTimer.singleShot(0, self.layer_gone)
@@ -135,7 +169,9 @@ class ProjectWatch:
     def after_removal(self) -> None:
         self.refresh_layer_choices()
         if self.table is not None:
+            stale = not self.stale_bar.isHidden()
             self.watch_layers()
+            self.stale_bar.setVisible(stale)        # retirer une couche ne relit rien
             self.update_buttons()
 
     def layer_gone(self) -> None:
@@ -145,11 +181,33 @@ class ProjectWatch:
 
     # ---- projet fermé ou remplacé, QGIS quitté
     def bring_forward(self) -> None:
-        if self.isMinimized():
-            self.showNormal()
+        if self.isMinimized():                      # agrandi avant d'être réduit : il le reste
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def offer_to_keep(self) -> None:
+        """Le projet se fermera quoi qu'on réponde : on redemande tant que le travail n'est ni enregistré
+        ni abandonné en toutes lettres (un choix de dossier annulé n'abandonne rien)."""
+        buttons = QMessageBox.StandardButton
+        title = tr("Le projet QGIS se ferme")
+        question = tr("Le dashboard en cours d'édition n'est pas enregistré. L'enregistrer dans un dossier "
+                      "de travail, avec ses données, avant que ses couches soient retirées ?")
+        note = ""
+        while QMessageBox.question(self, title, note + question, buttons.Save | buttons.Discard,
+                                   buttons.Save) == buttons.Save:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.result_label.clear()
+            left_out = self.save_workspace(partial=True)
+            if left_out is None:
+                note = (self.result_label.text() or tr("Dossier de travail non enregistré.")) + "\n\n"
+                continue
+            if left_out:
+                QMessageBox.information(self, title, tr(
+                    "Dossier de travail enregistré, mais « {0} » n'est plus dans le projet : ses données "
+                    "n'ont pas pu y être recopiées.").format(", ".join(left_out)))
+            return
 
     def project_closing(self) -> None:
         """Les couches sont encore là : dernière occasion d'enregistrer."""
@@ -157,16 +215,9 @@ class ProjectWatch:
             return                                   # rien à perdre : les listes suivront
         if self.isVisible() and self.current_state() != self.saved_state:
             self.bring_forward()
-            buttons = QMessageBox.StandardButton
-            answer = QMessageBox.question(
-                self, tr("Le projet QGIS se ferme"),
-                tr("Le dashboard en cours d'édition n'est pas enregistré. L'enregistrer dans un dossier "
-                   "de travail, avec ses données, avant que ses couches soient retirées ?"),
-                buttons.Save | buttons.Discard, buttons.Save)
-            if answer == buttons.Save:
-                self.setCursor(Qt.CursorShape.ArrowCursor)
-                self.save_workspace()
+            self.offer_to_keep()
         self.stale_bar.hide()
+        self.gone_bar.hide()
         self.unwatch_layers()
         self.table, self.layer = None, None
         self.close()
