@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 1.1.3 — version expérimentale
+
+### Corrections
+
+- Un filtre de couche qui ne laisse qu'une valeur (une seule région) ne vide plus l'aperçu et ne bloque plus
+  l'export : les graphiques et les filtres déjà en place restent.
+- Relire les données, ou reprendre un dashboard, ne change plus le rôle d'un champ parce que les valeurs lues
+  sont moins nombreuses.
+
 ## 1.1.2 — version expérimentale
 
 ### Corrections

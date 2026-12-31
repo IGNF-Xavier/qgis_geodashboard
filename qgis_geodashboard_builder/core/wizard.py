@@ -247,29 +247,36 @@ def denominator_candidates(table: TableProfile, roles: dict[str, Role], variable
 MAX_CATEGORIES = 1000
 
 
-def nominal_fields(table: TableProfile, roles: dict[str, Role], max_categories: int = 12) -> list[str]:
+def _varies(column, kept) -> bool:
+    """Deux valeurs au moins. Une seule suffit à un champ que le dashboard utilise déjà (`kept`) : des données
+    filtrées ou restreintes ne doivent pas défaire ce qui était composé."""
+    return column.distinct > 1 or (column.distinct == 1 and column.name in kept)
+
+
+def nominal_fields(table: TableProfile, roles: dict[str, Role], max_categories: int = 12,
+                   kept=()) -> list[str]:
     """Champs utilisables comme filtre ou catégorie de graphique."""
     return [c.name for c in table.columns
-            if roles.get(c.name) is Role.NOMINAL and 1 < c.distinct <= max_categories]
+            if roles.get(c.name) is Role.NOMINAL and _varies(c, kept) and c.distinct <= max_categories]
 
 
-def filter_candidates(table: TableProfile, roles: dict[str, Role]) -> list[str]:
+def filter_candidates(table: TableProfile, roles: dict[str, Role], kept=()) -> list[str]:
     """Champs filtrables : catégories (liste à cocher), champs numériques (curseur), puis les longues listes
     (communes, codes...), proposées en dernier : on y cherche une valeur."""
-    short = nominal_fields(table, roles)
-    numeric = [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES and c.distinct > 1]
+    short = nominal_fields(table, roles, kept=kept)
+    numeric = [c.name for c in table.columns if roles.get(c.name) in NUMERIC_ROLES and _varies(c, kept)]
     long = [c.name for c in table.columns if c.name not in short
             and roles.get(c.name) in (Role.NOMINAL, Role.NAME, Role.CODE)
-            and 1 < c.distinct <= MAX_CATEGORIES]
+            and _varies(c, kept) and c.distinct <= MAX_CATEGORIES]
     return [*short, *numeric, *long]
 
 
 def chart_categories(table: TableProfile, roles: dict[str, Role],
-                     max_categories: int = MAX_CATEGORIES) -> list[str]:
+                     max_categories: int = MAX_CATEGORIES, kept=()) -> list[str]:
     """Champs utilisables comme catégories ou classes d'un graphique (classes d'âge, régions...). Ceux qui
     ont peu de valeurs viennent d'abord ; au-delà, un graphique par entité reste possible (districts)."""
     found = [c for c in table.columns
-             if roles.get(c.name) not in NUMERIC_ROLES and 1 < c.distinct <= max_categories]
+             if roles.get(c.name) not in NUMERIC_ROLES and _varies(c, kept) and c.distinct <= max_categories]
     return [c.name for c in sorted(found, key=lambda c: c.distinct > 30)]
 
 

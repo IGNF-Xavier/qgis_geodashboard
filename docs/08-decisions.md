@@ -1,6 +1,6 @@
 # Décisions
 
-> **État au 31 décembre 2026 (version 1.1.2).** Les décisions proposées au départ sont indiquées telles qu'elles
+> **État au 31 décembre 2026 (version 1.1.3).** Les décisions proposées au départ sont indiquées telles qu'elles
 > ont finalement été prises.
 
 | N° | Sujet | Décision appliquée | Écart avec la proposition initiale |

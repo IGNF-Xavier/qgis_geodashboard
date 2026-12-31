@@ -1,6 +1,6 @@
 # User guide
 
-Version 1.1.2, experimental. This guide describes what the extension does today, including its
+Version 1.1.3, experimental. This guide describes what the extension does today, including its
 limits. It has not been reviewed by anyone outside the project.
 
 **Built-in help.** This guide is also in the editor: the “Help” button (or the F1 key) opens a panel on
@@ -81,7 +81,8 @@ correct your layers; the extension icon brings it back. It follows the project:
 
 - a layer **added** shows up in its lists, without touching your settings;
 - a read layer **modified** (edits, layer filter, reload) shows a banner with "Read the data again": the
-  preview keeps the old values until you do, the export always reads the layers again;
+  preview keeps the old values until you do, the export always reads the layers again. When reading again,
+  roles and choices stay, even if the filter leaves a single value;
 - a layer **removed** takes with it what relied on it, and the editor says so;
 - before the **project is closed or replaced**, or **QGIS is quit**, it asks what to do with unsaved work.
   When the project closes, this is the last chance to make a working folder of it: the question comes back

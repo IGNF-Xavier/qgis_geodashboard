@@ -10,7 +10,7 @@ connexion.
 
 ![Un dashboard produit par le plugin, sur des données fictives](assets/img/t2-dashboard-main.png)
 
-> Version 1.1.2, expérimentale. QGIS 3.44 LTR et 4.4.
+> Version 1.1.3, expérimentale. QGIS 3.44 LTR et 4.4.
 
 ## Par où commencer
 

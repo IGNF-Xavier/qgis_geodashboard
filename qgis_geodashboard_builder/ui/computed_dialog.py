@@ -366,6 +366,9 @@ class ComputedActions:
         before = wizard.restore(self.build()) if removed else None
         saved_state, snapshot = self.saved_state, self.snapshot
         base = {n: v for n, v in self.raw_columns.items() if n not in self.computed_added}
+        for spec in specs:                  # un champ redéfini reçoit un rôle proposé à neuf
+            if spec not in self.computed:
+                self.table.roles.pop(spec.name, None)
         self.computed = list(specs)
         self.data_read(self.layer, base)
         gaps = []

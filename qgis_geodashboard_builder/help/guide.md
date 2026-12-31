@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-Version 1.1.2, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
+Version 1.1.3, expérimentale. Ce guide décrit ce que l'extension fait aujourd'hui, y compris
 ses limites. Il n'a pas été relu par une personne extérieure au projet.
 
 **Aide intégrée.** Ce guide est aussi dans l'éditeur : le bouton « Aide » (ou la touche F1) ouvre un volet à
@@ -83,7 +83,8 @@ corriger vos couches ; l'icône de l'extension le ramène devant. Il suit le pro
 
 - une couche **ajoutée** apparaît dans ses listes, sans toucher à vos réglages ;
 - une couche lue **modifiée** (saisie, filtre de couche, rechargement) affiche un bandeau avec « Relire les
-  données » : l'aperçu montre les anciennes valeurs tant que vous n'avez pas relu, l'export relit toujours ;
+  données » : l'aperçu montre les anciennes valeurs tant que vous n'avez pas relu, l'export relit toujours.
+  À la relecture, les rôles et les choix faits restent, même si le filtre ne laisse qu'une seule valeur ;
 - une couche **retirée** emporte ce qui s'appuyait sur elle, et l'éditeur le dit ;
 - avant de **fermer ou remplacer le projet**, ou de **quitter QGIS**, il demande que faire d'un travail non
   enregistré. À la fermeture du projet, c'est la dernière occasion d'en faire un dossier de travail : la

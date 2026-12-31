@@ -7,13 +7,18 @@ filtres, graphiques et tableau. Le dossier s'ouvre par double-clic dans un navig
 interface, the built-in help and the exported dashboards are in English when QGIS is not in French; this
 documentation is in French.
 
-> 🧪 **Version 1.1.2, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
+> 🧪 **Version 1.1.3, expérimentale.** Elle fonctionne de bout en bout, mais n'a pas encore été relue
 > ni éprouvée par d'autres utilisateurs. QGIS 3.44 LTR et 4.4.
 
 📖 **Documentation** : <https://ignf-xavier.github.io/qgis_geodashboard/> · 👀
 [Exemples en ligne](https://ignf-xavier.github.io/qgis_geodashboard/exemples-en-ligne)
 
-## 🆕 Nouveau dans la 1.1.2
+## 🆕 Nouveau dans la 1.1.3
+
+- **Filtrer la couche dans QGIS ne défait plus le dashboard**, même s'il ne reste qu'une seule région : les
+  graphiques, les filtres et les rôles des champs restent.
+
+## Dans la 1.1.2
 
 - **Fermer le projet QGIS ne fait plus perdre un dashboard non enregistré** : la question revient tant qu'il
   n'est ni enregistré ni abandonné.

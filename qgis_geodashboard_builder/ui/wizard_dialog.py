@@ -89,7 +89,7 @@ from ..core.journal import note as log_note
 from ..core.maps import MAIN_MAP
 from ..core.model import Component, Dashboard, Geometry, Indicator, Page, Role, Source
 from ..core.present import format_number
-from ..core.profiler import profile_table
+from ..core.profiler import Kind, RoleProposal, profile_table
 from ..core.quality import Table as QualityTable
 from ..core.quality import report as quality_report
 from ..core.templates import DEFAULT_PAGE_TITLES, MAX_CARDS, MAX_FILTERS, required_fields
@@ -241,6 +241,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.table = None
         self.roles: dict[str, Role] = {}
         self.confirmed: set[str] = set()
+        self.held_roles: dict[str, tuple[RoleProposal, Kind]] = {}   # rôles à garder à la relecture
         self.user_labels: dict[str, str] = {}           # libellés saisis à l'étape « Champs et nettoyage »
         self.user_units: dict[str, str] = {}            # unité et année saisies au même endroit
         self.user_years: dict[str, str] = {}
@@ -1263,6 +1264,9 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
                 and self.cleaning is not None)
         before = (self.proposal, self.cleaning, set(self.confirmed), dict(self.roles)) if same else None
         self.layer = layer
+        # relire la même couche : un rôle en place le reste, même si les valeurs lues en suggèrent un autre
+        self.held_roles = {c.name: (self.table.roles[c.name], c.kind) for c in self.table.columns
+                           if c.name in self.table.roles} if same else {}
         fresh = self.task is not None and self.task.columns is columns     # lues à l'instant
         if fresh:
             self.read_fids = self.task.fids
@@ -1537,6 +1541,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.user_labels = {n: t for n, t in saved.labels.items() if n in self.raw_columns}
         self.user_units = {n: t for n, t in saved.units.items() if n in self.raw_columns}
         self.user_years = {n: t for n, t in saved.years.items() if n in self.raw_columns}
+        self.hold_saved_roles(saved.roles)
         self.recompute()
         adopted = wizard.adopted_measures(saved.cards or [], self.table, self.confirmed)
         if adopted:
@@ -1567,8 +1572,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.fixed_check.setChecked(choice.fixed_size)
             self.flannery_check.setChecked(choice.flannery)
             self.show_advice()
-        self.set_filter_choices([self.filter_list.item(i).data(Qt.ItemDataRole.UserRole)
-                                 for i in range(self.filter_list.count())], saved.filter_fields)
+        self.set_filter_choices(wizard.filter_candidates(self.table, self.roles, saved.filter_fields),
+                                saved.filter_fields)
         self.charts = [dict(c) for c in saved.charts]
         self.fill_charts()
         self.layout_frames = {pid: dict(frames) for pid, frames in saved.frames.items()}
@@ -1614,6 +1619,17 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         if wanted != proposed:
             self.table_columns = wanted
 
+    def hold_saved_roles(self, roles: dict[str, Role]) -> None:
+        """Les rôles d'un dashboard repris priment sur ce que suggèrent les données lues aujourd'hui."""
+        self.held_roles = {}
+        for column in self.table.columns:
+            role = roles.get(column.name)
+            if role is not None:
+                fresh = self.table.roles[column.name]
+                proposal = fresh if role is fresh.role else RoleProposal(
+                    role, "medium", (tr("rôle enregistré avec le dashboard"),))
+                self.held_roles[column.name] = (proposal, column.kind)
+
     def recompute(self) -> None:
         """Nettoie les colonnes selon les choix en cours, puis refait le profil et les rôles."""
         self.refresh_description_values()
@@ -1633,6 +1649,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             apply_hints(self.table, replace(suggestion, hints=free))
             self.adapter_note = tr(" Rôles suggérés par l'adaptateur « {0} », à confirmer.").format(
                                     suggestion.adapter_id)
+        for column in self.table.columns:       # un nombre devenu texte (ou l'inverse) se propose à neuf
+            held, kind = self.held_roles.get(column.name, (None, None))
+            if held is not None and column.name not in kept and column.kind is kind \
+                    and (held.role not in wizard.NUMERIC_ROLES or kind is Kind.NUMERIC):
+                self.table.roles[column.name] = held
         self.roles = {name: proposal.role for name, proposal in self.table.roles.items()}
         self.totals_cache: dict = {}
         self.refresh_description()
@@ -2175,7 +2196,7 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         for name in wizard.map_variables(self.table, self.roles):
             self.variable_box.addItem(self.display(name), name)
         self.fill_thematic()
-        candidates = wizard.filter_candidates(self.table, self.roles)
+        candidates = wizard.filter_candidates(self.table, self.roles, filters_before)
         self.set_filter_choices(candidates, filters_before)
         notes = [tr("Le filtre « {0} » n'est plus possible (rôle ou données modifiés).").format(
                      name)
@@ -2960,10 +2981,11 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
         self.chart_bands.cellChanged.connect(self.chart_edited)
         return page
 
-    def chart_sets(self, dataset: str | None = None) -> tuple[set[str], set[str], set[str], set[str]]:
+    def chart_sets(self, dataset: str | None = None,
+                   kept=()) -> tuple[set[str], set[str], set[str], set[str]]:
         table, roles, _columns = self.data_of(dataset)
         numeric = set(wizard.numeric_fields(table, roles))
-        categories = set(wizard.chart_categories(table, roles))
+        categories = set(wizard.chart_categories(table, roles, kept=kept))
         indicators = {c.id for c in self.current_cards() if (c.dataset or None) == (dataset or None)}
         return numeric, categories, indicators | ({"n"} if not dataset else set()), \
             set(wizard.temporal_fields(table, roles))
@@ -2973,7 +2995,8 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             return ""
         if self.data_of(options.get("dataset"))[0] is None:
             return tr("table complémentaire retirée ou pas encore lue")
-        return chart_problem(options, *self.chart_sets(options.get("dataset")))
+        kept = (options.get("category"), options.get("split"))
+        return chart_problem(options, *self.chart_sets(options.get("dataset"), kept))
 
     def charts_problem(self) -> str:
         for options in self.charts:
@@ -3049,14 +3072,16 @@ class WizardDialog(EditorActions, OverlayActions, LevelActions, DescriptionActio
             self.chart_left_label.setText(o.get("leftLabel", ""))
             self.chart_right_label.setText(o.get("rightLabel", ""))
             self.chart_kind.setCurrentIndex(max(0, self.chart_kind.findData(o.get("kind", "bar"))))
-            self._fill_combo(self.chart_category, wizard.chart_categories(table, roles), o.get("category"),
+            chosen = wizard.chart_categories(table, roles, kept=(o.get("category"),))
+            self._fill_combo(self.chart_category, chosen, o.get("category"),
                              {"box": tr("(aucune : une seule boîte)"),
                               "ternary": tr("(aucune couleur par catégorie)")}.get(o.get("kind")))
             every = [c.name for c in table.columns]
             self._fill_combo(self.chart_origin, every, o.get("origin"))
             self._fill_combo(self.chart_destination, every, o.get("destination") or (every[1:2] or [None])[0])
             self._fill_combo(self.chart_value, numeric, o.get("value"))
-            self._fill_combo(self.chart_split, wizard.chart_categories(table, roles), o.get("split"),
+            compared = wizard.chart_categories(table, roles, kept=(o.get("split"),))
+            self._fill_combo(self.chart_split, compared, o.get("split"),
                              tr("(pas de comparaison)"))
             self._fill_split_values(dataset, o.get("split"), o.get("splitValues") or [])
             self._fill_combo(self.chart_left2, numeric, o.get("left2"), tr("(aucun)"))
